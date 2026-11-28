@@ -27,6 +27,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import traceback
@@ -38,7 +39,11 @@ if str(ROOT) not in sys.path:
 
 from app.ds import runlog  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+# 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
+CLIENT_DSN = os.getenv(
+    "FDE_CLIENT_RO_DSN",
+    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
+)
 DEFAULT_TABLE = "biz_alarm"
 COLS = ["alarm_id", "equip_no", "raised_at", "code", "level", "acked_by", "cleared_at"]
 
@@ -125,7 +130,8 @@ def main(argv: list[str]) -> int:
         try:
             run_id = runlog.record("alarm_ack", status, res["red_rows"], duration_ms,
                                    dataset=f"fde_client @ {dsn.rsplit('/', 1)[-1]}:{table}",
-                                   details=details, dsn=dsn)
+                                   details=details,
+                                   dsn=(runlog.WRITE_DSN if dsn == CLIENT_DSN else dsn))
             print(f"运行台账 → run_id={run_id}（{status}，红 {res['red_rows']} 行，{duration_ms} ms）")
         except Exception as e:
             print(f"[warn] 运行台账没写进去：{type(e).__name__}: {e}", file=sys.stderr)

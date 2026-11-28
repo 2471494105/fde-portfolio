@@ -36,6 +36,7 @@ B 的观测面默认是 `fde_rag.work_orders`（本家库）；换客户时用 `
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import traceback
@@ -49,7 +50,11 @@ from app.ds import runlog  # noqa: E402
 from app.ds import status_policy as sp  # noqa: E402
 
 DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+# 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
+CLIENT_DSN = os.getenv(
+    "FDE_CLIENT_RO_DSN",
+    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
+)
 SCHEMA = ROOT / "data" / "schema.sql"
 
 

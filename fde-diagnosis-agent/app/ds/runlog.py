@@ -16,9 +16,12 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 
 CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+# 台账写入单独一条：判据读客户库走只读账号，写台账走治理表账号，两者不得共用同一条连接
+WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client")
 
 
 def record(
@@ -28,7 +31,7 @@ def record(
     duration_ms: int,
     dataset: str | None = None,
     details: dict | None = None,
-    dsn: str = CLIENT_DSN,
+    dsn: str = WRITE_DSN,
     code_hash: str | None = None,
 ) -> int:
     """写一行运行记录，返回 run_id。status 只认 ok / warn / fail / error。"""

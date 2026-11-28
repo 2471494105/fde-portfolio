@@ -33,6 +33,7 @@ id 重复、16 行变了——契约坏了，下游再对也没意义。
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import traceback
@@ -46,7 +47,11 @@ if str(ROOT) not in sys.path:
 from app.ds import station_contract as sc  # noqa: E402
 from app.ds import runlog  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+# 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
+CLIENT_DSN = os.getenv(
+    "FDE_CLIENT_RO_DSN",
+    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
+)
 
 
 def load_tables(registry: dict, dsn: str = CLIENT_DSN) -> tuple[dict[str, list[dict]], list[dict]]:

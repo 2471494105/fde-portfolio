@@ -35,6 +35,7 @@ DOC-60 记过的「同一条规则写四遍」——两套口径各自走，页�
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import traceback
@@ -47,7 +48,11 @@ if str(ROOT) not in sys.path:
 
 from app.ds import runlog  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+# 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
+CLIENT_DSN = os.getenv(
+    "FDE_CLIENT_RO_DSN",
+    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
+)
 MAP_PATH = ROOT / "data" / "mapping" / "freshness_map.json"
 CHECK_ID = "freshness"
 
@@ -155,7 +160,8 @@ def main(argv: list[str]) -> int:
         try:
             run_id = runlog.record(CHECK_ID, status, red, duration_ms,
                                    dataset=f"fde_client 表级新鲜度（{len(rows)} 张表）",
-                                   details=details, dsn=dsn)
+                                   details=details,
+                                   dsn=(runlog.WRITE_DSN if dsn == CLIENT_DSN else dsn))
             print(f"运行台账 → run_id={run_id}（{status}，红 {red} 项，{duration_ms} ms）")
         except Exception as e:  # noqa: BLE001
             print(f"[warn] 运行台账没写进去：{type(e).__name__}: {e}", file=sys.stderr)

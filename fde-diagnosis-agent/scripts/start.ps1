@@ -102,6 +102,10 @@ if ($prov -eq 'ollama') {
 
 Write-Host "`n== 启动服务 ==" -ForegroundColor Cyan
 
+# 身份：本机演示没有客户 IdP/网关，所以显式关掉校验（代码默认是 gateway = fail-closed，
+# 忘了配就是 401 而不是放行）。这一行就是「演示配置」的全部，改回 gateway 只需删掉它。
+$env:FDE_AUTH = 'off'
+
 # mock QMS
 if (Test-Port $QmsPort) {
     Write-Host "[skip] mock QMS 已在 $QmsPort 运行"
@@ -133,6 +137,13 @@ if (Test-Port $WebPort) {
 }
 
 $url = "http://127.0.0.1:$WebPort"
+# 身份模式必须当场看得见：现场页面若报 401，就是这里的 mode 不是 off
+try {
+    $w = Invoke-RestMethod -Uri "$url/api/whoami" -TimeoutSec 5
+    Write-Host "[ok] 鉴权模式=$($w.mode)（本机演示；生产用 gateway，缺身份头即 401）"
+} catch {
+    Write-Host "[X] /api/whoami 不通：可能 8020 跑的是旧代码或 gateway 模式的老进程，重启它" -ForegroundColor Red
+}
 Write-Host "`n打开: $url" -ForegroundColor Green
 Write-Host "命令行诊断: & '$py' scripts\run_case.py `"CX-101 误判率有点高，你看看怎么回事`""
 Write-Host "评测:       & '$py' eval\run_eval.py"

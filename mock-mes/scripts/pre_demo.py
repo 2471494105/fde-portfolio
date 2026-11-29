@@ -1,19 +1,20 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""答辩前一条命令自检：环境 → 服务 → 巡检 → 六个验收 → 页面口径 → 一句话结论。
+"""答辩前一条命令自检：环境 → 服务 → 巡检 → 七个验收 → 页面口径 → 一句话结论。
 
 为什么单独一份
 --------------
-现场出问题的时候，人最缺的不是能力，是「先查哪一项」。现有的验收分散在六个脚本里
+现场出问题的时候，人最缺的不是能力，是「先查哪一项」。现有的验收分散在七个脚本里
 （`verify_console` / `verify_obs` / `verify_demo` / `verify_check_rules` / `verify_problem` /
 `verify_logs`——最后这个是运行日志面板，2026-11-29 接入：手卡 §九·补 要现场翻它，
-自检不覆盖就等于「面板坏了照样打印可以上台」），
+自检不覆盖就等于「面板坏了照样打印可以上台」；`verify_auth`——身份适配三层，
+同一天接入：它在进程内用 TestClient 跑，不动 8021 也不动 8020），
 每个都要记路径、记用哪个 venv；`fde-diagnosis-agent/scripts/preflight.py` 是**评测前的**
 库与服务自检（8010 / 种子态 / 事实层），不覆盖 8021 这套页面。
 
 这份只回答一个问题：**现在这台机器，能不能上台**。
 - 它不改数据，也不替人判断「讲得好不好」；
-- 每一项都给「下一个动作」：没过就先做那一句，不要现场 debug 五个脚本。
+- 每一项都给「下一个动作」：没过就先做那一句，不要现场 debug 七个脚本。
 
 用法（工作目录 mock-mes）：
     ..\\fde-diagnosis-agent\\venv\\Scripts\\python.exe -X utf8 scripts\\pre_demo.py
@@ -39,7 +40,7 @@ FDE = HERE.parent / "fde-diagnosis-agent"
 VENV_PY = FDE / "venv" / "Scripts" / "python.exe"
 BASE = "http://127.0.0.1:8021"   # 可被 --base 覆盖（现场换端口/换机时用）
 
-# 六个验收：四个页面侧、两个 fde 侧。名字里带「验什么」，出红时不用回头翻脚本
+# 七个验收：四个页面侧、三个 fde 侧。名字里带「验什么」，出红时不用回头翻脚本
 SUITES = [
     ("页面口径（首屏 3 卡 / 白话 / 题面）", HERE / "scripts" / "verify_console.py", 300),
     ("可观测性六段（观测隔离 / 静默 / 新鲜度）", HERE / "scripts" / "verify_obs.py", 180),
@@ -47,6 +48,8 @@ SUITES = [
     ("运行日志八段（巡检 / 轨迹 / 每日统计 / 锚点）", HERE / "scripts" / "verify_logs.py", 240),
     ("判据规矩（5 / 402 / 407 与三态）", FDE / "scripts" / "verify_check_rules.py", 240),
     ("明细链（事件 → 台账编号 → 目标行）", FDE / "scripts" / "verify_problem.py", 180),
+    # 不动 8021，也不动 8020：在进程内用 TestClient 跑 gateway / oidc / off 三种模式
+    ("身份适配三层（401 / 403 / 验签 / 演示 off）", FDE / "scripts" / "verify_auth.py", 120),
 ]
 CLOSEOUT = ("收口演示（补一行 → 归零 → 复原）", FDE / "scripts" / "verify_demo_closeout.py", 240)
 
@@ -178,8 +181,8 @@ def main() -> int:
         warns.append("读 obs/runs 失败：%s" % e)
         log(f"  [!] 读不到扫描状态：{e}")
 
-    # 4 六个验收
-    log("\n[4/6] 六个验收（每个都跑，不因为上一个红了就停）")
+    # 4 七个验收
+    log("\n[4/6] 七个验收（每个都跑，不因为上一个红了就停）")
     suites = list(SUITES)
     if args.with_closeout:
         suites.append(CLOSEOUT)

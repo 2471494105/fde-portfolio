@@ -8,6 +8,10 @@
 多轮怎么走：前端在 localStorage 里存一个 session_id，每次请求带上，
 后端原样当 thread_id 传给图。没有它就开一次性会话——所以刷新页面不丢会话，
 点"新会话"只是换一个 uuid。
+
+身份：四个 `/api/*` 接口都挂了 `app.auth` 的依赖（看轨迹要任一角色，发起诊断要
+质量/值班）。首页 `/` 不拦——页面本身没有数据，拦了只会让人看不到 401 的原因。
+本地演示用 `FDE_AUTH=off`（`scripts/start.ps1` 会显式设置），生产默认 gateway。
 """
 
 import json
@@ -15,11 +19,12 @@ import re
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from app import trace
+from app import auth, trace
+from app.auth import Identity, require
 from app.graph.build import build_graph, result_event, run
 from app.graph.llm import BASE_URL, MODEL, PROVIDER
 from app.graph.persistence import new_thread_id
@@ -46,6 +51,15 @@ def index():
                         headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
+@app.get("/api/whoami")
+def whoami(ident: Identity = Depends(require(*auth.READ_ROLES))):
+    """我是谁：演示时用来把「401 / 403 / 200」三种状态当场翻给客户看。
+
+    也是排障入口——现场若页面报 401，先看这里的 mode 是不是没设成 off。
+    """
+    return ident.as_dict()
+
+
 def _validate(req: DiagnoseIn) -> str | None:
     """输入校验，两个接口共用——流式版单独写一份迟早会和同步版走偏。"""
     if not req.msg.strip():
@@ -59,7 +73,7 @@ def _validate(req: DiagnoseIn) -> str | None:
 
 
 @app.post("/api/diagnose")
-def diagnose(req: DiagnoseIn):
+def diagnose(req: DiagnoseIn, ident: Identity = Depends(require(*auth.RUN_ROLES))):
     sid = _validate(req)
     state = run(req.msg, thread_id=sid)
     # 第三个出口，原来也手抄了一份，和 Web 流式那帧早就对不上：
@@ -89,7 +103,7 @@ def _sse(msg: str, sid: str | None):
         yield _frame(frame)
 
 @app.post("/api/diagnose/stream")
-def diagnose_stream(req: DiagnoseIn):
+def diagnose_stream(req: DiagnoseIn, ident: Identity = Depends(require(*auth.RUN_ROLES))):
     sid = _validate(req)
     return StreamingResponse(
         _sse(req.msg, sid),
@@ -99,7 +113,7 @@ def diagnose_stream(req: DiagnoseIn):
 
 
 @app.get("/api/runs")
-def runs():
+def runs(ident: Identity = Depends(require(*auth.READ_ROLES))):
     items = []
     for p in trace.list_runs()[:30]:
         ev = trace.load(p)
@@ -122,7 +136,7 @@ def runs():
 
 
 @app.get("/api/runs/{run_id}")
-def run_detail(run_id: str):
+def run_detail(run_id: str, ident: Identity = Depends(require(*auth.READ_ROLES))):
     # 原来是直接拼路径，只靠 .jsonl 后缀和 exists() 兜着；这里收紧成白名单
     if not _ID_RE.match(run_id):
         raise HTTPException(400, "run_id 不合法")

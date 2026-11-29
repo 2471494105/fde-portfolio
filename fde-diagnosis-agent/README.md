@@ -658,9 +658,10 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              客户协同：口径确认单（DOC-80，可直接发给客户）、问题单现状与口径依赖（DOC-81，407 每一行凭什么算红）、
              判据规矩登记与确定违约行（DOC-82，5 行确定 / 402 行待口径）、
              白话首屏与三件事（DOC-83，首屏只答「几件事/真错多少行/几道题」）、
-             答辩前一条命令自检（DOC-84，`mock-mes/scripts/pre_demo.py` 六段：服务/巡检/七个验收/页面口径）、
-             身份适配三层（DOC-89，`app/auth.py`：oidc / gateway / off，角色对齐台账 owner）
-             00_文档索引.md 是全部文档（`DOC-01`–`DOC-89` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+             答辩前一条命令自检（DOC-84，`mock-mes/scripts/pre_demo.py` 六段：服务/巡检/八个验收/页面口径）、
+             身份适配三层（DOC-89，`app/auth.py`：oidc / gateway / off，角色对齐台账 owner）、
+             并发闸与持久化同库（DOC-90，`--limit-concurrency 12` + PG advisory lock，同会话并发即 409）
+             00_文档索引.md 是全部文档（`DOC-01`–`DOC-90` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 tests/       test_guardrails.py（护栏三项单测：归属校验 / 建单入参 / 观测隔离）
 w0/          W0 模型选型验证（独立于主链路，刻意不套框架）
 ```

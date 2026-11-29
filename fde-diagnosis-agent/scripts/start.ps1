@@ -12,7 +12,10 @@
 param(
     [switch]$Open,
     [int]$QmsPort = 8010,
-    [int]$WebPort = 8020
+    [int]$WebPort = 8020,
+    # 进程级并发上限：一轮诊断 26–122 s，超出的请求让 uvicorn 直接回 503，
+    # 不进队列、不去抢线程池那 40 个位置。本机演示 12 足够，真交付按机器核数调。
+    [int]$MaxConcurrency = 12
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,7 +129,8 @@ if (Test-Port $WebPort) {
     Write-Host "[skip] Web 已在 $WebPort 运行"
 } else {
     $p2 = Start-Process -FilePath $py `
-        -ArgumentList '-m', 'uvicorn', 'app.web.server:app', '--host', '127.0.0.1', '--port', "$WebPort" `
+        -ArgumentList '-m', 'uvicorn', 'app.web.server:app', '--host', '127.0.0.1', '--port', "$WebPort", `
+                      '--limit-concurrency', "$MaxConcurrency", '--timeout-graceful-shutdown', '30' `
         -WorkingDirectory $root -WindowStyle Hidden -PassThru
     Start-Sleep -Seconds 4
     if (Test-Http "http://127.0.0.1:$WebPort/") {
@@ -144,6 +148,8 @@ try {
 } catch {
     Write-Host "[X] /api/whoami 不通：可能 8020 跑的是旧代码或 gateway 模式的老进程，重启它" -ForegroundColor Red
 }
+# 并发闸必须当场看得见：超出的请求是 503（进程级）或 409（同一会话），不是无限等待
+Write-Host "[ok] 并发闸=$MaxConcurrency 进程级（超出即 503，不排队）+ 会话级互斥（同 session_id 并发即 409）"
 Write-Host "`n打开: $url" -ForegroundColor Green
 Write-Host "命令行诊断: & '$py' scripts\run_case.py `"CX-101 误判率有点高，你看看怎么回事`""
 Write-Host "评测:       & '$py' eval\run_eval.py"

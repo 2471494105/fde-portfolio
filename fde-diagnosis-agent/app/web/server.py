@@ -12,18 +12,24 @@
 身份：四个 `/api/*` 接口都挂了 `app.auth` 的依赖（看轨迹要任一角色，发起诊断要
 质量/值班）。首页 `/` 不拦——页面本身没有数据，拦了只会让人看不到 401 的原因。
 本地演示用 `FDE_AUTH=off`（`scripts/start.ps1` 会显式设置），生产默认 gateway。
+
+并发：两个诊断接口另挂 `_thread_guard`（`app.thread_lock`）：同一个 session_id
+同时只允许一轮在跑，第二个请求立即 409，不排队——状态持久化和互斥都在同一个
+PostgreSQL 里，进程崩了锁跟着会话一起释放。
 """
 
 import json
 import re
 import time
 from pathlib import Path
+from typing import Iterator
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app import auth, trace
+from app.thread_lock import ThreadLock, try_lock
 from app.auth import Identity, require
 from app.graph.build import build_graph, result_event, run
 from app.graph.llm import BASE_URL, MODEL, PROVIDER
@@ -42,6 +48,32 @@ app = FastAPI(title="视觉检测设备故障诊断 Agent", version="1.0")
 class DiagnoseIn(BaseModel):
     msg: str
     session_id: str | None = None
+
+
+def _thread_guard(req: DiagnoseIn) -> Iterator[ThreadLock]:
+    """会话级并发闸（DOC-90）。
+
+    抢不到就立刻 409，不排队：第二个请求该看到"这个会话正在跑"，而不是等 120 s
+    才发现自己是第 41 个。用 yield 依赖是为了让释放点在响应结束之后——流式接口
+    也一样（SSE 跑完才解锁），客户端中途断开也会走到 finally。
+
+    依赖在路由体之前执行，所以锁定发生在 `run()` 之前；`_validate` 之后 400 的
+    请求也会走 finally 释放，不会占着锁。
+    """
+    sid = (req.session_id or "").strip() or None
+    try:
+        lock = try_lock(sid)
+    except Exception as exc:  # 闸所在库连不上，宁可拒绝也不假装放行
+        raise HTTPException(503, f"并发闸不可用（PostgreSQL 连不上）：{exc}")
+    if not lock.ok:
+        raise HTTPException(409, "这个会话正在跑（同一 session_id 已在执行），等它结束或点「新会话」")
+    try:
+        yield lock
+    finally:
+        lock.release()
+
+
+_thread_guard.is_thread_dependency = True
 
 
 @app.get("/")
@@ -72,7 +104,7 @@ def _validate(req: DiagnoseIn) -> str | None:
     return sid
 
 
-@app.post("/api/diagnose")
+@app.post("/api/diagnose", dependencies=[Depends(_thread_guard)])
 def diagnose(req: DiagnoseIn, ident: Identity = Depends(require(*auth.RUN_ROLES))):
     sid = _validate(req)
     state = run(req.msg, thread_id=sid)
@@ -102,7 +134,7 @@ def _sse(msg: str, sid: str | None):
     for frame in iter_events(msg, sid):
         yield _frame(frame)
 
-@app.post("/api/diagnose/stream")
+@app.post("/api/diagnose/stream", dependencies=[Depends(_thread_guard)])
 def diagnose_stream(req: DiagnoseIn, ident: Identity = Depends(require(*auth.RUN_ROLES))):
     sid = _validate(req)
     return StreamingResponse(

@@ -1,14 +1,16 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""答辩前一条命令自检：环境 → 服务 → 巡检 → 七个验收 → 页面口径 → 一句话结论。
+"""答辩前一条命令自检：环境 → 服务 → 巡检 → 八个验收 → 页面口径 → 一句话结论。
 
 为什么单独一份
 --------------
-现场出问题的时候，人最缺的不是能力，是「先查哪一项」。现有的验收分散在七个脚本里
+现场出问题的时候，人最缺的不是能力，是「先查哪一项」。现有的验收分散在八个脚本里
 （`verify_console` / `verify_obs` / `verify_demo` / `verify_check_rules` / `verify_problem` /
 `verify_logs`——最后这个是运行日志面板，2026-11-29 接入：手卡 §九·补 要现场翻它，
 自检不覆盖就等于「面板坏了照样打印可以上台」；`verify_auth`——身份适配三层，
-同一天接入：它在进程内用 TestClient 跑，不动 8021 也不动 8020），
+同一天接入：它在进程内用 TestClient 跑，不动 8021 也不动 8020；
+`verify_concurrency`——并发闸，同一天接入：只连 5432，内省两个诊断接口的依赖树 +
+用两条真连接抢同一个 thread_id，约 1 s），
 每个都要记路径、记用哪个 venv；`fde-diagnosis-agent/scripts/preflight.py` 是**评测前的**
 库与服务自检（8010 / 种子态 / 事实层），不覆盖 8021 这套页面。
 
@@ -40,7 +42,7 @@ FDE = HERE.parent / "fde-diagnosis-agent"
 VENV_PY = FDE / "venv" / "Scripts" / "python.exe"
 BASE = "http://127.0.0.1:8021"   # 可被 --base 覆盖（现场换端口/换机时用）
 
-# 七个验收：四个页面侧、三个 fde 侧。名字里带「验什么」，出红时不用回头翻脚本
+# 八个验收：四个页面侧、四个 fde 侧。名字里带「验什么」，出红时不用回头翻脚本
 SUITES = [
     ("页面口径（首屏 3 卡 / 白话 / 题面）", HERE / "scripts" / "verify_console.py", 300),
     ("可观测性六段（观测隔离 / 静默 / 新鲜度）", HERE / "scripts" / "verify_obs.py", 180),
@@ -50,6 +52,8 @@ SUITES = [
     ("明细链（事件 → 台账编号 → 目标行）", FDE / "scripts" / "verify_problem.py", 180),
     # 不动 8021，也不动 8020：在进程内用 TestClient 跑 gateway / oidc / off 三种模式
     ("身份适配三层（401 / 403 / 验签 / 演示 off）", FDE / "scripts" / "verify_auth.py", 120),
+    # 只要 5432：内省依赖树 + 真锁两条连接 + 关闸反证，约 1 s；--live 那两条要跑整轮，不进兜底
+    ("并发闸（同会话 409 / 一次性会话不加锁）", FDE / "scripts" / "verify_concurrency.py", 60),
 ]
 CLOSEOUT = ("收口演示（补一行 → 归零 → 复原）", FDE / "scripts" / "verify_demo_closeout.py", 240)
 
@@ -181,8 +185,8 @@ def main() -> int:
         warns.append("读 obs/runs 失败：%s" % e)
         log(f"  [!] 读不到扫描状态：{e}")
 
-    # 4 七个验收
-    log("\n[4/6] 七个验收（每个都跑，不因为上一个红了就停）")
+    # 4 八个验收
+    log("\n[4/6] 八个验收（每个都跑，不因为上一个红了就停）")
     suites = list(SUITES)
     if args.with_closeout:
         suites.append(CLOSEOUT)

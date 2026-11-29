@@ -41,9 +41,15 @@ $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" 
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -StartWhenAvailable
 
 # 1) 小时巡检：每 30 分钟跑 patrol_hourly.py（内部有文件锁，重叠会被 exit 75 挡住）
+#
+# 注意：这里**不写 -RepetitionDuration**。写成 [TimeSpan]::MaxValue 会被序列化成
+#   P99999999DT23H59M59S，任务计划程序当场拒收（0x80041318「格式不正确或超出范围」）。
+# 省略即「无限期重复」：实测导出的 XML 是
+#   <Repetition><Interval>PT30M</Interval><StopAtDurationEnd>true</StopAtDurationEnd></Repetition>
+# 没有 <Duration> 节点，服务端按无限期处理（此时 StopAtDurationEnd 不生效，只对有限时长有意义）。
 $arg1 = '-X utf8 scripts\patrol_hourly.py'
 $act1 = New-ScheduledTaskAction -Execute $py -Argument $arg1 -WorkingDirectory $root
-$trig1 = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 30) -RepetitionDuration ([TimeSpan]::MaxValue)
+$trig1 = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 30)
 Register-ScheduledTask -TaskName 'FDE-Patrol' -Action $act1 -Trigger $trig1 -Principal $principal -Settings $settings -Force | Out-Null
 Enable-ScheduledTask -TaskName 'FDE-Patrol' | Out-Null
 

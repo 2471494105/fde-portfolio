@@ -1,0 +1,129 @@
+"""运行日志可视化验收：巡检时间线、诊断轨迹、接口窗口，三块都要能证伪。
+
+不是「页面上有这个块」就算做完，要证明：
+  L1 巡检解析对得上原文：`/v1/logs/patrol` 的轮数 = 原文「开始」行数；
+     每轮的 checks 数 = 原文 `[红/绿/红黄]` 行数（解析不是猜的，是数出来的）
+  L2 认不出的行是 0（当天）。不是 0 就打印出来——它是「脚本换了输出格式」的传感器
+  L3 轨迹列表与磁盘一致：`total_files` = runs 目录 *.jsonl 数；limit 生效
+  L4 轨迹详情的账算得平：模型 + 工具 + 未计 ≈ 总时长（±100 ms），
+     事件数 = 文件行数（JSON 坏行的数要单独报，不能悄悄少几行）
+  L5 白名单真的挡得住：`../`、不存在的日期、不存在的 run 都必须 404，不是 500、不是空数组
+  L6 读日志不进指标样本：连打 10 次，`in_window` 不动
+  L7 中控台三块锚点都在（页面结构，交给浏览器看；这里只探 HTML 里有没有）
+
+用法：
+  python -X utf8 scripts\\verify_logs.py                 # 默认 8021
+  python -X utf8 scripts\\verify_logs.py --base http://127.0.0.1:8031
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+PATROL_DIR = REPO / "fde-diagnosis-agent" / "logs"
+RUNS_DIR = REPO / "fde-diagnosis-agent" / "runs"
+CONSOLE = Path(__file__).resolve().parents[1] / "api" / "static" / "console.html"
+
+ok = True
+
+
+def get(base: str, path: str) -> dict:
+    with urllib.request.urlopen(base + path, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def status_of(base: str, path: str) -> int:
+    try:
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def chk(name: str, cond: bool, detail: str = "") -> None:
+    global ok
+    ok = ok and cond
+    print(("[ok] " if cond else "[!!] ") + name + ("  " + detail if detail else ""))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default="http://127.0.0.1:8021")
+    args = ap.parse_args()
+    base = args.base.rstrip("/")
+
+    # ---- L1
+    p = get(base, "/v1/logs/patrol")
+    chk("L1 巡检日志可用", bool(p.get("available")), p.get("reason", ""))
+    if not p.get("available"):
+        print("[FAIL] 日志不可用时后面的解析检查没有意义")
+        return 1
+    raw = (PATROL_DIR / f"patrol_{p['day']}.log").read_text(encoding="utf-8-sig").splitlines()
+    starts = sum(1 for line in raw if " 开始（pid" in line)
+    checks_raw = sum(1 for line in raw if line.startswith(("[红]", "[绿]", "[红/黄]"))
+                     or line.startswith(("[黄]")))
+    checks_api = sum(len(r["checks"]) for r in p["runs"])
+    chk("L1 轮数等于原文「开始」行数", len(p["runs"]) == starts, f"{len(p['runs'])} vs {starts}")
+    chk("L1 判据条数等于原文彩标行数", checks_api == checks_raw, f"{checks_api} vs {checks_raw}")
+
+    # ---- L2
+    chk("L2 没有认不出的行", len(p.get("unparsed", [])) == 0,
+        "" if not p.get("unparsed") else json.dumps(p["unparsed"][:3], ensure_ascii=False))
+
+    # ---- L3
+    t = get(base, "/v1/logs/trace?limit=5")
+    on_disk = len(list(RUNS_DIR.glob("*.jsonl")))
+    chk("L3 total_files 等于磁盘份数", t["total_files"] == on_disk, f"{t['total_files']} vs {on_disk}")
+    chk("L3 limit 生效", len(t["items"]) <= 5, f"返回 {len(t['items'])} 份")
+    chk("L3 列表带耗时与用户原话",
+        any(i.get("elapsed_ms") for i in t["items"]) and any(i.get("user_msg") for i in t["items"]),
+        t["items"][0]["run_id"])
+
+    # ---- L4
+    first = t["items"][0]["run_id"]
+    d = get(base, f"/v1/logs/trace/{first}")
+    s = d["summary"]
+    lines = sum(1 for line in (RUNS_DIR / f"{first}.jsonl").read_text(encoding="utf-8").splitlines()
+                if line.strip())
+    chk("L4 事件数等于文件行数（含坏行）", len(d["events"]) + d["bad_lines"] == lines,
+        f"{len(d['events'])}+{d['bad_lines']} vs {lines}")
+    if s["elapsed_ms"] is not None:
+        total = s["plan_ms"] + s["tool_ms"] + (s["idle_ms"] or 0)
+        chk("L4 模型+工具+未计 ≈ 总时长", abs(total - s["elapsed_ms"]) < 100,
+            f"{total} vs {s['elapsed_ms']} ms")
+    chk("L4 有失败工具调用被计数", isinstance(s["tool_fail_n"], int), f"fail={s['tool_fail_n']}")
+
+    # ---- L5
+    chk("L5 穿越被拒（404）", status_of(base, "/v1/logs/trace/..%2F..%2Fetc%2Fpasswd") == 404)
+    chk("L5 不存在的 run 被拒（404）", status_of(base, "/v1/logs/trace/nope.jsonl") == 404)
+    bad_day = status_of(base, "/v1/logs/patrol?day=20260101")
+    # 日期格式合法但文件不存在：200 + available=False（页面显示原因），不是 500
+    chk("L5 不存在的日期不返 500", bad_day in (200, 503), f"HTTP {bad_day}")
+
+    # ---- L6
+    before = get(base, "/v1/obs/api")["in_window"]
+    for _ in range(10):
+        get(base, "/v1/logs/patrol")
+    after = get(base, "/v1/obs/api")["in_window"]
+    chk("L6 读日志不进指标样本", before == after, f"{before} → {after}")
+
+    # ---- L7
+    html = CONSOLE.read_text(encoding="utf-8")
+    anchors = ["id=\"logs\"", "pt-runs", "pt-raw", "tr-pick", "tr-wf", "api-slow", "api-errs"]
+    missing = [a for a in anchors if a not in html]
+    chk("L7 中控台三块锚点齐全", not missing, "缺 " + str(missing) if missing else "7 个锚点")
+    page = status_of(base, "/console")
+    chk("L7 /console 200", page == 200, f"HTTP {page}")
+
+    print()
+    print("[ALL OK] 运行日志七段全过" if ok else "[FAIL] 有检查没过")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

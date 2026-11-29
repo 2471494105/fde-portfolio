@@ -71,6 +71,7 @@ python scripts\verify_change_flow.py                              # 15 项检查
 # 浏览器打开 http://127.0.0.1:8021/app   （不要双击 index.html，file:// 下拉不到接口）
 python -X utf8 scripts\verify_ui.py   # 10 组渲染对账，全 PASS
 python -X utf8 scripts\verify_obs.py   # 可观测性六段（连库/指标/新鲜度/静默/不写台账）
+python -X utf8 scripts\verify_logs.py  # 运行日志七段（[--base http://127.0.0.1:8021] 可指任意实例）
 ```
 
 五页和接口是同一个进程：页面上每一个数字，都是 `ro_reader` 从这个库里读出来的，没有第二份假数据。
@@ -97,9 +98,11 @@ python -X utf8 scripts\verify_obs.py   # 可观测性六段（连库/指标/新�
 
 **可观测性三个入口**：`GET /healthz`（真连库 `select 1`，失败 503，不是进程活着就算健康）、`GET /v1/obs/summary`（接口指标 + 新鲜度 + 判据台账一次取全，页面首屏只打这一枪）、`GET /v1/obs/{api,freshness,runs}`（各自单独取）。中间件给每个响应加 `X-Resp-Ms`，并跳过 `/v1/obs*` 自身——读指标不能污染指标。`/v1/obs/api` 另给 `errors_by_path`（不只报错误总数，还要答出哪条接口在坏），并跳过浏览器自己来要的 `/favicon.ico`（它的 404 不是接口故障）。`scripts/verify_obs.py` 的 O1–O6 分段证明：连库 / 计数在涨 / 读指标不进样本 / p95 有值 / 工单表被标陈旧（7497.7 h）/ 缺陷表被标**未来时间**（-849.3 h）/ 主数据无时间列不误报 / 30 小时没跑判静默 / `--no-record` 不写台账。口径写在 `docs/20261126_21_可观测性.md`（`DOC-63`）。**另有两个探针**（`DOC-87`）：`GET /ping` 不碰库、只证明进程能响应，给 liveness 用（指给 liveness 的是它，不是 `/healthz`）；`GET /healthz?deep=1` 一次答全三层（就绪 / 数据新鲜度 / 判据静默），`verdict` 与状态码分离——**200 是「能用」，`degraded` 是「有事要说」**，数据脏和判据静默都不摘流量。探针路径不进接口指标样本；探针连接带 `connect_timeout=2`，端口被丢包时也是 503 而不是挂住。
 
+**运行日志三块（`DOC-88`）**：`/console` 底部折叠区，只在第一次展开时读数——上面三张卡答「数据脏不脏」，这块答**「系统自己有没有在干活」**。① **巡检时间线**：`logs/patrol_*.log` 一轮一行（几红几绿 / 推几条 / exit / 耗时），点行看原文，原文随列表一起回来、点时不发请求；`unparsed`（认不出的行）一律露出来，不悄悄丢——解析失败被吞掉，页面就会显示成「这一轮很干净」。② **诊断轨迹瀑布**：`runs/*.jsonl` 一次诊断每步一条，横轴时间、条宽耗时；顶部总条分**模型 / 工具 / 未计**三段（不报未计，各步加起来永远小于总时长，看图的人会以为漏了）。最新一份 `20261126_154817_29fc`：11 事件 / 12014 ms，`plan` 3 次 8312 ms、`tool` 2 次 2208 ms（`create_work_order` 失败 2129 ms）、未计 1494 ms。③ **接口窗口**：状态分布 + 最慢 5 条 + 按路径的错误数（`/v1/logs/*` 不进指标样本——观测面自己的读请求会把自己的 p95 抬起来）。**边界**：`api/run.ps1` 是 `uvicorn --log-level warning`，服务自身访问日志**不落盘**，所以第三块只有进程内 300 条样本、重启归零；要查「昨天下午那条 500」得先做访问日志轮转，本轮没做。只读模块 `api/logs.py`：文件名白名单 + `resolve().relative_to()` 双闸（`/v1/logs/trace/..%2F..%2Fetc` → 404）；784 份轨迹的列表只读首末行，详情才全解析；长字段截断并附 `*_len` 记原长；目录不存在返 `available=false` + `reason`，不返空数组冒充「没有日志」。深链 `/console#logs` 与 `/console?day=20261127#logs`（答辩时把「就是这一天」直接发客户）。验收 `scripts/verify_logs.py` L1–L7 全 `[ok]`，页面另用无头 Edge 目视过三个版面。
+
 **中控台的口径**：事件不是「每次运行一条」，而是「同一件事只留一条活着」（`dedup_key` + `seen_count`）；同一批红再跑不推、变绿只写「复跑归零」、外发失败写进 `detail.delivery` 且不当作已推。页面只读，不重算判据：未处理事件来自 `/v1/alerts`，违约行与趋势来自 `/v1/obs/runs`，p95/新鲜度来自 `/v1/obs/summary`。趋势线纵轴从 0 起，所以 1 行的变化图上只有约 0.1 px——**不拉伸纵轴**（那会把噪音画成悬崖），改在数字右侧写「较上一次」`−1 / ±0 / +n`。明细链的口径（编号在台账 `gov_check_run.details.ids`、编号→表读 `gov_issue_catalog.targets`、行→片段由 `api/problems.py` 按主键回查，**不重算判据**）与 `scope=external` 的更正（`data_contract` 跑 `fde_sandbox`、`source_values` 跑 `client_a` 的 CSV，撤出客户事件流，历史 #6/#7 以「口径更正」关闭）见 `fde-diagnosis-agent/docs/20261127_27_问题数据指向目标数据.md`（`DOC-69`）；常见问题目录的口径（登记 8 类 ≠ 8 个问题、`red_count` 三种单位、值域黄不写成红、静默样本不取推送数）见 `fde-diagnosis-agent/docs/20261127_26_常见问题目录.md`（`DOC-68`）；页面 `3 / 6 类`（客户库）与事件「类别」列都来自 `gov_issue_catalog` 与事件 `detail`，页面不自己拼名字。验收 `scripts/verify_console.py` C1–C12d 全 PASS（含事件标题都是明细链接、明细页渲染出首步与改哪一栏）（含「无任何外网资源」——断网现场也能开），`scripts/verify_alerts.py` A1–A7 全 `[ok]`（在 `fde-diagnosis-agent` 下跑）。口径写在 `docs/20261126_23_中控台与推送.md`（`DOC-65`），「补一行→367 变 366→复原」的彩排见 `docs/20261127_25_收口演示.md`（`DOC-67`）。
 
-**截图证据**：`out/ui/*.png`（1280 与 1024 两档，设备/缺陷/工单/整改单/判据运行各一套，另有 `console-catalog-1280.png`（3 / 6 类客户库 + 外部 3 类、目录 9 行带明细列、事件流 3 条、趋势 6 条、违约行 407）与 `console-catalog-1024.png`，`console-problem-1280.png`（T27 新版目录 + 事件标题链接）、`problem-alarm-1280.png`（报警 40 行两列全空）、`problem-defect-1280.png`（5 行脏值原样）以及彩排瞬间的 `console-fix-visible-1280.png`：合计 366、工单 361、趋势 `−1`、事件 #1「已认领」）。
+**截图证据**：`out/ui/*.png`（1280 与 1024 两档，设备/缺陷/工单/整改单/判据运行各一套，另有 `console-catalog-1280.png`（3 / 6 类客户库 + 外部 3 类、目录 9 行带明细列、事件流 3 条、趋势 6 条、违约行 407）与 `console-catalog-1024.png`，`console-problem-1280.png`（T27 新版目录 + 事件标题链接）、`problem-alarm-1280.png`（报警 40 行两列全空）、`problem-defect-1280.png`（5 行脏值原样）以及彩排瞬间的 `console-fix-visible-1280.png`：合计 366、工单 361、趋势 `−1`、事件 #1「已认领」）。另有运行日志两张：`console-logs-1280.png`（今日 3 轮 + 轨迹瀑布 + 接口窗口三块同屏）与 `console-logs-1127-1280.png`（11-27 那天 24 轮、表体滚动头不动）。
 
 ## 目录
 
@@ -134,10 +137,12 @@ api/problems.py            事件 → 台账编号 → 目标行（只回查、�
 api/static/problem.html    问题明细页（深色，只读；事件头 + 指引 + 行表）
 api/static/console.html    数据中控台（深色，只读；与作业页同进程、同端口）
 api/obs.py                 可观测性：接口指标环形缓冲 + 数据新鲜度 + 判据运行台账
+api/logs.py                运行日志三视角（只读）：巡检轮次 / 轨迹瀑布 / 轨迹列表（白名单 + 目录逃逸双闸）
 api/static/flag.js         红/橙判定唯一的一份实现（行标与 KPI 共用；判据 H 拿它对账）
 scripts/verify_ui.py       五页渲染对账（DOM vs 接口，10 组检查）
 scripts/verify_console.py  中控台渲染对账（C1–C12d：五组数字 + 环形 + 趋势「较上一次」+ 目录行数与命中数 + 事件类别列 + 违约行不混单位 + 无外链）
 scripts/verify_obs.py      可观测性六段验收（O1–O6）
+scripts/verify_logs.py     运行日志七段验收（L1–L7：轮数/判据条数/轨迹份数/账平/穿越/不污染指标/页面锚点）
 ```
 
 **执行顺序**：`bootstrap.ps1` → `004/005`（主数据）→ `006/007`（业务）→ `008`（治理）→ `011`（工位稳定键，存量库升级；新装由 004/005/006 直接建，跑到这里也是空操作）→ `012`（整改单表）→ `009`（空值补丁）→ `010`（审计触发器）。跑故障注入或变更模拟前先 `pg_dump` 一份；改坏了按这个顺序重灌，40 秒左右。

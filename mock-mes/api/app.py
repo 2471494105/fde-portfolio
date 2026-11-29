@@ -19,9 +19,10 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 
 try:  # uvicorn api.app:app
-    from . import demo, obs, problems
+    from . import demo, logs, obs, problems
 except ImportError:  # 直接 python api/app.py 的旧用法
     import demo  # type: ignore
+    import logs  # type: ignore
     import obs  # type: ignore
     import problems  # type: ignore
 
@@ -71,7 +72,9 @@ async def observe(request: Request, call_next):
     response = await call_next(request)
     ms = (time.perf_counter() - t0) * 1000
     path = request.url.path
-    if not (path.startswith("/v1/obs") or path in _PROBE_PATHS):
+    # 观测面自己的读请求不进样本：它们答的是「页面怎么画」，不是「客户接口快不快」。
+    # 一次 /v1/logs 要扫几十个文件，混进 p95 会让页面一打开就把自己的指标抬高。
+    if not (path.startswith(("/v1/obs", "/v1/logs")) or path in _PROBE_PATHS):
         obs.record(path, response.status_code, ms)
     response.headers["X-Resp-Ms"] = f"{ms:.1f}"
     return response
@@ -196,6 +199,32 @@ def obs_freshness():
 @app.get("/v1/obs/runs")
 def obs_runs(limit: int = Query(20, ge=1, le=200)):
     return obs.runs(DSN, limit=limit)
+
+
+@app.get("/v1/logs/patrol")
+def logs_patrol(day: str = Query("", pattern=r"^$|^\d{8}$"),
+                limit: int = Query(14, ge=1, le=60)):
+    """巡检日志 → 每一轮的结构：谁在什么时候跑、几红几绿、推了几条、exit 几、花了多久。
+
+    另带 `unparsed`：认不出的原文行。它通常是空的——一旦不是空的，说明脚本输出了
+    新格式而解析器没跟上，这时候页面必须能看见那几行，而不是显示「这轮没红」。
+    """
+    return logs.patrol(day=day, limit=limit)
+
+
+@app.get("/v1/logs/trace")
+def logs_trace(limit: int = Query(20, ge=1, le=100), q: str = Query("", max_length=32)):
+    return logs.traces(limit=limit, q=q)
+
+
+@app.get("/v1/logs/trace/{run_id}")
+def logs_trace_one(run_id: str, response: Response):
+    res = logs.trace(run_id)
+    if res is None:
+        # 不合白名单（含 `../`）一律 404，不给「你到底想看什么」的提示
+        response.status_code = 404
+        return {"detail": "no such run: %s" % run_id[:64]}
+    return res
 
 
 def jsonable(v: Any) -> Any:

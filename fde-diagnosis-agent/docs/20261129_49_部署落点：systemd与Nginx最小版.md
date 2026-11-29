@@ -20,6 +20,7 @@
 | `nginx -t`（真实配置在 `/etc/nginx/conf.d/`） | 通过 |
 | 自检脚本 | **14 条，14 过 0 失败**（12 静态 + 2 SSE） |
 | SSE `proxy_buffering` 效果 | off 首字节 **0.0017 s** vs on **5.007 s**，差约 3000 倍 |
+| `check_env.ps1`（Windows 侧第②层） | 本机实跑 `[ALL PASS]`、`exit 0`：17 个变量 × 进程级 / 用户级 / `.env` 三处全空 |
 | 三条反证 | S7 / S5 / S2 各转红一次，均按预期 |
 | `systemctl start` | **没跑过**——云主机 PID 1 是 `dumb-init`，`is-system-running=offline` |
 | agent 真实链路走 nginx | **没跑过**——那台机器没有 PG 与项目代码 |
@@ -166,6 +167,7 @@ $ echo $?
 | 11-29 22:29 | 改 S2/S3/S6 判据后复跑 | 14 过 0 失败 |
 | 11-29 22:31 | 三条反证 | S7 / S5 / S2 各红一次，均还原 |
 | 11-29 22:33 | 清理云主机 | 删 conf / unit / `/opt/fde` / fde 用户，`nginx -t` 仍通过 |
+| 11-29 22:45 | `check_env.ps1` 补 UTF-8 BOM 并实跑 | 2716 → 2719 B；`[ALL PASS]`、exit 0。**没 BOM 的话 PowerShell 5.1 会按 ANSI 读中文，提示全乱**——DOC-86 的判据原本就写了这条，第一版漏了 |
 | 11-29 22:40 | 写 README + 本文 | — |
 
 文件 SHA256 前 16 位（本机与云主机逐字节比对一致，防止传输时被 `\r\n` 污染）：

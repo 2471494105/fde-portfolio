@@ -1,4 +1,4 @@
-# 第②层扫描：这些环境变量"应该没有"，先把它证成"确实没有"
+﻿# 第②层扫描：这些环境变量"应该没有"，先把它证成"确实没有"
 #
 # 用法：powershell -ExecutionPolicy Bypass -File deploy\check_env.ps1
 # 判据：全部 not set / 空 才算过；任何一项非空就红——它意味着这台机器在悄悄出网

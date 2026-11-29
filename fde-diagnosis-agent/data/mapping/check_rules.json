@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-27",
+  "updated": "2026-11-29",
   "why": "判据其实有两种：一种是数据本身错（时间不可逆、量纲越界、未来时间），不需要客户点头；另一种是我们自己推的业务规矩（工位要不要全码、三级报警算不算要人管），客户从来没答过。两种混在一个总数里，客户第一眼看到 407 就会说「你判得不对」，然后整块看板失信。这份登记把每条判据的规矩状态写成一份，页面与判据读同一份；谁新加判据忘了登记，scripts/verify_check_rules.py 会拦下来。",
   "statuses": {
     "hard": "数据本身错，不需要客户点头（逻辑不可能 / 量纲越界 / 未来时间）",
@@ -157,6 +157,20 @@
       "counts_in_total": false,
       "row_kpi": false,
       "note": "单位是「次扫描」"
+    },
+    {
+      "check_id": "data_health",
+      "title": "库健康自检（五块证据）",
+      "unit": "checks",
+      "status": "hard",
+      "basis": "契约 conformance / 四种形态矩阵 / 增量收敛 / 删除同步 / 隔离区隔离——五块都是脚本自己跑出来的证据，不需要客户点头；red_count 记问题条数（问题项是自身缺陷，不是客户的脏行）",
+      "effect": "无（不进事件流，也不进 407）",
+      "decided_by": null,
+      "decided_at": null,
+      "source": "docs/20261129_44_三层探针与台账接入.md §五",
+      "counts_in_total": false,
+      "row_kpi": false,
+      "note": "2026-11-29 补登记：DOC-87 让 data_health.py 写台账（run_id=463），台账里因此多出一个未登记的 check_id，verify_check_rules R3 当场拦下。不是行级判据，故 row_kpi=false：它红了代表「这个库有缺陷」，不代表「客户有脏行」。"
     }
   ],
   "why_kpi": "row_kpi 决定这条判据的红行算不算进中控台的「违约行」KPI 与环图：单位不是行（契约按件/值域按列/结构项/表）或者刻意不进事件流的，一律 false。页面按这个字段过滤，不另存一份名单。"

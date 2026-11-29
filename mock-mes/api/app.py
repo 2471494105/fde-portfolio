@@ -54,30 +54,118 @@ DESC = {"check_runs", "alerts"}
 
 app = FastAPI(title="Mock MES Read API", version="3.0", description="第三条取数路：分页接口 + 客户端 + 观测")
 
+# 进程启动时刻：/ping 用它答「这个进程活了多久」。
+# 重启循环里 uptime 一直是个位数秒，比报警本身更早暴露问题。
+_BOOT_TS = time.time()
+
+# 探针路径不进指标样本：探针有自己的固定节奏（5 s 一次 = 一天 1.7 万条），
+# 混进 p50/p95 会把「接口快不快」变成「探针快不快」。
+# /v1/obs 同理——读指标不能污染指标。
+_PROBE_PATHS = ("/ping", "/healthz")
+
 
 @app.middleware("http")
 async def observe(request: Request, call_next):
-    """每个请求记一条样本；/v1/obs 自己不记（读指标不该改指标）。"""
+    """每个请求记一条样本；探针路径与 /v1/obs 自己不记。"""
     t0 = time.perf_counter()
     response = await call_next(request)
     ms = (time.perf_counter() - t0) * 1000
-    if not request.url.path.startswith("/v1/obs"):
-        obs.record(request.url.path, response.status_code, ms)
+    path = request.url.path
+    if not (path.startswith("/v1/obs") or path in _PROBE_PATHS):
+        obs.record(path, response.status_code, ms)
     response.headers["X-Resp-Ms"] = f"{ms:.1f}"
     return response
 
 
+@app.get("/ping")
+def ping():
+    """存活探针：不碰库、不碰任何外部依赖，只证明进程还能响应。
+
+    和 /healthz 的区别不是「两个端点」，是两件不同的事：
+    /ping 失败 → 重启进程；/healthz 失败 → 摘流量但不重启。
+    库挂了的时候进程是健康的，重启它不解决任何问题，只会把一次故障变成一串重启。
+    """
+    return {"ok": True, "uptime_s": round(time.time() - _BOOT_TS, 1)}
+
+
+def _probe_connect(dsn: str, timeout: int = 2):
+    """探针专用连接：连不上必须尽快 503，不能比探针周期还慢。
+
+    不带 connect_timeout 时，目标端口被防火墙丢掉（不是 RST）会一直挂着，
+    编排器看到的是「探针超时」而不是「库不可用」——两种故障的处理完全不同，
+    readiness 该做的是立刻 503 摘流量，而不是把探针线程也一起卡死。
+    DSN 自己写了 connect_timeout 就不覆盖：客户的连法优先。
+    """
+    kw = {} if "connect_timeout" in dsn else {"connect_timeout": timeout}
+    return psycopg.connect(dsn, **kw)
+
+
+def _deep_layers() -> dict:
+    """三层一次答全：就绪 / 数据新鲜度 / 判据有没有在跑、跑成了什么。
+
+    判据静默和数据问题**都不进 503**：库能读、接口能答，摘流量只会让客户看不到「哪儿脏」。
+    数据脏是业务告警，可用性故障是运维事件——处理人和处理方式都不一样的两种事，
+    混成一个状态码，等于让客户的监控系统替你选责任人。
+
+    新鲜度按登记表分两类：`static: true` 的表是 2026-11 的静态种子，
+    任何 24 小时阈值都必然判陈旧，那是样本身份决定的，不是客户数据漂了。
+    只有 `static: false`（现在只有 gov_check_run）的陈旧才算信号。
+    这条不是这里发明的，是 freshness_map.json 里写下的口径。
+    """
+    fresh = obs.freshness(DSN)
+    runs = obs.runs(DSN, limit=50)
+    silent = [c["check_id"] for c in runs["checks"] if c.get("silent")]
+    worst = max((c["hours_since"] for c in runs["checks"]), default=None)
+
+    latest_status: dict[str, str] = {}
+    for r in runs["recent"]:
+        latest_status.setdefault(r["check_id"], r["status"])
+    red = sorted(k for k, v in latest_status.items() if v in ("fail", "error"))
+
+    static_of = {t["table"]: bool(t.get("static")) for t in fresh["tables"]}
+    stale_signal = [t for t in fresh["stale"] if not static_of.get(t, True)]
+    stale_static = [t for t in fresh["stale"] if static_of.get(t, True)]
+
+    degraded = bool(silent or red or stale_signal)
+    return {
+        "verdict": "degraded" if degraded else "ok",
+        "alerts_needed": bool(silent or red or stale_signal),
+        "freshness": {
+            "threshold_hours": fresh["threshold_hours"],
+            "stale_signal": stale_signal,
+            "stale_static": stale_static,
+            "future": fresh["future"],
+            "checked_tables": len(fresh["tables"]),
+        },
+        "checks": {
+            "threshold_hours": runs["threshold_hours"],
+            "silent": silent,
+            "latest_red": red,
+            "last_status": latest_status,
+            "worst_hours_since": worst,
+            "known_checks": len(runs["checks"]),
+        },
+    }
+
+
 @app.get("/healthz")
-def healthz(response: Response):
-    """就绪探针：能取数才算活着。分开「进程在」与「库连得上」两件事。"""
+def healthz(response: Response, deep: bool = False):
+    """就绪探针：能取数才算活着。分开「进程在」与「库连得上」两件事。
+
+    `?deep=1` 一次答全三层：readiness（库连不连得上）、新鲜度（数据多旧）、
+    判据（巡检还在不在跑）。给外部监控抓一次就够，不用它去打开你的页面。
+    """
     t0 = time.perf_counter()
     try:
-        with psycopg.connect(DSN) as conn:
+        with _probe_connect(DSN) as conn:
             conn.execute("select 1").fetchone()
     except Exception as e:
         response.status_code = 503
         return {"status": "down", "reason": f"{type(e).__name__}: {e}"}
-    return {"status": "ok", "db_ms": round((time.perf_counter() - t0) * 1000, 1)}
+    out = {"status": "ok", "db_ms": round((time.perf_counter() - t0) * 1000, 1)}
+    if deep:
+        out.update(_deep_layers())
+    return out
 
 
 @app.get("/v1/obs/summary")

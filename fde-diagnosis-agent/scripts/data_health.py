@@ -33,6 +33,7 @@ import check_ds_delete as delsync  # noqa: E402
 import check_ds_incremental as incr  # noqa: E402
 import check_ds_matrix as matrix  # noqa: E402
 import check_facts as factschk  # noqa: E402
+from app.ds import runlog  # noqa: E402
 
 PROD_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
 SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
@@ -275,6 +276,7 @@ def facts_drift(prev_facts, cur_facts):
 
 
 def main() -> int:
+    t_start = datetime.now()
     tmp = Path(tempfile.mkdtemp(prefix="data_health_"))
 
     print("== [1/5] 跨源矩阵：四种形态同一套断言 ==")
@@ -490,6 +492,34 @@ def main() -> int:
         print("\n没有发现问题")
     print(f"汇总已写入 {OUT.relative_to(ROOT)}")
     print("跑评测之前执行这一步，报告 meta 里才会有这五块证据")
+    # 五块证据原来只落 eval/data_health.json 和本地日志，台账里看不见——
+    # 运维要回答「这库健不健康」，得查两处再自己合并，等于没有统一的结论。
+    # 所以这里落一行台账：check_id 固定 data_health，red_count 记问题条数，
+    # details 只放摘要，完整证据仍在 json 里（台账是索引，不是第二份原文）。
+    elapsed_ms = int((datetime.now() - t_start).total_seconds() * 1000)
+    summary = {
+        "contract": {"pass": c.get("pass"), "total": c.get("total")},
+        "matrix_forms": len(m.get("forms") or []),
+        "incremental_final_rows": i.get("final_rows"),
+        "delete_live": d.get("live_devices"),
+        "quarantine_rows": (payload.get("quarantine") or {}).get("rows"),
+        "issue_count": len(issues),
+    }
+    try:
+        run_id = runlog.record(
+            "data_health",
+            "ok" if not issues else "fail",
+            len(issues),
+            elapsed_ms,
+            dataset="fde_rag+fde_client",
+            details=summary,
+        )
+        print(f"台账已写入 run_id={run_id}（check_id=data_health，red={len(issues)}）")
+    except Exception as e:
+        # 台账写不进去不能当通过：这是「结论落不下来」，不是「数据没问题」。
+        # 用 2 而不是 1，和「检查发现问题」区分开——两种故障的下一步完全不同。
+        print(f"[X] 台账写入失败：{type(e).__name__}: {e}")
+        return 2
     return 0 if not issues else 1
 
 

@@ -1,0 +1,66 @@
+[Unit]
+Description=FDE 诊断 Agent（FastAPI / uvicorn）
+Documentation=file:///opt/fde/fde-diagnosis-agent/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+# PostgreSQL 也由 systemd 管时，取消下面两行注释，并改成目标机的实际 unit 名：
+#   Ubuntu 官方包      postgresql.service
+#   PGDG 多实例         postgresql@18-main.service
+# 名字写错的表现是 "Failed to add dependency" —— 一眼看不出是名字问题，
+# 所以选择注释掉而不是猜一个。装完用 `systemctl list-units --type=service | grep -i postgres` 确认。
+#After=postgresql.service
+#Requires=postgresql.service
+
+[Service]
+Type=simple
+User=fde
+Group=fde
+WorkingDirectory=/opt/fde/fde-diagnosis-agent
+
+# 配置来源与优先级：
+#   Environment=  >  EnvironmentFile=  >  代码里的 setdefault（app/graph/llm.py 的 _load_env）
+# .env 是 KEY=VALUE 格式，_load_env 用 k.strip()/v.strip() 解析，所以带空格的写法也能读；
+# 但 systemd 的 EnvironmentFile 对 `KEY = VALUE` 的容忍度低于 Python，交付件里请写无空格形式。
+# .env 权限必须是 600 且属主 fde，否则 systemd 会以 "Permission denied" 拒绝读取并直接失败。
+EnvironmentFile=/opt/fde/fde-diagnosis-agent/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+# 生产默认 fail-closed：没有身份头就是 401，不是放行。
+# 本机演示要放行才显式改成 off —— 这行就是"演示配置"的全部，改回去只改这一行。
+Environment=FDE_AUTH=gateway
+
+# 两个参数是 DOC-90 的并发闸：超出 12 即 503（不排队），
+# 30 s graceful shutdown 让正在跑的 SSE 连接正常收尾而不是被砍断
+ExecStart=/opt/fde/fde-diagnosis-agent/venv/bin/python -m uvicorn app.web.server:app --host 127.0.0.1 --port 8020 --limit-concurrency 12 --timeout-graceful-shutdown 30
+
+Restart=on-failure
+RestartSec=5
+
+# 与 --timeout-graceful-shutdown 30 对齐：多给 10 s。
+# 两者相等时会偶发"收尾到一半被 SIGKILL"，客户端看到的是连接被重置而不是正常结束，
+# 现场极难复现，所以留余量
+KillSignal=SIGTERM
+TimeoutStopSec=40
+
+# 12 并发 + SSE 长连接，fd 消耗远高于默认 1024；
+# 不设的话压到临界时报 "Too many open files"，从这句看不出是这里
+LimitNOFILE=65535
+
+# 加固：都不改变业务行为，只是收窄权限面
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# ProtectSystem=strict 把整棵树变只读，只有这两处要写：
+#   runs/  每次诊断的轨迹 jsonl
+#   logs/  巡检与运行日志
+# 漏一个的表现是"服务能起，但第一次诊断 500"，日志里是 Permission denied
+ReadWritePaths=/opt/fde/fde-diagnosis-agent/runs /opt/fde/fde-diagnosis-agent/logs
+
+[Install]
+WantedBy=multi-user.target

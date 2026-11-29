@@ -675,7 +675,13 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              身份适配三层（DOC-89，`app/auth.py`：oidc / gateway / off，角色对齐台账 owner）、
              并发闸与持久化同库（DOC-90，`--limit-concurrency 12` + PG advisory lock，同会话并发即 409）、
              超时分层落点图（DOC-91，六类超时处置逐条指到代码行与数字，标出未落四条）
-             00_文档索引.md 是全部文档（`DOC-01`–`DOC-91` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+             部署落点（DOC-92，`deploy/` 的 systemd + Nginx 最小版：14 条自检、SSE 3000 倍差、三条反证）
+             00_文档索引.md 是全部文档（`DOC-01`–`DOC-92` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+deploy/      交付形态（不是演示脚本）：fde-agent.service（systemd，Restart=on-failure、加固、写权限只开 runs/logs）、
+             fde-agent-nginx.conf（SSE 关缓冲、read_timeout 400s、limit_conn 20 让应用先拒）、
+             install.sh（五步每步回读，离线 wheel，不自动启动）、verify_deploy.sh（12 静态 + 2 SSE，每条都能破）、
+             check_env.ps1（遥测/代理变量扫描）、README.md（拓扑、开关表、已知边界、回滚）
+             wheels/ 不入库，需在同架构 Linux 上 pip download
 tests/       test_guardrails.py（护栏三项单测：归属校验 / 建单入参 / 观测隔离）
 w0/          W0 模型选型验证（独立于主链路，刻意不套框架）
 ```
@@ -744,3 +750,5 @@ w0/          W0 模型选型验证（独立于主链路，刻意不套框架）
 20. **首屏是白话层，但「老板能用」只有机器证据，没有真人证据**（T42，`DOC-83`）：首屏三张卡只答「几件事 / 真错了多少行 / 几道题」，其余指标（问题类别、事件扫描、整改单、接口 p95、新鲜度）收进底部折叠区，判据名与边界改成灰字「给工程师：」——术语只下沉、不删除。
     `verify_console.py` 的 C13a–C13d 能挡「首屏出现工程术语」和「首屏超过 3 张卡」，但**挡不住句子太长、一屏塞太多**：「三秒看懂」「一句话说清该跟谁讲」这两条只能靠一个不懂技术的人做 30 秒实测，至今没做。
     另外两处真风险：① `check_rules.json` 的 `ask`（问客户的题面）与 `DOC-80` 的正式选择题是**两份措辞**，客户答法变了要同时改，现在没有交叉校验；② 术语黑名单是穷举的，新术语不会自动被拦，得回 C13a 的列表补。明细页仍保持技术密度（它是钻取层，不是首屏）。
+21. **`deploy/` 是「配置已验、服务没真起」**（`DOC-92`）：`fde-agent.service` 与 `fde-agent-nginx.conf` 在 Ubuntu 22.04.5 / nginx 1.18.0 / systemd 249 上过了 14 条自检（`proxy_buffering` 开/关首字节差约 3000 倍：0.0017 s vs 5.007 s），三条反证各自转红；但**验证机 PID 1 是 `dumb-init`、`systemctl is-system-running` 返回 `offline`，`systemctl start` 从未真跑过**，agent 本体也没在那台机器上走过 nginx（无 PG、无项目代码，上游是空端口）。另：`deploy/wheels/` 未生成（`psycopg[binary]` 的平台轮子必须同架构 `pip download`）、SELinux / firewalld / `pg_hba.conf` 三处没碰、mock QMS 仍是 8010 的手工进程没做成 unit、`DOC-86` 的 Windows 侧 `install.ps1` / `start_offline.ps1` 仍未做。
+    另有一条踩过的坑值得记住：`systemd-analyze verify` 在 `ExecStart` 指向不存在的可执行文件时**会打印错误但退出码仍是 0**，所以判据不能写 `rc == 0`，只能判「输出为空」。

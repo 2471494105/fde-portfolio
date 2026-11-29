@@ -85,7 +85,9 @@ def get_client() -> OpenAI:
             base = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
             if not base.startswith("http"):
                 base = "http://" + base
-            # 6GB 显存装不下 7b，会走 CPU，单次可能十几秒；超时给宽一点
+            # 6GB 显存装不下 7b，会走 CPU，单次可能十几秒；超时给宽一点。
+            # SDK 语义校准（2026-11-29）：max_retries=1 是「最多 2 次尝试」（首次 + 1 次重试），
+            # 不是「总共 1 次」。所以最坏耗时是 2 × CALL_TIMEOUT(180) = 360 s。
             _client = OpenAI(api_key="ollama", base_url=f"{base}/v1",
                              timeout=CALL_TIMEOUT, max_retries=1)
         else:
@@ -94,7 +96,12 @@ def get_client() -> OpenAI:
                 raise RuntimeError("缺少 key：设置 FDE_API_KEY（项目根 .env 或 w0/.env）")
             if not BASE_URL:
                 raise RuntimeError("FDE_PROVIDER=openai 时必须设置 FDE_BASE_URL，例如 https://xxx/v1")
-            # 中转站质量不稳定，失败时重试一次比直接抛错有用
+            # 中转站质量不稳定，多给一次重试比直接抛错有用。
+            # SDK 语义校准（2026-11-29）：max_retries=2 是「最多 3 次尝试」（首次 + 2 次重试）。
+            # 这句注释原来写的是「失败时重试一次」，与数字不符——一处措辞错误会让
+            # 面试里把最坏耗时算成 240 s，实际是 3 × CALL_TIMEOUT(120) = 360 s。
+            # 360 s 这个上界正是 start.ps1 里 --limit-concurrency 12 的依据：
+            # 12 个并发 × 360 s 是单 worker 最坏的线程占用时长，不设闸就是等它自己耗尽。
             _client = OpenAI(api_key=api_key, base_url=BASE_URL,
                              timeout=CALL_TIMEOUT, max_retries=2)
     return _client

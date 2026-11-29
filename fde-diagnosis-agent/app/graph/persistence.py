@@ -15,6 +15,25 @@ from langgraph.checkpoint.postgres import PostgresSaver
 
 DSN = os.getenv("FDE_PG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag")
 
+# checkpointer 走的是同一条 libpq 连接串，超时也只设一处：
+# `from_conn_string` 把整串交给 psycopg，所以补在 query 里即可。
+# 这个文件不在 BEHAVIOR_FILES，改它不动 code_hash。
+CONNECT_TIMEOUT = os.getenv("FDE_CONNECT_TIMEOUT", "5")
+
+
+def _with_timeout(dsn: str) -> str:
+    """把 connect_timeout 拼进连接串；调用方自己写了就不覆盖。
+
+    为什么不用 kwargs：`PostgresSaver.from_conn_string` 只收一个 conn_string，
+    没有透传 psycopg 参数的口子。所以这里做一次字符串归一，
+    并且在测试里断言「拼出来的串能被 psycopg 解析且真的生效」——
+    只在字符串里加个参数不算数，得看黑洞地址几秒返回。
+    """
+    if "connect_timeout" in dsn:
+        return dsn
+    return dsn + ("&" if "?" in dsn else "?") + f"connect_timeout={CONNECT_TIMEOUT}"
+
+
 _saver = None
 _cm = None
 
@@ -27,7 +46,7 @@ def get_saver() -> PostgresSaver:
     """
     global _saver, _cm
     if _saver is None:
-        _cm = PostgresSaver.from_conn_string(DSN)
+        _cm = PostgresSaver.from_conn_string(_with_timeout(DSN))
         _saver = _cm.__enter__()
         _saver.setup()          # 建表，可重复调用（内部是 IF NOT EXISTS）
     return _saver

@@ -22,6 +22,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import os
+import time
 from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -52,15 +53,42 @@ CHECKS = [
 ]
 
 
-def run_one(rel: str, extra: list[str], quiet: bool) -> tuple[int, str]:
-    p = subprocess.run([PY, "-X", "utf8", os.path.join(ROOT, "scripts", rel), *extra],
-                       capture_output=True, text=True, encoding="utf-8", timeout=300)
+def run_one(rel: str, extra: list[str], quiet: bool, timeout: int = 180) -> tuple[int, str, float]:
+    """跑一个判据脚本。返回 (退出码, 末行/错误, 耗时秒)。
+
+    超时为什么必须在这里捕获（2026-11-29 修）：
+    `subprocess.run(timeout=...)` 抛的 `TimeoutExpired` 原先没人接，会一路冒到 main，
+    整个巡检带 traceback 死掉，退出码是 Python 默认的 1——而 1 在这个脚本里的含义是
+    「有新增事件，结论正常」。也就是说：一条判据卡住，巡检既不报「自身出错」，
+    也不跑后面 7 条，却对外宣告了一个看起来正常的退出码。
+    现在改成 2（脚本自己约定：2 = 自身出错，既不是红也不是绿），并且**继续跑后面的判据**——
+    这正是 `_patrol` 那句「不因上一条红就停」原本的意图。
+    """
+    t0 = time.time()
+    cmd = [PY, "-X", "utf8", os.path.join(ROOT, "scripts", rel), *extra]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                           timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        out = exc.stdout or ""
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
+        last = [ln for ln in out.splitlines() if ln.strip()][-1:] if out else []
+        msg = f"超时 {timeout}s 未完成（进程已终止）"
+        if last:
+            msg += f"，最后一行：{last[0].strip()[:160]}"
+        if not quiet:
+            for ln in out.splitlines():
+                print("    " + ln)
+        return 2, msg, time.time() - t0
+
     out = (p.stdout or "").strip()
     tail = [ln for ln in out.splitlines() if ln.strip()][-1:] if out else []
     if not quiet:
         for ln in out.splitlines():
             print("    " + ln)
-    return p.returncode, (p.stderr or "").strip() + ("\n" if p.stderr else "") + (tail[0] if tail else "")
+    err = (p.stderr or "").strip() + ("\n" if p.stderr else "") + (tail[0] if tail else "")
+    return p.returncode, err, time.time() - t0
 
 
 def take_lock(path: str, ttl: int) -> tuple[bool, str]:
@@ -92,6 +120,10 @@ def main(argv: list[str]) -> int:
     extra: list[str] = []
     lock_file = os.path.join(ROOT, "logs", "patrol.lock")
     lock_ttl = 900
+    # 单条判据的超时。实测 8 道合计 12 s、最慢单条 14.2 s（edge 渲染那条在 mock-mes 侧，
+    # 这里最快），180 s 约 12 倍余量；原来是 300 s（25 倍），人手动跑时卡住要干等 5 分钟。
+    # 可配：`--check-timeout=1` 就是用来反证「超时会不会被正确报成 exit=2」的。
+    check_timeout = 180
     for a in argv:
         if a.startswith("--webhook=") or a.startswith("--channel=") or a.startswith("--dsn="):
             extra.append(a)
@@ -99,6 +131,8 @@ def main(argv: list[str]) -> int:
             lock_file = a.split("=", 1)[1]
         elif a.startswith("--lock-ttl="):
             lock_ttl = int(a.split("=", 1)[1])
+        elif a.startswith("--check-timeout="):
+            check_timeout = int(a.split("=", 1)[1])
 
     got, why = take_lock(lock_file, lock_ttl)
     if not got:
@@ -106,34 +140,38 @@ def main(argv: list[str]) -> int:
         print("       定时任务与手动巡检撞车时这样让路，避免一次巡检写两行台账。")
         return 75
     try:
-        return _patrol(quiet, extra)
+        return _patrol(quiet, extra, check_timeout)
     finally:
         Path(lock_file).unlink(missing_ok=True)
 
 
-def _patrol(quiet: bool, extra: list[str]) -> int:
+def _patrol(quiet: bool, extra: list[str], timeout: int = 180) -> int:
     crashed = False
     for check_id, label, script in CHECKS:
-        code, tail = run_one(script, [], quiet)
+        code, tail, secs = run_one(script, [], quiet, timeout)
         # 判据自己约定：0 绿 / 1 红（预期内）/ 2+ 自身出错（不许当红也不许当绿）
         if code >= 2:
             crashed = True
-            print(f"[崩] {check_id}（{label}）exit={code}：{tail[-400:]}")
-        tag = "红" if code == 1 else "绿" if code == 0 else "崩"
+            print(f"[崩] {check_id}（{label}） · {secs:.1f}s · exit={code}：{tail[-400:]}")
+            continue
+        tag = "红" if code == 1 else "绿"
         # 接线那一步含两道判据：1 = 有红或有黄，不能只念「红」
         if "+" in check_id and code == 1:
             tag = "红/黄"
-        print(f"[{tag}] {check_id}（{label}）")
+        print(f"[{tag}] {check_id}（{label}） · {secs:.1f}s")
 
     print("— 判据跑完，开始扫描事件 —")
-    code, tail = run_one("raise_alerts.py", extra, quiet)
+    code, tail, secs = run_one("raise_alerts.py", extra, quiet, timeout)
+    new_events = 0
     if code >= 2:
         crashed = True
-        print(f"[崩] 事件扫描 exit={code}：{tail[-400:]}")
-    new_events = 1 if code == 1 else 0
-    sweep_line = [ln for ln in tail.splitlines() if "扫描自检" in ln]
-    if sweep_line:
-        print("    " + sweep_line[-1])
+        print(f"[崩] 事件扫描 · {secs:.1f}s · exit={code}：{tail[-400:]}")
+    else:
+        print(f"[·] 事件扫描 · {secs:.1f}s")
+        new_events = 1 if code == 1 else 0
+        sweep_line = [ln for ln in tail.splitlines() if "扫描自检" in ln]
+        if sweep_line:
+            print("    " + sweep_line[-1])
 
     print("")
     print(f"巡检完成：判据 {len(CHECKS)} 道 · 事件扫描 {'有新增，需人处理' if new_events else '无新增'} · "

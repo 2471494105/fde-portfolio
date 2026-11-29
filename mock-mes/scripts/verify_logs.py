@@ -10,6 +10,8 @@
   L5 白名单真的挡得住：`../`、不存在的日期、不存在的 run 都必须 404，不是 500、不是空数组
   L6 读日志不进指标样本：连打 10 次，`in_window` 不动
   L7 中控台两块锚点都在，且接口窗口没有重复出现（页面结构，交给浏览器看；这里只探 HTML）
+     锚点按整串 `id="X"` 匹配，并要求 JS 侧 `getElementById("X")` 同时存在：
+     只搜裸词的话，`id="logs-sum"` 被改名成 `logs-sum-broken` 也照样绿（11-29 反证抓到）
 
 用法：
   python -X utf8 scripts\\verify_logs.py                 # 默认 8021
@@ -117,10 +119,20 @@ def main() -> int:
     chk("L6 读日志不进指标样本", before == after, f"{before} → {after}")
 
     # ---- L7
+    # 锚点必须按「id="X"」整串匹配，不能只搜裸词：2026-11-29 的反向测试里，把
+    # id="logs-sum" 改名成 id="logs-sum-broken"，旧的子串断言照样全绿
+    # （"logs-sum-broken" 里也含 "logs-sum"），而页面早已静默停住——
+    # 这正是 11-27 那次「不报错也不白屏」的同类漏判。
+    # 同时要求 JS 侧 getElementById("X") 也在：只改一边（改了 id 没改 JS，
+    # 或删了元素没删引用）同样是静默失败，必须两边一起对。
     html = CONSOLE.read_text(encoding="utf-8")
-    anchors = ["id=\"logs\"", "logs-sum", "pt-days", "pt-runs", "pt-raw", "tr-pick", "tr-wf", "tr-note"]
-    missing = [a for a in anchors if a not in html]
-    chk("L7 中控台两块锚点齐全", not missing, "缺 " + str(missing) if missing else f"{len(anchors)} 个锚点")
+    anchors = ["logs", "logs-sum", "pt-days", "pt-runs", "pt-raw", "pt-err",
+               "tr-pick", "tr-wf", "tr-note"]
+    miss_id = [a for a in anchors if f'id="{a}"' not in html]
+    miss_js = [a for a in anchors if f'getElementById("{a}")' not in html]
+    chk("L7 中控台锚点 id 与 JS 引用都对得上", not (miss_id or miss_js),
+        f"缺 id {miss_id} / 缺 JS 引用 {miss_js}" if (miss_id or miss_js)
+        else f"{len(anchors)} 个锚点，id 与引用各就位")
     # 接口窗口已从日志区删掉：它和上方「给工程师的部分」说的是同一件事，再出现就是回归
     dup = [t for t in ("api-slow", "api-errs", "renderApiWindow") if t in html]
     chk("L7 接口窗口没有重复出现", not dup, "又出现了 " + str(dup) if dup else "已删除")

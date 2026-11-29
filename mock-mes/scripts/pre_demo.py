@@ -1,11 +1,13 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""答辩前一条命令自检：环境 → 服务 → 巡检 → 五个验收 → 页面口径 → 一句话结论。
+"""答辩前一条命令自检：环境 → 服务 → 巡检 → 六个验收 → 页面口径 → 一句话结论。
 
 为什么单独一份
 --------------
-现场出问题的时候，人最缺的不是能力，是「先查哪一项」。现有的验收分散在五六个脚本里
-（`verify_console` / `verify_obs` / `verify_demo` / `verify_check_rules` / `verify_problem`），
+现场出问题的时候，人最缺的不是能力，是「先查哪一项」。现有的验收分散在六个脚本里
+（`verify_console` / `verify_obs` / `verify_demo` / `verify_check_rules` / `verify_problem` /
+`verify_logs`——最后这个是运行日志面板，2026-11-29 接入：手卡 §九·补 要现场翻它，
+自检不覆盖就等于「面板坏了照样打印可以上台」），
 每个都要记路径、记用哪个 venv；`fde-diagnosis-agent/scripts/preflight.py` 是**评测前的**
 库与服务自检（8010 / 种子态 / 事实层），不覆盖 8021 这套页面。
 
@@ -19,7 +21,7 @@
     ... --with-closeout    # 多跑一项收口演示验收（会留两行台账）
     ... --base http://127.0.0.1:8022   # 换端口时只影响本脚本自己的健康检查与页面读取
 
-注意 `--base` 不传导：五个验收脚本各自写死 8021，真换端口要连它们一起改。
+注意 `--base` 不传导：这些验收脚本各自默认打 8021（`verify_logs` 支持 `--base`，但本脚本不传），真换端口要连它们一起改。
 """
 
 from __future__ import annotations
@@ -37,11 +39,12 @@ FDE = HERE.parent / "fde-diagnosis-agent"
 VENV_PY = FDE / "venv" / "Scripts" / "python.exe"
 BASE = "http://127.0.0.1:8021"   # 可被 --base 覆盖（现场换端口/换机时用）
 
-# 五个验收：三个页面侧、两个 fde 侧。名字里带「验什么」，出红时不用回头翻脚本
+# 六个验收：四个页面侧、两个 fde 侧。名字里带「验什么」，出红时不用回头翻脚本
 SUITES = [
     ("页面口径（首屏 3 卡 / 白话 / 题面）", HERE / "scripts" / "verify_console.py", 300),
     ("可观测性六段（观测隔离 / 静默 / 新鲜度）", HERE / "scripts" / "verify_obs.py", 180),
     ("答辩控制台（白名单 / 互斥 / 只本机）", HERE / "scripts" / "verify_demo.py", 180),
+    ("运行日志八段（巡检 / 轨迹 / 每日统计 / 锚点）", HERE / "scripts" / "verify_logs.py", 240),
     ("判据规矩（5 / 402 / 407 与三态）", FDE / "scripts" / "verify_check_rules.py", 240),
     ("明细链（事件 → 台账编号 → 目标行）", FDE / "scripts" / "verify_problem.py", 180),
 ]
@@ -175,8 +178,8 @@ def main() -> int:
         warns.append("读 obs/runs 失败：%s" % e)
         log(f"  [!] 读不到扫描状态：{e}")
 
-    # 4 五个验收
-    log("\n[4/6] 五个验收（每个都跑，不因为上一个红了就停）")
+    # 4 六个验收
+    log("\n[4/6] 六个验收（每个都跑，不因为上一个红了就停）")
     suites = list(SUITES)
     if args.with_closeout:
         suites.append(CLOSEOUT)

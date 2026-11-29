@@ -100,41 +100,36 @@
   .banner b{color:#ff8b86}
   footer{margin-top:16px;font-size:11px;color:var(--ink-faint);line-height:1.8}
   .err{color:var(--red);font-size:12px;margin-top:8px}
-  /* 运行日志：三块共用一条折叠区。默认不读文件——784 份轨迹不该在每次刷新时都扫一遍 */
+  /* 运行日志：两块，点开才读文件——784 份轨迹不该在每次刷新时都扫一遍 */
   .logs{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 18px}
-  .logs summary{cursor:pointer;padding:12px 0;font-size:12.5px;color:var(--ink-dim);letter-spacing:.3px}
+  .logs summary{cursor:pointer;padding:11px 0;font-size:12.5px;color:var(--ink-dim);letter-spacing:.3px}
+  .logs summary b{color:var(--ink);font-weight:600;margin-right:10px}
   .logs summary::marker{color:var(--ink-faint)}
-  .logs .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:2px 0 8px}
-  .logs .wide{grid-column:1 / -1}
-  .lb{background:var(--panel-2);border:1px solid #202b37;border-radius:5px;padding:12px 14px}
-  .lb h3{margin:0 0 4px;font-size:12.5px;font-weight:600;letter-spacing:.3px}
-  .lb .hint{font-size:11px;color:var(--ink-faint);margin-bottom:8px;line-height:1.6}
-  .days{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-  .day{padding:2px 9px;border-radius:3px;border:1px solid #2a3540;background:#1d232b;
-    color:var(--ink-dim);font:12px var(--mono);cursor:pointer}
+  .logs .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 0 14px}
+  .lb{background:var(--panel-2);border:1px solid #202b37;border-radius:5px;padding:10px 12px}
+  .lb .lh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;
+    font-size:12px;font-weight:600}
+  .days{display:flex;gap:5px;font-weight:400}
+  .day{padding:1px 7px;border-radius:3px;border:1px solid #2a3540;background:#1d232b;
+    color:var(--ink-dim);font:11.5px var(--mono);cursor:pointer}
   .day.on{border-color:var(--cyan-dim);color:#8fe9f2;background:#14232a}
   .logs table{font-size:12px}
   .logs tbody tr{cursor:pointer}
+  .logs tbody tr:hover{background:#16212c}
   .logs tbody tr.on{background:#182533}
-  .logs td{padding:7px 8px}
-  .raw{font:11.5px/1.75 var(--mono);background:#0e141b;border:1px solid #202b37;border-radius:4px;
-    padding:8px 10px;max-height:250px;overflow:auto;white-space:pre-wrap;color:var(--ink-dim)}
+  .logs td{padding:5px 8px}
+  .logs .runs{max-height:196px;overflow:auto}
+  .logs .runs thead th{position:sticky;top:0;background:var(--panel-2);z-index:1}
+  .raw{font:11.5px/1.7 var(--mono);background:#0e141b;border:1px solid #202b37;border-radius:4px;
+    padding:8px 10px;margin:8px 0 0;max-height:210px;overflow:auto;white-space:pre-wrap;color:var(--ink-dim)}
   .raw .r{color:#ff8b86} .raw .g{color:#7fd1a9} .raw .a{color:#ffc477} .raw .d{color:#5c6d80}
-  .wf .row{display:grid;grid-template-columns:120px 1fr 58px;gap:8px;align-items:center;
-    font-size:11.5px;padding:1.5px 0}
-  .wf .rows{max-height:340px;overflow:auto}
-  .wf .name{font-family:var(--mono);color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .wf .track{position:relative;height:11px;background:#0e141b;border-radius:2px}
-  .wf .bar{position:absolute;top:0;bottom:0;border-radius:2px;min-width:2px}
-  .wf .ms{font-family:var(--mono);text-align:right;color:var(--ink-dim)}
-  .sumbar{display:flex;gap:2px;height:12px;margin:6px 0;border-radius:3px;overflow:hidden;background:#0e141b}
-  .logs .split{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px}
-  .logs select{width:100%;margin-bottom:8px;background:#0e141b;color:var(--ink-dim);
-    border:1px solid #2a3540;border-radius:3px;padding:4px 6px;font:12px var(--mono)}
-  .logs .muted{color:var(--ink-faint)}
-  /* 1127 那天 24 轮，表会顶掉下面的原文区；只让表体滚，表头留在上面 */
-  .logs .runs{max-height:238px;overflow:auto}
-  .logs .runs thead th{position:sticky;top:0;background:var(--panel);z-index:1}
+  /* 一条堆叠条替代逐行甘特：段宽 = 这一步的毫秒，剩下来的灰底就是「未计」 */
+  .stack{display:flex;height:22px;background:#0e141b;border-radius:3px;overflow:hidden}
+  .stack span{height:100%;min-width:1px}
+  .logs .k{display:inline-block;width:7px;height:7px;border-radius:1px;margin:0 4px 0 0;vertical-align:middle}
+  .logs select{max-width:62%;background:#0e141b;color:var(--ink-dim);border:1px solid #2a3540;
+    border-radius:3px;padding:3px 6px;font:11.5px var(--mono)}
+  .logs .muted{color:var(--ink-faint);font-size:11.5px;line-height:1.8;margin-top:8px}
   @media (max-width:1100px){
     /* 7 张卡在 3 列里会剩一张孤零零的：改成 4 列（4+3），至少成两行 */
     .kpis{grid-template-columns:repeat(3,1fr)}
@@ -259,44 +254,27 @@
     </div>
   </details>
 
-  <!-- 运行日志：巡检每一轮 / 诊断每一步 / 接口每一条。默认不加载，点开才读文件 -->
+  <!-- 运行日志：巡检每一轮 / 诊断每一步。默认不加载，点开才读文件 -->
   <details class="logs" id="logs">
-    <summary>运行日志（点开）：巡检每一轮、诊断每一步、接口每一条</summary>
+    <summary><b>运行日志</b><span id="logs-sum">—</span></summary>
     <div class="cols">
       <div class="lb">
-        <h3>巡检时间线 <span class="hint" id="pt-sum" style="margin:0">—</span></h3>
-        <div class="hint">一条 stdout 日志 → 每轮一行：几点跑、几红几绿、推了几条、exit 几、花了多久。点一行看原文。</div>
-        <div class="days" id="pt-days"></div>
+        <div class="lh"><span>巡检时间线</span><span class="days" id="pt-days"></span></div>
         <div class="runs">
         <table>
           <thead><tr>
-            <th style="width:86px">开始</th><th style="width:52px">exit</th>
-            <th style="width:62px">红 / 绿</th><th style="width:74px">耗时</th>
-            <th style="width:80px">事件扫描</th>
+            <th style="width:92px">开始</th><th style="width:56px">exit</th><th>红 / 绿</th>
           </tr></thead>
           <tbody id="pt-runs"></tbody>
         </table>
         </div>
-        <div class="raw" id="pt-raw">点上面任意一行，看这一轮的原文（红行高亮）</div>
+        <pre class="raw" id="pt-raw" hidden></pre>
         <div class="err" id="pt-err" hidden></div>
       </div>
       <div class="lb">
-        <h3>诊断轨迹瀑布 <span class="hint" id="tr-sum" style="margin:0">—</span></h3>
-        <div class="hint">一次诊断的每一步：横轴是时间，条宽是这一步花的毫秒。模型慢还是工具慢，一眼分清。</div>
-        <select id="tr-pick"></select>
-        <div class="wf" id="tr-wf"></div>
-        <div class="hint" id="tr-note" style="margin-top:8px"></div>
-      </div>
-      <div class="lb wide">
-        <h3>接口窗口（近 300 次）<span class="hint" id="api-sum" style="margin:0">—</span></h3>
-        <div class="hint">状态分布 + 最慢 5 条 + 按路径的错误数。探针与日志请求不在样本里——读指标不能污染指标。</div>
-        <div class="sumbar" id="api-bar"></div>
-        <table><thead><tr>
-          <th>最慢 5 条</th><th style="width:64px">状态</th><th style="width:72px">毫秒</th>
-        </tr></thead><tbody id="api-slow"></tbody></table>
-        <table style="margin-top:10px"><thead><tr>
-          <th>错误（按路径）</th><th style="width:64px">次数</th>
-        </tr></thead><tbody id="api-errs"></tbody></table>
+        <div class="lh"><span>诊断耗时</span><select id="tr-pick"></select></div>
+        <div class="stack" id="tr-wf"></div>
+        <div class="muted" id="tr-note"></div>
       </div>
     </div>
   </details>
@@ -623,6 +601,11 @@ const esc = (v) => String(v === null || v === undefined ? "" : v)
 // day 记住「这一屏是哪一天」：details 展开的 toggle 和深链会几乎同时触发，
 // 没有这个字段，第二次不带 day 的请求会把第一次结果盖掉（就是「点了 1127 还是 1129」的坑）
 const LOGS = { loadedDay: null, day: "", pending: null, pendingDay: "" };
+const SUM = { pt: "", tr: "" };
+function setLogsSum() {
+  document.getElementById("logs-sum").textContent =
+    [SUM.pt, SUM.tr].filter(Boolean).join(" · ") || "—";
+}
 
 async function loadLogs(force, day) {
   day = day || "";
@@ -633,14 +616,14 @@ async function loadLogs(force, day) {
   LOGS.pendingDay = day;
   LOGS.pending = (async () => {
     try {
-      const [pt, tr, api] = await Promise.all([
+      // 接口指标不在这里重复一份：/v1/obs/api 的结果上方「给工程师的部分」已经用过一次，
+      // 同一件事说两遍就是复杂度
+      const [pt, tr] = await Promise.all([
         getJSON("/v1/logs/patrol" + q),
         getJSON("/v1/logs/trace?limit=20"),
-        getJSON("/v1/obs/api"),
       ]);
       renderPatrol(pt);
       renderTraceList(tr);
-      renderApiWindow(api);
       LOGS.loadedDay = day;
       document.getElementById("pt-err").hidden = true;
     } catch (e) {
@@ -654,21 +637,25 @@ async function loadLogs(force, day) {
   return LOGS.pending;
 }
 
-/* 巡检：一条 stdout 日志 → 每轮一行。原文同时带回，点行不额外发请求 */
+/* 巡检：一条 stdout 日志 → 每轮一行。原文随列表带回，点行才占位置 */
 function renderPatrol(pt) {
-  const sum = document.getElementById("pt-sum");
   const days = document.getElementById("pt-days");
   const body = document.getElementById("pt-runs");
   const raw = document.getElementById("pt-raw");
+  raw.hidden = true;
+  raw.innerHTML = "";
   if (!pt.available) {
-    sum.textContent = "不可用";
+    SUM.pt = "巡检不可用";
+    setLogsSum();
     days.innerHTML = "";
-    body.innerHTML = `<tr><td colspan="5" class="muted">${esc(pt.reason)}</td></tr>`;
-    raw.textContent = "没有可显示的日志——这一行本身就是结论，不是空页面。";
+    body.innerHTML = `<tr><td colspan="3" class="muted">${esc(pt.reason)}</td></tr>`;
     return;
   }
-  sum.textContent = `${pt.day} · ${pt.stats.runs} 轮 · exit≠0 ${pt.stats.exit_bad}`
-    + ` · 平均 ${fmt(pt.stats.avg_duration_s)} s`;
+  const last = pt.runs[0];
+  SUM.pt = `巡检 ${pt.stats.runs} 轮`
+    + (last ? ` · 最近 ${last.start.slice(11, 16)} exit=${last.exit === null ? "未收尾" : last.exit}` : "")
+    + (pt.unparsed.length ? ` · ${pt.unparsed.length} 行认不出` : "");
+  setLogsSum();
   days.innerHTML = pt.days.map((d) =>
     `<span class="day${d.day === pt.day ? " on" : ""}" data-day="${d.day}"
        title="${esc(d.mtime)} · ${d.bytes} B">${d.day.slice(4)}</span>`).join("");
@@ -678,32 +665,31 @@ function renderPatrol(pt) {
   body.innerHTML = pt.runs.map((r, i) => {
     const ex = r.exit === null ? `<span class="tag amber">未收尾</span>`
       : r.exit === 0 ? `<span class="tag zero">0</span>` : `<span class="tag red">${r.exit}</span>`;
-    const sw = r.sweep
-      ? (r.sweep.pushed > 0 ? `<span class="tag red">+${r.sweep.pushed}</span>` : `<span class="tag zero">0</span>`)
-      : `<span class="tag zero">—</span>`;
-    return `<tr data-i="${i}">
-      <td class="mono">${esc(r.start.slice(11))}</td>
+    const meta = `${fmt(r.duration_s)} s`
+      + (r.sweep ? ` · 推送 ${r.sweep.pushed} 条 · run_id ${r.sweep.run_id}` : " · 未扫描事件");
+    return `<tr data-i="${i}" title="${esc(meta)} · 点开看原文">
+      <td class="mono">${esc(r.start.slice(11, 16))}</td>
       <td>${ex}</td>
-      <td class="mono"><span class="r">${r.red_n}</span>/<span class="g">${r.green_n}</span></td>
-      <td class="mono">${fmt(r.duration_s)} s</td>
-      <td>${sw}</td></tr>`;
+      <td class="mono"><span class="r">${r.red_n}</span> / <span class="g">${r.green_n}</span></td></tr>`;
   }).join("");
 
-  const paint = (i) => {
-    body.querySelectorAll("tr").forEach((t) => t.classList.toggle("on", Number(t.dataset.i) === i));
-    const tones = { red: "r", green: "g", amber: "a" };
-    let html = pt.runs[i].lines.map((l) =>
-      `<span class="${tones[l.tone] || "d"}">${esc(l.raw)}</span>`).join("\n");
-    // 认不出的行必须露出来：解析失败被悄悄丢掉，页面就会显示成「这一轮很干净」
-    if (pt.unparsed.length) {
-      html += `\n<span class="a">⚠ 另有 ${pt.unparsed.length} 行认不出（脚本可能换了输出格式）</span>`;
-      html += pt.unparsed.slice(0, 6).map((u) =>
-        `\n<span class="d">${esc(u.raw)}</span>`).join("");
-    }
-    raw.innerHTML = html;
-  };
-  body.querySelectorAll("tr").forEach((t) => { t.onclick = () => paint(Number(t.dataset.i)); });
-  if (pt.runs.length) paint(0);
+  body.querySelectorAll("tr").forEach((t) => {
+    t.onclick = () => {
+      const i = Number(t.dataset.i);
+      body.querySelectorAll("tr").forEach((x) => x.classList.toggle("on", x === t));
+      const tones = { red: "r", green: "g", amber: "a" };
+      let html = pt.runs[i].lines.map((l) =>
+        `<span class="${tones[l.tone] || "d"}">${esc(l.raw)}</span>`).join("\n");
+      // 认不出的行必须露出来：解析失败被悄悄丢掉，页面就会显示成「这一轮很干净」
+      if (pt.unparsed.length) {
+        html += `\n<span class="a">⚠ 另有 ${pt.unparsed.length} 行认不出（脚本可能换了输出格式）</span>`;
+        html += pt.unparsed.slice(0, 6).map((u) =>
+          `\n<span class="d">${esc(u.raw)}</span>`).join("");
+      }
+      raw.innerHTML = html;
+      raw.hidden = false;
+    };
+  });
 }
 
 async function loadLogsDay(day) {
@@ -717,89 +703,61 @@ async function loadLogsDay(day) {
   }
 }
 
-/* 轨迹：列表只给「哪几次」，瀑布按需取一次 —— 不把 784 份事件搬到浏览器 */
+/* 轨迹：列表只给「哪几次」，明细按需取一次 —— 不把 784 份事件搬到浏览器 */
 function renderTraceList(tr) {
   const pick = document.getElementById("tr-pick");
   const note = document.getElementById("tr-note");
   if (!tr.available) {
-    document.getElementById("tr-sum").textContent = "不可用";
     pick.innerHTML = "";
     document.getElementById("tr-wf").innerHTML = "";
     note.textContent = tr.reason;
+    SUM.tr = "轨迹不可用";
+    setLogsSum();
     return;
   }
-  note.textContent = `共 ${tr.total_files} 份轨迹，按修改时间倒序取前 ${tr.items.length} 份；`
-    + `每份是一轮诊断，文件名前 15 位是它的开始时间`;
   pick.innerHTML = tr.items.map((i) =>
-    `<option value="${esc(i.run_id)}">${esc(i.mtime.slice(5))} · ${fmt(i.elapsed_ms)} ms · `
-    + `${esc((i.user_msg || "").slice(0, 42))}</option>`).join("");
+    `<option value="${esc(i.run_id)}" title="${esc(i.user_msg || "")}">`
+    + `${esc(i.mtime.slice(5, 16))} · ${fmt(i.elapsed_ms)} ms</option>`).join("");
   pick.onchange = () => loadTrace(pick.value);
-  if (tr.items.length) loadTrace(tr.items[0].run_id);
+  if (tr.items.length) {
+    SUM.tr = `轨迹最新 ${tr.items[0].mtime.slice(5, 10)}`;
+    loadTrace(tr.items[0].run_id);
+  }
+  setLogsSum();
 }
 
 async function loadTrace(runId) {
-  const wf = document.getElementById("tr-wf");
+  const bar = document.getElementById("tr-wf");
+  const note = document.getElementById("tr-note");
   try {
     const res = await getJSON("/v1/logs/trace/" + encodeURIComponent(runId));
     const s = res.summary;
-    document.getElementById("tr-sum").textContent =
-      `总 ${fmt(s.elapsed_ms)} ms · 模型 ${fmt(s.plan_ms)} · 工具 ${fmt(s.tool_ms)} · token ${fmt(s.tokens_total)}`;
-    const total = Math.max(Number(s.elapsed_ms) || 0,
-      ...res.events.map((e) => Number(e.t) || 0), 1);
-    const pct = (v) => Math.max(0, Math.min(100, (Number(v) / total) * 100));
-    // 总条：模型/工具/未计三段。不报「未计」，各步加起来永远小于总时长，看图的人会以为漏了
-    const idle = Math.max(0, Number(s.idle_ms) || 0);
-    const bars = [
-      ["模型", s.plan_ms, "#9b8cf4"],
-      ["工具", s.tool_ms, "#3fd0e0"],
-      ["未计", idle, "#223040"],
-    ].map(([n, v, c]) =>
-      `<span title="${n} ${fmt(v)} ms" style="width:${pct(v)}%;background:${c}"></span>`).join("");
+    const total = Math.max(Number(s.elapsed_ms) || 0, 1);
+    const steps = res.events.filter((e) => Number(e.ms) > 0);
     const label = (e) => (e.event === "tool" ? (e.name || "tool") : e.event);
-    const rows = res.events.filter((e) => Number(e.ms) > 0).map((e) => {
-      const color = e.event === "tool" ? (e.ok === false ? "#f0625e" : "#3fd0e0") : "#9b8cf4";
+    // 一条堆叠条：段宽就是这一步的毫秒，从左到右是执行顺序。
+    // 条形自己撑满 elapsed，没被任何一步占掉的部分露出灰底 —— 那就是「未计」，
+    // 不用额外画第三段，也不会让人误以为各步加起来就该等于总时长。
+    bar.innerHTML = steps.map((e) => {
       const ms = Number(e.ms);
-      return `<div class="row" title="@${e.t} ms">
-        <div class="name">${esc(label(e))}</div>
-        <div class="track"><div class="bar" style="left:${pct(e.t)}%;width:${Math.max(0.6, pct(ms))}%;background:${color}"></div></div>
-        <div class="ms">${ms}</div></div>`;
-    }).join("");
-    // 行放在可滚动容器里：轨迹最多几十步，撑开会把右栏顶到左栏原文区以下，
-    // 总条必须永远留在视野内，所以只让行滚
-    wf.innerHTML = `<div class="sumbar">${bars}</div>`
-      + `<div class="rows">${rows || `<div class="hint">这份轨迹没有带耗时的步骤</div>`}</div>`;
-    const others = res.events.length - res.events.filter((e) => Number(e.ms) > 0).length;
-    document.getElementById("tr-note").innerHTML =
-      `${s.event_n} 个事件（${others} 个不带耗时，如 run_start / intake）+ `
-      + `模型 ${s.plan_n} 次 / 工具 ${s.tool_n} 次（失败 ${s.tool_fail_n}）`
+      const color = e.event === "tool" ? (e.ok === false ? "#f0625e" : "#3fd0e0") : "#9b8cf4";
+      return `<span style="width:${Math.max(0.8, (ms / total) * 100)}%;background:${color}"
+        title="${esc(label(e))} · ${ms} ms · 起点 @${e.t} ms"></span>`;
+    }).join("") || `<span style="width:100%;background:#223040" title="这份轨迹没有带耗时的步骤"></span>`;
+    note.innerHTML =
+      `<span class="k" style="background:#9b8cf4"></span>模型 ${fmt(s.plan_ms)}`
+      + ` · <span class="k" style="background:#3fd0e0"></span>工具 ${fmt(s.tool_ms)}`
+      + ` · <span class="k" style="background:#223040"></span>未计 ${fmt(s.idle_ms)}`
+      + ` · 共 ${fmt(s.elapsed_ms)} ms / ${steps.length} 步`
+      + (s.tool_fail_n ? ` · <span class="a">失败 ${s.tool_fail_n}</span>` : "")
       + (s.slowest && s.slowest.length
-        ? ` · 最慢一步 <b>${esc(s.slowest[0].label)}</b> ${fmt(s.slowest[0].ms)} ms` : "")
-      + (res.bad_lines ? ` · <span class="a">${res.bad_lines} 行 JSON 解析失败</span>` : "");
+        ? ` · 最慢 ${esc(s.slowest[0].label === "plan" ? "模型" : s.slowest[0].label)} ${fmt(s.slowest[0].ms)} ms`
+        : "")
+      + (res.bad_lines ? ` · <span class="a">${res.bad_lines} 行解析失败</span>` : "");
   } catch (e) {
-    wf.innerHTML = `<div class="hint">${esc(e.message)}</div>`;
+    bar.innerHTML = "";
+    note.textContent = e.message;
   }
-}
-
-/* 接口窗口：进程内 300 条样本，与上面两张表同一套口径 */
-function renderApiWindow(api) {
-  document.getElementById("api-sum").textContent =
-    `p50 ${api.p50_ms} ms · p95 ${api.p95_ms} ms · 窗口 ${api.in_window}/${api.window}`
-    + ` · 累计 ${api.total_since_start} 次`;
-  const colors = { "2xx": "#5ad1a0", "3xx": "#3fd0e0", "4xx": "#f2b45c", "5xx": "#f0625e" };
-  const bs = api.by_status || {};
-  const total = Object.values(bs).reduce((s, n) => s + n, 0) || 1;
-  document.getElementById("api-bar").innerHTML = Object.keys(colors)
-    .filter((k) => bs[k])
-    .map((k) => `<span title="${k} ${bs[k]} 次" style="width:${(bs[k] / total) * 100}%;background:${colors[k]}"></span>`)
-    .join("");
-  document.getElementById("api-slow").innerHTML = (api.slowest || []).length
-    ? api.slowest.map((r) => `<tr><td class="mono">${esc(r.path)}</td>
-        <td>${r.status >= 400 ? `<span class="tag red">${r.status}</span>` : `<span class="tag zero">${r.status}</span>`}</td>
-        <td class="mono">${r.ms}</td></tr>`).join("")
-    : `<tr><td colspan="3" class="muted">窗口内没有样本——重启后归零是正常的，长期事实在台账里</td></tr>`;
-  document.getElementById("api-errs").innerHTML = (api.errors_by_path || []).length
-    ? api.errors_by_path.map((r) => `<tr><td class="mono">${esc(r.path)}</td><td class="mono">${r.n}</td></tr>`).join("")
-    : `<tr><td colspan="2" class="muted">窗口内没有 4xx/5xx</td></tr>`;
 }
 
 const logsBox = document.getElementById("logs");

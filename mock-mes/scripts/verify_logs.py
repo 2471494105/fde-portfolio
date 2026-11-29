@@ -1,4 +1,4 @@
-"""运行日志可视化验收：巡检时间线、诊断轨迹、接口窗口，三块都要能证伪。
+"""运行日志可视化验收：巡检时间线、诊断耗时，两块都要能证伪。
 
 不是「页面上有这个块」就算做完，要证明：
   L1 巡检解析对得上原文：`/v1/logs/patrol` 的轮数 = 原文「开始」行数；
@@ -9,7 +9,7 @@
      事件数 = 文件行数（JSON 坏行的数要单独报，不能悄悄少几行）
   L5 白名单真的挡得住：`../`、不存在的日期、不存在的 run 都必须 404，不是 500、不是空数组
   L6 读日志不进指标样本：连打 10 次，`in_window` 不动
-  L7 中控台三块锚点都在（页面结构，交给浏览器看；这里只探 HTML 里有没有）
+  L7 中控台两块锚点都在，且接口窗口没有重复出现（页面结构，交给浏览器看；这里只探 HTML）
 
 用法：
   python -X utf8 scripts\\verify_logs.py                 # 默认 8021
@@ -114,9 +114,12 @@ def main() -> int:
 
     # ---- L7
     html = CONSOLE.read_text(encoding="utf-8")
-    anchors = ["id=\"logs\"", "pt-runs", "pt-raw", "tr-pick", "tr-wf", "api-slow", "api-errs"]
+    anchors = ["id=\"logs\"", "logs-sum", "pt-days", "pt-runs", "pt-raw", "tr-pick", "tr-wf", "tr-note"]
     missing = [a for a in anchors if a not in html]
-    chk("L7 中控台三块锚点齐全", not missing, "缺 " + str(missing) if missing else "7 个锚点")
+    chk("L7 中控台两块锚点齐全", not missing, "缺 " + str(missing) if missing else f"{len(anchors)} 个锚点")
+    # 接口窗口已从日志区删掉：它和上方「给工程师的部分」说的是同一件事，再出现就是回归
+    dup = [t for t in ("api-slow", "api-errs", "renderApiWindow") if t in html]
+    chk("L7 接口窗口没有重复出现", not dup, "又出现了 " + str(dup) if dup else "已删除")
     page = status_of(base, "/console")
     chk("L7 /console 200", page == 200, f"HTTP {page}")
 

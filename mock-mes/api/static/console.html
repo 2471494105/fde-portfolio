@@ -601,11 +601,15 @@ const esc = (v) => String(v === null || v === undefined ? "" : v)
 // day 记住「这一屏是哪一天」：details 展开的 toggle 和深链会几乎同时触发，
 // 没有这个字段，第二次不带 day 的请求会把第一次结果盖掉（就是「点了 1127 还是 1129」的坑）
 const LOGS = { loadedDay: null, day: "", pending: null, pendingDay: "" };
-const SUM = { pt: "", tr: "" };
+// 摘要只留两段：巡检（系统有没有在跑）+ 今日（花了多少）。
+// 「轨迹最新是哪天」不再单独占一段——今天的条数本身就是它，0 条时才补一句最新日期。
+const SUM = { pt: "", day: "" };
 function setLogsSum() {
   document.getElementById("logs-sum").textContent =
-    [SUM.pt, SUM.tr].filter(Boolean).join(" · ") || "—";
+    [SUM.pt, SUM.day].filter(Boolean).join(" · ") || "—";
 }
+// token 用小单位报：40167 写成 4.0 万，页面上没人读六位数
+const fmtTok = (n) => (n >= 10000 ? (n / 10000).toFixed(1) + " 万" : String(n));
 
 async function loadLogs(force, day) {
   day = day || "";
@@ -618,12 +622,14 @@ async function loadLogs(force, day) {
     try {
       // 接口指标不在这里重复一份：/v1/obs/api 的结果上方「给工程师的部分」已经用过一次，
       // 同一件事说两遍就是复杂度
-      const [pt, tr] = await Promise.all([
+      const [pt, tr, dl] = await Promise.all([
         getJSON("/v1/logs/patrol" + q),
         getJSON("/v1/logs/trace?limit=20"),
+        getJSON("/v1/logs/daily?days=7"),
       ]);
       renderPatrol(pt);
       renderTraceList(tr);
+      renderDaily(dl);
       LOGS.loadedDay = day;
       document.getElementById("pt-err").hidden = true;
     } catch (e) {
@@ -635,6 +641,30 @@ async function loadLogs(force, day) {
     }
   })();
   return LOGS.pending;
+}
+
+/* 每日统计：只回答「今天花了多少」。近 7 天的明细压进 summary 的 title，
+   不占版面——它是要用时才看的东西，不是每次都要读的东西。 */
+function renderDaily(dl) {
+  if (!dl.available) {
+    SUM.day = "每日统计不可用";
+    setLogsSum();
+    return;
+  }
+  const today = dl.days.find((d) => d.is_today);
+  // 今天没有轨迹是常态（巡检不写轨迹）：说 0 条，并补一句「最新是哪天」，
+  // 否则「今日 0 条」会让人以为轨迹功能坏了
+  if (today) {
+    SUM.day = `今日 ${today.runs} 条 · ${fmtTok(today.tokens)} token`;
+  } else {
+    const latest = dl.days[0];
+    SUM.day = "今日 0 条" + (latest ? `（最新 ${latest.day.slice(4, 6)}-${latest.day.slice(6)}）` : "轨迹");
+  }
+  setLogsSum();
+  document.getElementById("logs-sum").title = dl.days.map((d) =>
+    `${d.day.slice(4, 6)}-${d.day.slice(6)}：${d.runs} 条 · ${fmtTok(d.tokens)} token`
+    + ` · 均 ${fmt(Math.round((d.elapsed_avg_ms || 0) / 1000))} s`
+    + (d.errors ? ` · ${d.errors} 条出错` : "")).join("\n");
 }
 
 /* 巡检：一条 stdout 日志 → 每轮一行。原文随列表带回，点行才占位置 */
@@ -711,19 +741,13 @@ function renderTraceList(tr) {
     pick.innerHTML = "";
     document.getElementById("tr-wf").innerHTML = "";
     note.textContent = tr.reason;
-    SUM.tr = "轨迹不可用";
-    setLogsSum();
     return;
   }
   pick.innerHTML = tr.items.map((i) =>
     `<option value="${esc(i.run_id)}" title="${esc(i.user_msg || "")}">`
     + `${esc(i.mtime.slice(5, 16))} · ${fmt(i.elapsed_ms)} ms</option>`).join("");
   pick.onchange = () => loadTrace(pick.value);
-  if (tr.items.length) {
-    SUM.tr = `轨迹最新 ${tr.items[0].mtime.slice(5, 10)}`;
-    loadTrace(tr.items[0].run_id);
-  }
-  setLogsSum();
+  if (tr.items.length) loadTrace(tr.items[0].run_id);
 }
 
 async function loadTrace(runId) {
@@ -749,6 +773,8 @@ async function loadTrace(runId) {
       + ` · <span class="k" style="background:#3fd0e0"></span>工具 ${fmt(s.tool_ms)}`
       + ` · <span class="k" style="background:#223040"></span>未计 ${fmt(s.idle_ms)}`
       + ` · 共 ${fmt(s.elapsed_ms)} ms / ${steps.length} 步`
+      // token 不能省：同一句「12 秒」在本地 7B 和云端旗舰上差两个数量级的钱
+      + (s.tokens_total ? ` · token ${fmtTok(s.tokens_total)}` : "")
       + (s.tool_fail_n ? ` · <span class="a">失败 ${s.tool_fail_n}</span>` : "")
       + (s.slowest && s.slowest.length
         ? ` · 最慢 ${esc(s.slowest[0].label === "plan" ? "模型" : s.slowest[0].label)} ${fmt(s.slowest[0].ms)} ms`

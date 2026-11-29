@@ -273,6 +273,80 @@ def _summarize(events: list[dict], run_end: dict | None) -> dict:
     }
 
 
+def _head_tail(p: Path, tail_bytes: int = 4096) -> tuple[dict, dict]:
+    """只读头一行和尾 4 KB。
+
+    按天汇总只要 `run_start` 的 model 与 `run_end` 的 tokens/elapsed，
+    785 份全读一遍（约 12 MB）在每次点开面板时都不值。
+    尾部那一行的边界可能落在半个 UTF-8 字符上，所以用 errors="replace" 解码、丢首行。
+    """
+    head: dict = {}
+    end: dict = {}
+    try:
+        size = p.stat().st_size
+        with p.open("rb") as fh:
+            first = fh.readline()
+            fh.seek(max(0, size - tail_bytes))
+            chunk = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return head, end
+    try:
+        head = json.loads(first.decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        head = {}
+    rows = chunk.splitlines()
+    if size > tail_bytes and rows:
+        rows = rows[1:]  # 被切开的半行，不能当 JSON 解析
+    for raw in reversed(rows):
+        if not raw.strip():
+            continue
+        try:
+            rec = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if rec.get("event") == "run_end":
+            end = rec
+            break
+    return head, end
+
+
+def daily(days: int = 7) -> dict:
+    """按天汇总诊断：几条 / 多少 token / 总耗时 / 几条出错。
+
+    分组键取文件名前 8 位（`run_id` 就是开始时刻），**不用 mtime**——
+    mtime 会被拷贝、备份、触碰改掉，文件名不会。
+    当前这一天的数据要显式标 `is_today`：页面写「今日」时不能靠前端比日期字符串，
+    跨零点那一刻两边算出来的「今天」可能不是一个。
+    """
+    if not RUNS_DIR.is_dir():
+        return {"available": False, "reason": f"轨迹目录不存在：{RUNS_DIR.as_posix()}", "days": []}
+    buckets: dict[str, dict] = {}
+    for p in RUNS_DIR.glob("*.jsonl"):
+        m = _RUN_RE.match(p.name)
+        if not m:
+            continue
+        day = m.group(1)
+        b = buckets.setdefault(day, {"day": day, "runs": 0, "tokens": 0, "elapsed_ms": 0,
+                                     "errors": 0, "models": []})
+        b["runs"] += 1
+        head, end = _head_tail(p)
+        model = str(head.get("model") or "")
+        if model and model not in b["models"]:
+            b["models"].append(model)
+        b["tokens"] += int(end.get("tokens_total") or 0)
+        b["elapsed_ms"] += int(end.get("elapsed_ms") or 0)
+        if end.get("error"):
+            b["errors"] += 1
+    today = datetime.now().strftime("%Y%m%d")
+    out = sorted(buckets.values(), key=lambda d: d["day"], reverse=True)[:days]
+    for d in out:
+        # 均值在这里现算：页面只显示算出来的数，不自己再除一次
+        d["tokens_avg"] = round(d["tokens"] / d["runs"]) if d["runs"] else 0
+        d["elapsed_avg_ms"] = round(d["elapsed_ms"] / d["runs"]) if d["runs"] else 0
+        d["is_today"] = d["day"] == today
+    return {"available": True, "today": today, "days": out}
+
+
 def traces(limit: int = 20, q: str = "") -> dict:
     if not RUNS_DIR.is_dir():
         return {"available": False, "reason": f"轨迹目录不存在：{RUNS_DIR.as_posix()}", "items": []}

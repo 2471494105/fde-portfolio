@@ -217,6 +217,16 @@ def logs_trace(limit: int = Query(20, ge=1, le=100), q: str = Query("", max_leng
     return logs.traces(limit=limit, q=q)
 
 
+@app.get("/v1/logs/daily")
+def logs_daily(days: int = Query(7, ge=1, le=60)):
+    """按天汇总诊断轨迹：几条 / 多少 token / 总耗时 / 几条出错。
+
+    「今天花了多少」是运维第一个问的问题，但它不该以把 785 份轨迹读全为代价：
+    只读每份文件的头一行与尾 4 KB（`run_start.model` + `run_end`）。
+    """
+    return logs.daily(days=days)
+
+
 @app.get("/v1/logs/trace/{run_id}")
 def logs_trace_one(run_id: str, response: Response):
     res = logs.trace(run_id)

@@ -20,9 +20,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+# 轨迹文件名就是「开始时刻」：YYYYMMDD_HHMMSS_4位hex.jsonl
+_RUN_NAME = re.compile(r"^(\d{8})_\d{6}_[0-9a-f]{4}\.jsonl$")
 
 REPO = Path(__file__).resolve().parents[2]
 PATROL_DIR = REPO / "fde-diagnosis-agent" / "logs"
@@ -123,8 +127,39 @@ def main() -> int:
     page = status_of(base, "/console")
     chk("L7 /console 200", page == 200, f"HTTP {page}")
 
+    # ---- L8
+    # 每日统计不能自己算给自己看：这里按文件名前缀独立复算一遍条数与 token
+    dl = get(base, "/v1/logs/daily?days=7")
+    chk("L8 每日统计可用", dl.get("available") is True, dl.get("reason", ""))
+    disk: dict[str, list[int]] = {}
+    for p in RUNS_DIR.glob("*.jsonl"):
+        m = re.match(_RUN_NAME, p.name)
+        if not m:
+            continue
+        end = {}
+        for raw in reversed(p.read_text(encoding="utf-8", errors="replace").splitlines()[-3:]):
+            try:
+                rec = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("event") == "run_end":
+                end = rec
+                break
+        d = disk.setdefault(m.group(1), [0, 0])
+        d[0] += 1
+        d[1] += int(end.get("tokens_total") or 0)
+    bad = []
+    for row in dl.get("days") or []:
+        want = disk.get(row["day"])
+        if not want or want[0] != row["runs"] or want[1] != row["tokens"]:
+            bad.append((row["day"], (row["runs"], row["tokens"]), want))
+    chk("L8 每日条数与 token 等于磁盘复算", not bad,
+        str(bad[:2]) if bad else f"{len(dl.get('days') or [])} 天")
+    # 「今天」只能有一个：跨零点那一刻两边算出来的日期可以不是一个，所以由后端标
+    chk("L8 is_today 最多一条", sum(1 for r in dl.get("days") or [] if r["is_today"]) <= 1)
+
     print()
-    print("[ALL OK] 运行日志七段全过" if ok else "[FAIL] 有检查没过")
+    print("[ALL OK] 运行日志八段全过" if ok else "[FAIL] 有检查没过")
     return 0 if ok else 1
 
 

@@ -11,7 +11,7 @@
 #   2) 建系统用户 + /opt 下的目录骨架
 #   3) 建 venv，用 deploy/wheels 离线装依赖（--no-index，绝不在客户机上联网装）
 #   4) 灌 schema 与种子
-#   5) 装 systemd unit 与 nginx 配置，收紧 .env 权限
+#   5) 装两个 systemd unit（agent + mock QMS）与 nginx 配置，收紧 .env 权限
 #
 # 不做什么（写清楚，免得以为漏了）：
 #   - 不装 Python / PostgreSQL / Nginx。这是"离线包"，目标机应当已有；
@@ -74,6 +74,24 @@ if ss -ltn "( sport = :8020 )" 2>/dev/null | grep -q 8020; then
   die "8020 已被占用。装之前先停掉旧的实例（systemctl stop fde-agent 或 kill）"
 fi
 ok "8020 空闲"
+
+# 8010 是 mock QMS 的端口。它只绑 loopback，但装的时候也得空出来，
+# 否则 unit 起来立刻 EADDRINUSE、Restart=on-failure 会每 5 秒重试一次，
+# 日志刷屏而 `systemctl status` 只显示 "activating"
+if ss -ltn "( sport = :8010 )" 2>/dev/null | grep -q 8010; then
+  die "8010 已被占用（mock QMS 的端口）。先停掉旧实例：systemctl stop fde-qms 或 kill"
+fi
+ok "8010 空闲"
+
+# 8080 是 nginx 的 listen 端口。这里查的是"装之前"——装完之后 nginx 自己就会占住它。
+# 不查的后果：nginx -t 全绿（它只查语法，不查端口），reload 时 bind 失败，
+# 而这台机器上别的站点会一起挂。
+if [[ $SKIP_NGINX -eq 0 ]]; then
+  if ss -ltn "( sport = :8080 )" 2>/dev/null | grep -q 8080; then
+    die "8080 已被占用（nginx 要 listen 8080）。先停掉占用者，或用 --skip-nginx 自备反代"
+  fi
+  ok "8080 空闲"
+fi
 
 say "1/5 建用户与目录"
 
@@ -138,15 +156,20 @@ fi
 say "5/5 装 systemd 与 nginx"
 
 install -m 644 "${DEPLOY_DIR}/fde-agent.service" /etc/systemd/system/fde-agent.service
+install -m 644 "${DEPLOY_DIR}/fde-qms.service"   /etc/systemd/system/fde-qms.service
 systemctl daemon-reload
-# 按实际前缀替换 unit 里的 /opt/fde
+# 按实际前缀替换 unit 里的 /opt/fde（两个 unit 都要改）
 if [[ "${PREFIX}" != "/opt/fde" ]]; then
-  sed -i "s#/opt/fde#${PREFIX}#g" /etc/systemd/system/fde-agent.service
+  for u in fde-agent fde-qms; do
+    sed -i "s#/opt/fde#${PREFIX}#g" "/etc/systemd/system/${u}.service"
+  done
   systemctl daemon-reload
   ok "unit 路径已改写为 ${PREFIX}"
 fi
-[[ -f /etc/systemd/system/fde-agent.service ]] || die "unit 没装上"
-ok "unit 已装：/etc/systemd/system/fde-agent.service"
+for u in fde-agent fde-qms; do
+  [[ -f "/etc/systemd/system/${u}.service" ]] || die "unit 没装上：${u}.service"
+done
+ok "unit 已装：fde-agent.service（8020）+ fde-qms.service（8010，只绑 loopback）"
 
 if [[ $SKIP_NGINX -eq 0 ]]; then
   install -m 644 "${DEPLOY_DIR}/fde-agent-nginx.conf" /etc/nginx/conf.d/fde-agent.conf
@@ -161,10 +184,15 @@ $(printf '\033[36m== 装完了，但还没启动 ==\033[0m')
 
 为什么不停在这一步就替你启动：第一次启动要有人看着，且失败信息只有当场看得见。
 
-  systemctl enable --now fde-agent
-  systemctl status fde-agent --no-pager
+  systemctl enable --now fde-qms fde-agent
+  systemctl status fde-qms fde-agent --no-pager
+  curl -s http://127.0.0.1:8010/health      # 期望 {"code":0,...}
   curl -s http://127.0.0.1:8020/ping
   curl -s http://127.0.0.1:8020/api/whoami    # 期望 mode=gateway（fail-closed）
+
+两个服务是一个整体：fde-agent 的 unit 里有 Wants=fde-qms.service，
+所以 start fde-agent 会顺带拉起 fde-qms；但 enable 必须两个都写，
+否则重启机器后只有 agent 起、QMS 不起，第三幕建单会失败。
 
 本机演示要放行（没有客户 IdP 时）：
   systemctl edit --full fde-agent              # 把 Environment=FDE_AUTH=gateway 改成 off

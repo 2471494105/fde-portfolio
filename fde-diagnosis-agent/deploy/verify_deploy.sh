@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# 交付自检：静态 8 组 12 条 + （可选）SSE 行为 2 条 = 14 条
+# 交付自检：静态 10 组 17 条 + （可选）SSE 行为 2 条 = 19 条
 #
-#   bash deploy/verify_deploy.sh                    # 只做静态（12 条），秒级
+#   bash deploy/verify_deploy.sh                    # 只做静态（17 条），秒级
 #   sudo bash deploy/verify_deploy.sh --with-sse    # 额外起一个 SSE 上游，量 buffering 的真实差别
 #
 # 为什么要单独验证 SSE：proxy_buffering 写错不会报错，nginx -t 也全绿，
 # 唯一的表现是"流式变成卡 N 秒后一次性刷出来"。这类错只有量首字节时间才看得出来。
 #
-# 2026-11-29 在 Ubuntu 22.04 / nginx 1.18.0 / systemd 249 上实跑：14 过 0 失败；
-# S5、S7 与 S2 各做过一次反证，均按预期转红。
+# 2026-11-29 在 Ubuntu 22.04 / nginx 1.18.0 / systemd 249 上实跑：19 过 0 失败（含 S9/S10）；
+# 反证 A（buffering）/ B（limit_conn）/ C（坏 ExecStart）/ D（绑 0.0.0.0）/ E（删 Wants）/ F（退回硬编码 DSN）
+# 各破一次，均按预期转红后还原。
 
 set -uo pipefail
 
 UNIT="${UNIT:-/etc/systemd/system/fde-agent.service}"
+QMS_UNIT="${QMS_UNIT:-/etc/systemd/system/fde-qms.service}"
 NGINX_CONF="${NGINX_CONF:-/etc/nginx/conf.d/fde-agent.conf}"
 WITH_SSE=0
 [[ "${1:-}" == "--with-sse" ]] && WITH_SSE=1
@@ -83,6 +85,39 @@ if [[ -f "${ENVF}" ]]; then
   [[ "${OWN}" == "${SVCU}" ]]; chk ".env 属主 = ${SVCU}（现为 ${OWN}）" $?
 else
   chk "EnvironmentFile 存在：${ENVF}" 1
+fi
+
+echo "== S9 mock QMS unit（8010 只绑 loopback）=="
+if [[ -f "$QMS_UNIT" ]]; then
+  chk "qms unit 在 $QMS_UNIT" 0
+  # 同 S2：判输出为空，不判退出码
+  QOUT="$(systemd-analyze verify "$QMS_UNIT" 2>&1)"
+  [[ -z "${QOUT}" ]]; chk "qms unit 校验静默通过" $? "$(echo "$QOUT" | head -2 | tr '\n' ' ')"
+  QEXEC="$(grep -E '^ExecStart=' "$QMS_UNIT" | head -1)"
+  echo "$QEXEC" | grep -qE -- '--host[ =]+127\.0\.0\.1'
+  chk "qms 只绑 127.0.0.1（内部依赖，不该经 nginx 对外）" $?
+  echo "$QEXEC" | grep -qE -- '--port[ =]+8010'; chk "qms 端口 8010" $?
+else
+  chk "qms unit 存在：$QMS_UNIT" 1
+fi
+
+echo "== S10 依赖方向与 DSN 一致性 =="
+# 方向：agent 等 QMS（Wants），不是反过来
+grep -qE '^Wants=.*fde-qms\.service' "$UNIT"
+chk "agent unit 声明 Wants=fde-qms.service（agent 等 QMS）" $?
+
+# 这一条防的是"unit 里配了、代码不读"——环境变量注入最常见的假生效。
+# 也防两处默认值漂移：unit 的 Environment= 与 server.py 的 fallback 必须同一个串。
+SRC="${REPO_SRC:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/mock_qms/server.py"
+if [[ -f "$SRC" ]]; then
+  grep -q 'os\.environ\.get' "$SRC" && grep -q 'FDE_QMS_DSN' "$SRC"
+  chk "server.py 读 FDE_QMS_DSN（不是硬编码 DSN）" $?
+  SRC_DSN="$(grep -oE 'postgresql://[^"]+' "$SRC" | head -1)"
+  UNIT_DSN="$(grep -E '^Environment=FDE_QMS_DSN=' "$QMS_UNIT" 2>/dev/null | head -1 | sed 's/^Environment=FDE_QMS_DSN=//')"
+  [[ -n "${SRC_DSN}" && "${SRC_DSN}" == "${UNIT_DSN}" ]]
+  chk "unit 默认 DSN 与源码 fallback 一致（${SRC_DSN:-?}）" $? "unit=${UNIT_DSN:-?}"
+else
+  chk "找得到 mock_qms/server.py：$SRC" 1
 fi
 
 if [[ $WITH_SSE -eq 1 ]]; then

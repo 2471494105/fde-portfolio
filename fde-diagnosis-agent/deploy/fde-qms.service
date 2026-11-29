@@ -1,0 +1,51 @@
+[Unit]
+Description=FDE Mock QMS（演示用的"客户工单系统"替身）
+Documentation=file:///opt/fde/fde-diagnosis-agent/deploy/README.md
+# 它是 agent 的上游依赖，所以 agent 那边写 Wants=fde-qms.service，方向是 agent 等它。
+#
+# PostgreSQL 同样是"库里没表就 500、但 /health 仍 200"，所以只是顺序，不是 Requires。
+# unit 名跨发行版不同（Ubuntu 包是 postgresql.service，PGDG 多实例是
+# postgresql@18-main.service）。名字写错报 "Failed to add dependency"，
+# 一眼看不出是名字问题 —— 装完用 `systemctl list-units --type=service | grep -i postgres` 确认。
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fde
+Group=fde
+WorkingDirectory=/opt/fde/fde-diagnosis-agent
+
+# 顺序与 fde-agent.service 相反，这里是有意的：
+#   fde-agent：  EnvironmentFile 在前、Environment 在后  → Environment 赢
+#                （FDE_AUTH=gateway 是安全默认，不允许被 .env 里的 off 打开）
+#   fde-qms  ：  Environment 在前、EnvironmentFile 在后  → EnvironmentFile 赢
+#                （DSN 是客户环境的事实，必须允许客户在 .env 里改掉默认值）
+# 两处都写注释是因为这一行顺序反了不会报错，表现是"改了 .env 没生效"。
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+# 默认值必须与 mock_qms/server.py 里的 fallback 一致，否则"没配"和"配了"行为不同
+Environment=FDE_QMS_DSN=postgresql://postgres:postgres@localhost:5432/fde_rag
+# 前缀 "-"：文件不存在不报错（演示机可以只有一个最小 .env）
+EnvironmentFile=-/opt/fde/fde-diagnosis-agent/.env
+
+# 只绑 loopback：它是内部依赖，不该经 nginx 暴露到 8080 外面
+ExecStart=/opt/fde/fde-diagnosis-agent/venv/bin/python -m uvicorn mock_qms.server:app --host 127.0.0.1 --port 8010
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+# 加固：它不写任何文件（只写 PG），所以不给 ReadWritePaths。
+# ProtectSystem=strict 下 Python 写 __pycache__ 会失败，但失败是静默跳过的，不影响运行。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

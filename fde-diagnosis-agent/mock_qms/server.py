@@ -9,6 +9,7 @@
 """
 
 import hashlib
+import os
 from datetime import datetime
 
 import psycopg
@@ -16,7 +17,12 @@ from fastapi import FastAPI
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+# DSN 可被环境变量覆盖：交付时由 deploy/fde-qms.service 注入。
+# 默认值必须与 unit 里的 Environment= 保持一致 —— 两处漂了不会报错，
+# 表现是「客户在 .env 里改了地址，服务照旧连老库」。
+DSN = os.environ.get(
+    "FDE_QMS_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
+)
 
 SEVERITY_GROUP = {
     "high": "设备科",

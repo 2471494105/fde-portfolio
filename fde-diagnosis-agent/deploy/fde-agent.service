@@ -2,7 +2,11 @@
 Description=FDE 诊断 Agent（FastAPI / uvicorn）
 Documentation=file:///opt/fde/fde-diagnosis-agent/deploy/README.md
 After=network-online.target
-Wants=network-online.target
+Wants=network-online.target fde-qms.service
+
+# 8010 的 mock QMS 是 agent 的上游依赖，方向是 agent 等它（fde-qms.service 的 Wants 上面已写）。
+# 不写 Requires：QMS 挂了 agent 仍能启动、能查库答问题，只是「建单」这一步失败——
+# 演示里这比"整站起不来"更好讲，告警链也会把这种情况记成 env 类而不是模型类。
 
 # PostgreSQL 也由 systemd 管时，取消下面两行注释，并改成目标机的实际 unit 名：
 #   Ubuntu 官方包      postgresql.service

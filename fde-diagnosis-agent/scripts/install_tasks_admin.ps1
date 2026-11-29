@@ -1,4 +1,4 @@
-# 把两个计划任务改成「不登录也跑」。**必须用管理员权限运行一次**。
+﻿# 把两个计划任务改成「不登录也跑」。**必须用管理员权限运行一次**。
 #
 # 为什么需要这个脚本：
 #   当前的 FDE-Patrol 和 fde_diagnosis_data_health 都是 Logon Mode = Interactive only，

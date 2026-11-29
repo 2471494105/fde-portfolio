@@ -660,8 +660,9 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              白话首屏与三件事（DOC-83，首屏只答「几件事/真错多少行/几道题」）、
              答辩前一条命令自检（DOC-84，`mock-mes/scripts/pre_demo.py` 六段：服务/巡检/八个验收/页面口径）、
              身份适配三层（DOC-89，`app/auth.py`：oidc / gateway / off，角色对齐台账 owner）、
-             并发闸与持久化同库（DOC-90，`--limit-concurrency 12` + PG advisory lock，同会话并发即 409）
-             00_文档索引.md 是全部文档（`DOC-01`–`DOC-90` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+             并发闸与持久化同库（DOC-90，`--limit-concurrency 12` + PG advisory lock，同会话并发即 409）、
+             超时分层落点图（DOC-91，六类超时处置逐条指到代码行与数字，标出未落四条）
+             00_文档索引.md 是全部文档（`DOC-01`–`DOC-91` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 tests/       test_guardrails.py（护栏三项单测：归属校验 / 建单入参 / 观测隔离）
 w0/          W0 模型选型验证（独立于主链路，刻意不套框架）
 ```

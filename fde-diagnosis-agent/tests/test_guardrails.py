@@ -3577,8 +3577,10 @@ class FixtureStepsRangeTest(unittest.TestCase):
         from eval import trajectories as T
         cases = {c["id"]: c for c in T.TRAJECTORIES}
         for cid in ("A2", "A4"):
-            self.assertEqual(
-                cases[cid]["steps_range"], (3, None),
+            # 只锁上界：下限 2026-11-30 起统一为 1（"至少动一次工具"），
+            # 上界必须是 None 才叫"不单独判越界"。
+            self.assertIsNone(
+                cases[cid]["steps_range"][1],
                 f"{cid} 的上界应不设（None），别再抄成一个预算数字")
 
     def test_no_upper_bound_is_a_budget_copy(self):

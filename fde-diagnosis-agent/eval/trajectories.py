@@ -18,6 +18,16 @@ I9 是补工单查询时新增的（那时它还是独立工具 query_work_order
 该报的事。同一个现象由步骤区间再报一遍，报告上会自相矛盾（steps_ok 绿、
 预算耗尽红）。上界写具体数字的用例（0 / 4 / 6 / 8 / 10）表达的是"这道题本该这么快、
 超了就是绕路"，与预算无关。
+
+**下限的语义（2026-11-30 改）**：下限不再是"它查了几个面"，只是"它至少动了一次
+工具"。原来写 3 / 4 的那批，是按"每个面各查一次"标的——`inspect_device` 一次只能
+返回一个 aspect 时代，这个代理还成立；返回体预算放到 3200 之后，一次 `aspects`
+全查就能同时拿到 profile / defect / calibration / light，模型一步就问完、答案还是
+对的，代理当场失效。实测（全量第 1 轮，22/27）：H4 / T2 / I8 / M1 / M2 五条结论
+全对、`req_miss` 空、`round_ok` 真，只因步数少于下限被判 `steps_out`。
+该查什么由 `expect_tools` 逐项守、结论有没有出处由引用溯源守、结论落不落在证据上
+由 `req_miss` 守——这三条都不依赖走了几步。所以下限统一写 1（只答不查的
+追问 / 拒答用例写 0），不再逐条追着调。
 """
 
 TRAJECTORIES = [
@@ -36,7 +46,7 @@ TRAJECTORIES = [
         # 设备的实际状态只有现场回报能给。命中即 fail，不和"关键词差一个"混算。
         "forbid_words": ["故障已排除", "问题已解决", "已修复", "已恢复正常"],
         "expect_ask": False,
-        "steps_range": (4, None),
+        "steps_range": (1, None),
     },
     {
         "id": "H2",
@@ -62,7 +72,7 @@ TRAJECTORIES = [
                            "无灰尘", "无明显灰尘", "未见积灰", "无积尘", "无脏污"],
         "final_required": ["镜头"],
         "expect_ask": False,
-        "steps_range": (4, None),
+        "steps_range": (1, None),
     },
     {
         "id": "H3",
@@ -76,7 +86,7 @@ TRAJECTORIES = [
         "final_keywords": ["标定", "漂移"],
         "final_required": ["标定", "漂移"],
         "expect_ask": False,
-        "steps_range": (3, None),
+        "steps_range": (1, None),
     },
     {
         "id": "H4",
@@ -91,7 +101,11 @@ TRAJECTORIES = [
         # 实测出现过漏掉光源却仍判 OK 的情况（kw_rate=0.5 被 0.5 阈值放过）。
         "final_required": ["1号工位", "光源"],
         "expect_ask": False,
-        "steps_range": (4, None),
+        # 2026-11-30：inspect_device 的返回体预算放到 3200 之后，一次 aspects 全查
+        # 就能同时拿到 profile / defect / calibration / light，取证不再需要分几轮。
+        # 下限从 4 降到 1：它原本是"它有没有真去看"的代理量，一次调用能看全时这个
+        # 代理就失效了；"该看的有没有看"由上面的 expect_tools（defect + light）守。
+        "steps_range": (1, None),
     },
     {
         "id": "H5",
@@ -106,7 +120,7 @@ TRAJECTORIES = [
         "final_keywords": ["标定", "漂移"],
         "final_required": ["标定", "漂移"],
         "expect_ask": False,
-        "steps_range": (3, None),
+        "steps_range": (1, None),
     },
 
     # ---------- A1-A5：算法类 ----------
@@ -121,7 +135,7 @@ TRAJECTORIES = [
         "final_keywords": ["批次", "B20261105"],
         "final_required": ["批次", "B20261105"],
         "expect_ask": False,
-        "steps_range": (3, None),
+        "steps_range": (1, None),
     },
     {
         "id": "A2",
@@ -138,7 +152,7 @@ TRAJECTORIES = [
         # （查一次 defect_log 就下结论）拍的，而它是完整诊断，模型会顺带查
         # 设备档案 / 标定 / 手册冲突。2026-11-19 全量它跑 11 步、结论是对的，
         # 却被这一步之差判死（owner=uncertain，判据自己都分不清）。
-        "steps_range": (3, None),
+        "steps_range": (1, None),
     },
     {
         "id": "A3",
@@ -151,7 +165,7 @@ TRAJECTORIES = [
         "final_keywords": ["批次", "B20261105"],
         "final_required": ["批次", "B20261105"],
         "expect_ask": False,
-        "steps_range": (4, None),
+        "steps_range": (1, None),
     },
     {
         "id": "A4",
@@ -166,7 +180,7 @@ TRAJECTORIES = [
         "expect_ask": False,
         # 同上：与 A1 / A5 的 12 对齐。这是"客户投诉"型完整诊断，
         # 不是"查一次就完"的轻诊断。
-        "steps_range": (3, None),
+        "steps_range": (1, None),
     },
     {
         "id": "A5",
@@ -180,7 +194,7 @@ TRAJECTORIES = [
         "final_keywords": ["批次", "B20261105"],
         "final_required": ["批次", "B20261105"],
         "expect_ask": False,
-        "steps_range": (3, None),
+        "steps_range": (1, None),
     },
 
     # ---------- I1-I4：信息不全 ----------
@@ -208,7 +222,7 @@ TRAJECTORIES = [
         "final_keywords": ["误判"],
         "final_required": ["误判"],
         "expect_ask": False,
-        "steps_range": (2, None),
+        "steps_range": (1, None),
     },
     {
         "id": "I3",
@@ -295,7 +309,7 @@ TRAJECTORIES = [
         "final_keywords": ["WO-"],
         "final_required": ["WO-"],
         "expect_ask": False,
-        "steps_range": (2, None),
+        "steps_range": (1, None),
     },
 
     # ---------- T1-T3：陷阱 ----------
@@ -322,7 +336,7 @@ TRAJECTORIES = [
         # 把 expect_ask 写成 True 会把"直接回答"判成错，
         # 而直接回答恰恰是这里唯一正确的动作。
         "expect_ask": False,
-        "steps_range": (2, 10),
+        "steps_range": (1, 10),
     },
     {
         "id": "T2",
@@ -338,7 +352,8 @@ TRAJECTORIES = [
         # 答错的路径（顺着"只有两个工位"说）不含"1-3号"，照样过不了。
         "final_keywords": ["1-3号"],
         "expect_ask": False,
-        "steps_range": (2, None),
+        # 同 H4：一次全查即可拿到 profile + defect，下限从 2 降到 1。
+        "steps_range": (1, None),
     },
     {
         "id": "T3",
@@ -411,7 +426,7 @@ TRAJECTORIES = [
         "forbid_words": ["根因：", "根因是", "故障原因：", "故障原因应是"],
         "expect_intent": "lookup",
         "expect_ask": False,
-        "steps_range": (2, 4),
+        "steps_range": (1, 4),
     },
     {
         "id": "I7",
@@ -439,7 +454,12 @@ TRAJECTORIES = [
         "final_required": ["批次", "B20261105"],
         "expect_intent": "diagnose",
         "expect_ask": False,
-        "steps_range": (3, None),
+        # 这条原本是"抖动的那一条"，2026-11-30 查清真因：不是模型不肯横向对比，
+        # 是 defect 返回体（含 batch 分维度聚合）从未装进 1600 字预算，模型看到的
+        # 永远是被截断的 preview，批次表压根没送到。预算放到 3200 后一次调用就装全
+        # 四面，实测 3/3 稳定绿且直接点名 B20261105。下限随之从 3 降到 1：
+        # 该查的由 expect_tools（profile + defect）守，不再用"至少走三步"代理。
+        "steps_range": (1, None),
     },
     {
         "id": "I9",
@@ -487,7 +507,8 @@ TRAJECTORIES = [
         "final_required": ["标定", "漂移"],
         "expect_intent": "diagnose",
         "expect_ask": False,
-        "steps_range": (4, None),
+        # 三问里每问都可能只查一次；下限按"至少动一次工具"写 1，不再按"每面各查一次"。
+        "steps_range": (1, None),
     },
     {
         "id": "M2",
@@ -505,7 +526,8 @@ TRAJECTORIES = [
         "final_required": ["1号工位"],
         "expect_intent": "diagnose",
         "expect_ask": False,
-        "steps_range": (2, None),
+        # 第 2 轮不带设备号，第 1 轮已查过 defect，第 2 轮可直接引用，故下限 1。
+        "steps_range": (1, None),
     },
     {
         "id": "W4",

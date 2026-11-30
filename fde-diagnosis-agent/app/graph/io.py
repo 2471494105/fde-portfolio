@@ -308,7 +308,21 @@ def _same_call_evidence(state, cur_evidence, name, args):
         if ev.get("tool") == name and ev.get("sig") == sig:
             return ev
     return None
-def _payload(res, limit=1600, tool=None, sig=""):
+_PAYLOAD_LIMIT = 1600
+# 为什么有个别工具单独放预算：1600 是给"结构紧凑、单点取值"的返回定的，而
+# inspect_device 四面全查压到最紧档（arr=2, strlen=80）实测仍有 2570 字，
+# 单查 defect 加双维 group_by 也有 2122 字——**每一次调用都装不下**，一律
+# 降级成 _payload_overflow。降级时 preview 取的是原始 JSON 的前缀，前 1000 字
+# 全是 profile 的 fact 明细，defect 的 total / false_positive_rate / groups /
+# by_group 全在截断线之外（偏移分别为 1392 / 1487 / 2289）。于是模型看到的是
+# "返回体溢出"，一个误判率也读不到——I8 三轮 0/3 就是这么来的，且与模型无关。
+# 这类问题的正解是让合法返回真的装得下（"改返回结构，别让模型猜"），而不是
+# 让模型去 infer 一个被切掉的表。3200 覆盖实测最坏一例（2933 字），其余工具
+# 仍走 1600：本机 ollama 档 context 只有 4096，全局放大预算会把它撑爆。
+_TOOL_PAYLOAD_LIMIT = {"inspect_device": 3200}
+
+
+def _payload(res, limit=None, tool=None, sig=""):
     """统一出口：模型看到的文本 与 evidence 存的，必须是同一份。
 
     返回 (text, truncated)。text 永远是**合法 JSON**——这是硬约束，因为
@@ -331,6 +345,8 @@ def _payload(res, limit=1600, tool=None, sig=""):
     数字（_value_match 支持字符串内抽数），校验层也能据此判是"证据截断"
     而不是"模型写错"。
     """
+    if limit is None:
+        limit = _TOOL_PAYLOAD_LIMIT.get(tool or "", _PAYLOAD_LIMIT)
     head = f"[{tool}{{{sig}}}] " if (tool and sig) else (f"[{tool}] " if tool else "")
     budget = limit - len(head)
     for arr, strlen in _SLIM_LEVELS:

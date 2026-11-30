@@ -1,7 +1,7 @@
 {
   "id": "I6",
-  "saved_at": "2026-11-30 20:38:00",
-  "traj_fp": "4eef0fb34f29",
+  "saved_at": "2026-12-01 00:05:23",
+  "traj_fp": "17b8376a70d5",
   "traj": {
     "id": "I6",
     "type": "意图",
@@ -26,7 +26,7 @@
     "expect_intent": "lookup",
     "expect_ask": false,
     "steps_range": [
-      2,
+      1,
       4
     ]
   },
@@ -389,8 +389,8 @@
     ]
   },
   "meta": {
-    "commit": "80af674",
-    "code_hash": "824eb94a3ba1",
-    "cases_hash": "1184688142ce"
+    "commit": "0940604",
+    "code_hash": "6539de28102b",
+    "cases_hash": "cd2b8595b001"
   }
 }

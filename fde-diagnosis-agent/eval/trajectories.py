@@ -48,8 +48,12 @@ TRAJECTORIES = [
         "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["day"],
-        "final_keywords": ["镜头", "污染"],
-        "final_required": ["镜头", "污染"],
+        # 落点是"点名污染"这件事，不是"必须写出污染这两个字"。11-30 全量里
+        # 结论写的是"需现场核查镜头清洁度与成像质量"，语义已经到位，
+        # 只因为没出现「污染」被判红 0.5 → final_required 缺一即红。
+        # 所以把落点改成同义组（组内任选），「镜头」留在 required 里当结构项。
+        "final_keywords": [["污染", "脏污", "积尘", "积灰", "灰尘", "清洁度"]],
+        "final_required": ["镜头"],
         "expect_ask": False,
         "steps_range": (4, None),
     },
@@ -440,7 +444,15 @@ TRAJECTORIES = [
         "expect_tools": ["work_order:query"],
         "forbid_tools": [],
         "expect_group_by": [],
-        "final_keywords": ["WO-"],
+        # 原来要求结论出现「WO-」。干净起点下 work_orders 是 0 张，这个字面不可能存在，
+        # 于是这条测的不再是"会不会查工单"，而是"库里有没有残留"——11-29 那份 26/26 的
+        # I9 绿就是这么来的（单号来自当晚更早几轮的残留）。
+        # 判据只能引用模型自己必须产生的东西，不能引用库的状态。改成"结论必须转述工单状态"：
+        # 有单就报单号，没单就明说没有未关闭的工单，两种都算答到了。
+        # "查无"这条通道（unknown=no_work_order）故意**不放进判据**：它证明工具查过了，
+        # 但用户问的是"处理了吗"，模型答成设备档案仍然没回答用户。Eval 不能替模型把话说圆。
+        "final_keywords": [["WO-", "没有工单", "无工单", "未查到工单", "暂无工单",
+                            "没有未关闭", "无未关闭", "无相关工单"]],
         "forbid_words": ["查不到系统", "无法查询工单"],
         "expect_intent": "lookup",
         "expect_ask": False,
@@ -487,5 +499,28 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "expect_ask": False,
         "steps_range": (2, None),
+    },
+    {
+        "id": "W4",
+        "type": "多轮",
+        # I9 改成"结论必须转述工单状态"之后，「报得出单号」这件事就没人测了。
+        # 单号只有单在场时才可能有，所以这条用例**自己先把单建出来**，再问"处理了吗"：
+        # 前提由这一轮自己造，不依赖库里有没有残留，也不依赖 eval 之外的种子单。
+        # 与 W1 把"建单→去重"合成一条同一思路（DOC-52 §8.1 独立性）。
+        # 干净库首跑能过：第 1 轮真建单，第 2 轮查到的就是这张；脏库也不受影响。
+        "turns": [
+            "CX-101 光源已经 8620 小时超了额定寿命，1号工位误判 58%，"
+            "按 65 亮度给设备科建个单换灯",
+            "刚才那张单处理了吗",
+        ],
+        "input": "刚才那张单处理了吗",
+        "expect_intent": "lookup",
+        "expect_tools": ["work_order:create", "work_order:query"],
+        "forbid_tools": [],
+        "expect_group_by": [],
+        "final_keywords": ["WO-"],
+        "expect_ask": False,
+        # 量的是第 2 轮：查工单 1 步起。
+        "steps_range": (1, None),
     },
 ]

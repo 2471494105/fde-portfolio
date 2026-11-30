@@ -592,7 +592,19 @@ def judge(traj, state):
 
     kws = traj.get("final_keywords") or []
     flat = _norm(readable)
-    kw_hit = [k for k in kws if _norm(k) in flat]
+    # 一条关键词 = 一个"落点"，落点内部可以是同义词组。
+    #
+    # 为什么要这一层：原来一条关键词只能写一个字符串，于是"结论必须点到污染"
+    # 只能写成「污染」，模型说成"镜头清洁度"就判红 0——这是测量工具的字面缺陷，
+    # 不是模型答错。但反过来把判据整条放宽成"命中任一即算过"，又会把"必须落在
+    # 这个点上"稀释成"说点沾边的就行"。所以放宽只发生在组内：组内任一同义词命中
+    # 记该组 1 分，kw_rate 的分母是**组数**而不是词数，阈值仍是 0.5。
+    # 写法规约：字符串 = 单元素组；字符串列表 = 同义组（元素必须是字符串）。
+    kw_hit = []
+    for k in kws:
+        alts = [k] if isinstance(k, str) else list(k)
+        if any(_norm(a) in flat for a in alts):
+            kw_hit.append("/".join(alts))
     # 没设关键词 ≠ 命中率 100%。原来这里 `if kws else 1.0`，于是 I2/W2/W3/I5
     # 这四条"判据根本没验过结论"的用例，在报表上和"关键词全中"长得一模一样：
     # 既拉高了平均值，又让人以为它们被验过。
@@ -1089,6 +1101,11 @@ def judge(traj, state):
         "cite_floor": cite_floor,
         "unsourced_max": unsourced_max,
         "req_miss": req_miss,
+        # 这一轮 state 里记下的"查过了确实没有"（kind 列表，如 no_work_order）。
+        # 必须进报告：判据里的 expect_unknown 直接读它，可是 11-30 之前报告不存，
+        # 于是"结论为什么被判过/判红"在复盘时只能靠重新跑一次才知道。
+        # 判据用到的证据，必须在报告里留痕。
+        "unknown": sorted(unk_kinds),
         # L4 回指：本轮被核过的设备事实条数，和工具给出的回指条数。
         # 两个数分开记——checked 是"结论里说了几条设备事实"，
         # refs_n 是"事实层交回了几条可核的"。前者因题面而异，后者应恒等于 7/台。

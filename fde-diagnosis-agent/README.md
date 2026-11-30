@@ -223,9 +223,10 @@ $env:PGPASSWORD='postgres'
 
 | 命令 | 耗时 | 什么时候跑 | 判据 |
 |---|---|---|---|
-| `venv\Scripts\python.exe -m unittest tests.test_guardrails` | 0.2 秒 | 动了 `app/graph/*.py`、`app/tools/*.py`、`eval/run_eval.py` | **305 条全绿**；不连库、不发 HTTP |
+| `venv\Scripts\python.exe -m unittest tests.test_guardrails` | 0.2 秒 | 动了 `app/graph/*.py`、`app/tools/*.py`、`eval/run_eval.py` | **313 条全绿**；不连库、不发 HTTP |
 | `venv\Scripts\python.exe eval\check_golden.py` | 数秒 | 动了工具层或校验层 | 3/3 通过；**连真库**，证明新路径取得回、指得到字段 |
-| ~~`scripts\smoke_tools.py`~~ | — | — | 已失效：仍按 8 工具名调用，修复②后未迁移（见 `DOC-98` 第七节） |
+| `venv\Scripts\python.exe scripts\smoke_tools.py` | 3 秒 | 动了工具层 | 4 个工具逐面调通、建单幂等命中同号；**连真库** |
+| `venv\Scripts\python.exe scripts\check_docs_index.py` | <1 秒 | 动了 `docs/` | 标题篇数 = 表格行数 = `docs/` 里 .md 数（CI 里也跑） |
 | `venv\Scripts\python.exe scripts\smoke_qms.py` | 10 秒 | 动了建单链路 | 6 项分两组全过；**会在真库建一张单** |
 | `venv\Scripts\python.exe eval\run_eval.py --only=I1` | 5 秒 | 动了 prompt、节点、schema | 新报告 `meta.code_hash` 与上一份不同 = 行为可能变了 |
 
@@ -650,7 +651,7 @@ app/
 data/        schema.sql、seed_generate.py、manual_seed.py、verify_seed.sql
 eval/        trajectories.py（26 条，含 3 条多轮）、run_eval.py、report_eval.json
 mock_qms/    FastAPI 模拟 QMS（刻意复现"HTTP 200 但业务码在响应体"）
-scripts/     run_case / replay / smoke_tools / smoke_qms / smoke_web / smoke_multi_turn / smoke_web_session
+scripts/     run_case / replay / smoke_tools / smoke_qms / smoke_web / smoke_multi_turn / smoke_web_session / check_docs_index
               check_status_policy（A–H）/ check_station_contract（I/J）/ raise_remediation / verify_station_governance
               raise_alerts / patrol / demo_closeout / verify_alerts / verify_patrol / verify_demo_closeout
               seed_issues / collect_issues / verify_issues（常见问题目录与接线）

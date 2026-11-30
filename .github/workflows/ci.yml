@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 603 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 648 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 name: ci
@@ -32,3 +32,27 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
+
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 648 条输出里翻。
+  # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
+  # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fde-diagnosis-agent/requirements.txt
+      - name: install
+        run: python -m pip install -r requirements.txt
+      - name: graph contract
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python -m unittest tests.test_graph_contract -v

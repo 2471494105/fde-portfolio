@@ -43,11 +43,11 @@ from app.graph.persistence import get_saver, new_thread_id
 from app.graph.state import State
 
 
-# 路由函数的返回值和这里的 key 必须一致：LangGraph 运行时按 key 查表，
-# 差一个就是 KeyError，而且只有跑到那条路径才炸（编译期不报）。
-# 这两样东西分散写在 add_conditional_edges 的实参里，最容易脱节——
-# route_after_plan 早就返回 "plan" 了，这里却一直没给，一崩就是整条用例。
-# 提成常量后由单测钉住（tests/test_guardrails.py 的 GraphRouteTest）。
+# 路由函数的返回值必须在这里有一条边。三张表目前都是恒等映射（key = 目标节点名），
+# 表的作用是"声明这条边允许出去"，不是改道。
+# 旧注释说"差一个就是 KeyError"，实测 langgraph 1.2.24 并非如此：key 缺了不报错，
+# 直接把返回值当节点名用——少了 key 的后果是悄悄照跑，比崩更难发现。
+# 所以这张表由契约测试钉住（tests/test_graph_contract.py 的五路径用例）。
 ROUTE_UNDERSTAND = {
     "plan": "plan", "lookup": "lookup", "knowledge": "knowledge",
     "refuse": "refuse", "ask_user": "ask_user",
@@ -80,8 +80,9 @@ def build_graph(use_checkpoint: bool = True):
         ROUTE_UNDERSTAND,
     )
     # 出口里必须有 "plan"：route_after_plan 在「正文写了要调工具、tool_calls 却为空」
-    # 时会退回来重出一次结论。之前这里只给了 act/check/finalize，那条退路在
-    # LangGraph 里直接变成 KeyError: 'plan'——意图写了、代码没接，一崩就是整条用例。
+    # 时会退回来重出一次结论。之前这里只给了 act/check/finalize，那条退路就没了落地处
+    # ——langgraph 拿返回值当节点名，当时报的是 KeyError: 'plan'。意图写了、代码没接，
+    # 一崩就是整条用例，现在由 ROUTE_PLAN 显式给出口、契约测试钉住。
     # 不会死循环：退回来的那次 _plan_notes 会把 plan_retry 置 1 并追加提醒，
     # 下次 route_after_plan 见 retry!=0 就不再退。
     g.add_conditional_edges(

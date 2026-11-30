@@ -45,7 +45,7 @@ class _Resp:
 
 
 def _send(question):
-    """让 act 处理一次 create_work_order，返回 (工具结果, 到达 HTTP 的次数)。"""
+    """让 act 处理一次 work_order(action=create)，返回 (工具结果, 到达 HTTP 的次数)。"""
     rec = _Rec()
 
     def fake_post(*a, **kw):
@@ -60,19 +60,34 @@ def _send(question):
         "tool_calls": [{
             "id": "c1",
             "function": {
-                "name": "create_work_order",
+                "name": "work_order",
                 "arguments": json.dumps({
+                    "action": "create",
                     "device_id": "CX-101",
                     "root_cause": "探针：光源超额定寿命",
                     "root_cause_code": "light_degradation",
                     "severity": "high",
                     "actions": ["更换光源"],
-                    "evidence_refs": ["query_light_usage#cumulative_hours"],
+                    "evidence_refs": ["inspect_device#light.cumulative_hours"],
                 }, ensure_ascii=False),
             },
         }],
     })
-    state = {"messages": msgs, "device_ids": ["CX-101"], "device_id": "CX-101", "turn": 1}
+    # 建单前要核对每条引用"指不指得到东西"，所以这里必须先有一条真证据。
+    # 只给 messages 的话，[B] 永远被「引用无法核对」拦下——而它要测的是
+    # "用户明说建单时能不能放行到 HTTP"，不是引用校验。
+    ev = {
+        "tool": "inspect_device",
+        "args": {"device_id": "CX-101", "aspects": "light"},
+        "sig": "",
+        "result": json.dumps({
+            "device_id": "CX-101", "state": "found", "aspects": ["light"],
+            "light": {"cumulative_hours": 8620, "rated_hours": 8000, "over_life_hours": 620},
+        }, ensure_ascii=False),
+        "truncated": False, "ev_no": 1, "turn": 1,
+    }
+    state = {"messages": msgs, "device_ids": ["CX-101"], "device_id": "CX-101",
+             "turn": 1, "evidence": [ev]}
 
     orig = workorder.httpx.post
     workorder.httpx.post = fake_post
@@ -103,8 +118,8 @@ def main():
     ok &= b_ok
 
     # C：参数非法 → 不进 HTTP，驳回理由要能按 code 聚合
-    res3 = workorder.create_work_order(
-        device_id="CX-101", root_cause="探针", root_cause_code="light_degradation",
+    res3 = workorder.work_order(
+        "create", device_id="CX-101", root_cause="探针", root_cause_code="light_degradation",
         severity="high", actions=[], evidence_refs=[])
     codes = {(c["code"], c["field"]) for c in res3.get("problem_codes") or []}
     c_ok = (bool(res3.get("error")) and ("empty_list", "actions") in codes

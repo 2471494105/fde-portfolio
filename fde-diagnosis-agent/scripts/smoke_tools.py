@@ -1,4 +1,12 @@
-"""7 个工具的冒烟测试：逐个真实调库，检查返回结构和关键数字。"""
+"""工具层冒烟：4 个意图工具逐个真实调库，检查返回结构和关键数字。
+
+改了什么（2026-11-30，DOC-98 / DOC-100）：8 个查询工具合成 `inspect_device`
+（"看哪一面"从选工具变成传 aspects），工单的查与建合成 `work_order(action=…)`。
+`search_manual` 与 `check_doc_conflict` 刻意没合，名字不变。
+
+这份脚本的价值在"换台机器装完能不能跑通"，所以它必须跟着工具层一起改——
+旧版本在合成当天就 ImportError 了，而没人跑它，于是坏了三天没人知道。
+"""
 
 import json
 import sys
@@ -19,28 +27,35 @@ def run(name, **kwargs):
         return None
     text = json.dumps(res, ensure_ascii=False, default=str)
     print(text[:600] + ("..." if len(text) > 600 else ""))
+    # 查无的分面会挂在 unavailable 上：不报错、但那一面确实没查
+    if isinstance(res, dict) and res.get("unavailable"):
+        print(f"  [查无] {res['unavailable']}")
     return res
 
 
 def main():
-    run("query_device_profile", device_id="CX-101")
+    # 一次调用四面全查；下面的单面调用用来验分面隔离
+    run("inspect_device", device_id="CX-101")
 
-    r = run("query_defect_log", device_id="CX-101", group_by="station")
-    if r and "groups" in r:
-        top = r["groups"][0]
+    r = run("inspect_device", device_id="CX-101", aspects="defect", group_by="station")
+    if r and r.get("defect", {}).get("groups"):
+        top = r["defect"]["groups"][0]
         print(f"  [检查] 1号工位占比最高: {top['key']} = {top['rate']:.1%}")
 
-    r = run("query_defect_log", device_id="CX-102", group_by="batch")
-    if r and "groups" in r:
-        print(f"  [检查] 批次集中: {r['groups'][0]['key']} = {r['groups'][0]['rate']:.1%}")
+    r = run("inspect_device", device_id="CX-102", aspects="defect", group_by="batch")
+    if r and r.get("defect", {}).get("groups"):
+        g = r["defect"]["groups"][0]
+        print(f"  [检查] 批次集中: {g['key']} = {g['rate']:.1%}")
 
-    r = run("query_calibration", device_id="CX-104")
-    if r and r.get("records"):
-        print(f"  [检查] 最近标定漂移: {r['records'][0]['drift_mm']} mm, 趋势 {r['drift_trend']}")
+    r = run("inspect_device", device_id="CX-104", aspects="calibration")
+    cal = (r or {}).get("calibration") or {}
+    if cal.get("records"):
+        print(f"  [检查] 最近标定漂移: {cal['records'][0]['drift_mm']} mm, 趋势 {cal.get('drift_trend')}")
 
-    r = run("query_light_usage", device_id="CX-101")
-    if r and "over_life_hours" in r:
-        print(f"  [检查] 超出额定 {r['over_life_hours']} 小时")
+    r = run("inspect_device", device_id="CX-101", aspects="light")
+    light = (r or {}).get("light") or {}
+    if "over_life_hours" in light:
+        print(f"  [检查] 超出额定 {light['over_life_hours']} 小时")
 
     r = run("search_manual", query="光源亮度设定标准值", top_k=2)
     if r and r.get("chunks"):
@@ -50,20 +65,24 @@ def main():
     if r:
         print(f"  [检查] has_conflict={r.get('has_conflict')}, 取值数={r.get('value_count')}")
 
-    # 幂等验证：连续建两次单
+    # 幂等验证：连续建两次单（第二次必须命中 deduped，单号一致）
     payload = dict(
         device_id="CX-101",
         root_cause="光源超额定寿命导致亮度衰减",
         root_cause_code="light_degradation",
         severity="high",
         actions=["更换光源", "复标定并验证 50 件标准样件"],
-        evidence_refs=["1号工位误判率57.6%", "光源累计8620h超额定8000h", "亮度两次下调85→80→65"],
+        evidence_refs=["inspect_device#defect.groups[0].rate", "inspect_device#light.over_life_hours"],
     )
-    first = run("create_work_order", **payload)
-    second = run("create_work_order", **payload)
-    if first and second:
+    first = run("work_order", action="create", **payload)
+    second = run("work_order", action="create", **payload)
+    if first and second and first.get("order_id"):
         print(f"  [检查] 幂等: 第一次 deduped={first['deduped']}, 第二次 deduped={second['deduped']}, "
               f"单号一致={first['order_id'] == second['order_id']}")
+
+    r = run("work_order", action="query", device_id="CX-101")
+    if r:
+        print(f"  [检查] 查工单 count={r.get('count')} state={r.get('state')}")
 
 
 if __name__ == "__main__":

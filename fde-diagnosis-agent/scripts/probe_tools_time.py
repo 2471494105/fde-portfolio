@@ -1,6 +1,8 @@
-"""7 个工具逐个计时，定位"为什么有的 0.1s 有的 100s"。
+"""各工具逐个计时，定位"为什么有的 0.1s 有的 100s"。
 
-轨迹里 query_device_profile 稳定 0.1s，而 query_calibration 出现过 117.5s。
+（2026-11-30 改成新工具名：旧的 query_* 归一到 inspect_device 的四个分面。）
+
+轨迹里 inspect_device 的 profile 面稳定 0.1s，而 calibration 面出现过 117.5s。
 同一套 psycopg 连接方式、同一个库，不可能相差三个数量级——
 要么是查询本身有问题（大表扫描/无索引），要么是连接建立有问题。
 """
@@ -15,11 +17,12 @@ sys.path.insert(0, str(_ROOT))
 from app.tools import TOOL_IMPLS
 
 CASES = [
-    ("query_device_profile", {"device_id": "CX-101"}),
-    ("query_defect_log", {"device_id": "CX-101", "group_by": "station"}),
-    ("query_defect_log", {"device_id": "CX-101", "group_by": "day"}),
-    ("query_calibration", {"device_id": "CX-101", "limit": 6}),
-    ("query_light_usage", {"device_id": "CX-101"}),
+    ("inspect_device", {"device_id": "CX-101", "aspects": "profile"}),
+    ("inspect_device", {"device_id": "CX-101", "aspects": "defect", "group_by": "station"}),
+    ("inspect_device", {"device_id": "CX-101", "aspects": "defect", "group_by": "day"}),
+    ("inspect_device", {"device_id": "CX-101", "aspects": "calibration", "limit": 6}),
+    ("inspect_device", {"device_id": "CX-101", "aspects": "light"}),
+    ("inspect_device", {"device_id": "CX-101"}),
     ("search_manual", {"query": "光源亮度设定标准值", "top_k": 4}),
     ("check_doc_conflict", {"param_name": "光源亮度"}),
 ]

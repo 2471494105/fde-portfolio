@@ -2,7 +2,7 @@
 
 护栏前移之后，severity 非法 / 动作为空这类入参问题在客户端就被拦住了，不会到达 QMS。
 所以这里刻意分两组：
-  A. 走 create_work_order，验证"校验 -> 建单 -> 去重"的闭环；
+  A. 走 work_order(action="create")，验证"校验 -> 建单 -> 去重"的闭环；
   B. 绕过客户端直接打 HTTP，验证"万一护栏失效，服务端仍然用 code 而不是 HTTP 状态码表达失败"。
 两组都要有，因为客户端校验和服务端兜底是两道独立的门。
 """
@@ -16,7 +16,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.tools.workorder import QMS_URL, create_work_order  # noqa: E402
+from app.tools.workorder import QMS_URL, work_order  # noqa: E402
 
 
 def main():
@@ -30,23 +30,23 @@ def main():
     )
 
     print("--- 1. 正常建单 ---")
-    r1 = create_work_order(**base)
+    r1 = work_order("create", **base)
     print(r1)
 
     print("\n--- 2. 重复建单（应命中幂等）---")
-    r2 = create_work_order(**base)
+    r2 = work_order("create", **base)
     print(r2)
 
     print("\n--- 3. 非法 severity：客户端前置校验就拦住，不发请求 ---")
-    r3 = create_work_order(**{**base, "severity": "urgent"})
+    r3 = work_order("create", **{**base, "severity": "urgent"})
     print(r3)
 
     print("\n--- 4. 空处置动作：客户端前置校验拦住 ---")
-    r4 = create_work_order(**{**base, "actions": []})
+    r4 = work_order("create", **{**base, "actions": []})
     print(r4)
 
     print("\n--- 5. 空证据：客户端前置校验拦住（有证据才能建单）---")
-    r5 = create_work_order(**{**base, "evidence_refs": []})
+    r5 = work_order("create", **{**base, "evidence_refs": []})
     print(r5)
 
     print("\n--- 6. 绕过客户端直连 QMS：服务端仍返回 HTTP 200 + 业务码 4001 ---")

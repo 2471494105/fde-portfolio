@@ -161,7 +161,7 @@ def arch_drawing():
     d.add(Line(292, top, 176, top, strokeColor=ACC, strokeWidth=0.9))
     d.add(Line(176, top, 176, y + h + 3, strokeColor=ACC, strokeWidth=0.9))
     d.add(Polygon([172.6, y + h + 3, 179.4, y + h + 3, 176, y + h], fillColor=ACC, strokeColor=ACC))
-    d.add(String(234, top + 4, "循环，直到证据足够或步数预算耗尽", fontName="MSYH", fontSize=7, fillColor=ACC,
+    d.add(String(234, top + 4, "循环，直到证据足够或预算耗尽", fontName="MSYH", fontSize=7, fillColor=ACC,
                  textAnchor="middle"))
 
     # 旁支
@@ -407,7 +407,7 @@ def page_trace():
     st += [plate([
         P("工具也会给出错误的安心感", "body_tight"),
         Spacer(1, 3),
-        P("问 CX-106（台账里没有这台设备）时，query_defect_log 的返回是 no_defect_log——"
+        P("问 CX-106（台账里没有这台设备）时，inspect_device 的 defect 面返回 no_defect_log——"
           "「设备确实没有误判日志，属于结论而非故障」。这句话读起来像「设备没问题」，但它只是「查不到记录」。"
           "模型没有顺着这句话说下去，仍以设备台账为准，拒答并列出 CX-101…CX-105 五个可选项。"
           "工具措辞不能当结论用，这是要靠交叉验证挡住的一类错误。", "body_tight"),
@@ -436,23 +436,23 @@ def page_arch():
              "它去查光源与标定；如果全工位随机分布，它去查阈值与批次。两次运行的路径可以不同而都成立——"
              "这不是不稳定，这是判断。判据是：这些分岔点一旦写成 if-else，就等于把「看数据下判断」换成了「照流程图执行」。", "body")]
 
-    st += [P("八个工具，一条工具链", "h3")]
-    st += [P("工具不追求多，追求「每个方向判断都有数据支撑」。八个工具里只有最后一个会写库，其余全部只读。", "small")]
+    st += [P("四个工具，按意图切", "h3")]
+    st += [P("工具不追求多，追求「一次调用就够做一件事」。四个里只有一个会写库，"
+             "其余全部只读；分面查询用参数表达，不用多一个工具表达。", "small")]
     rows = [
         ["工具（界面中文名）", "做什么", "值得注意的一点"],
-        ["query_device_profile　查设备档案", "台账、型号、保养周期", "不存在的设备明确报「不存在」，不推断"],
-        ["query_defect_log　查误判记录", "按 hour / day / station / defect_type / batch 聚合", "支持逗号多维同查，方向判断的主证据"],
-        ["query_calibration　查标定记录", "漂移量、趋势、距上次天数", "用来排除或确认标定漂移"],
-        ["query_light_usage　查光源使用", "累计小时、额定寿命、亮度史", "光源衰减的判据来源"],
+        ["inspect_device　查设备", "一次查四面：档案 / 误判 / 标定 / 光源（aspects 选面）",
+         "查不到的那一面单列 unavailable，不冒充「没有问题」"],
         ["search_manual　查手册", "550 块文档，768 维向量检索", "每条返回带来源文档与位置"],
         ["check_doc_conflict　查文档冲突", "同一参数在多份文档取值不同", "只上报，不裁决"],
-        ["query_work_order　查工单", "只读，含历史同类工单", "防重复派工"],
-        ["create_work_order　建工单", "写 mock QMS，带幂等键", "成功唯一依据是回读，不是状态码"],
+        ["work_order　工单", "action=query 查历史、action=create 建单并分派",
+         "成功唯一依据是回读单号，不是状态码；重复建单命中幂等"],
     ]
     st += [tbl(rows, [146, 168, CW - 314], pad=4.0)]
     st += [Spacer(1, 8)]
-    st += [P("三条硬边界（都在代码里，不是提示词里的建议）：<b>步数预算</b> 单次 12 步，到顶强制收口、不再发起新查询；"
-             "<b>工具白名单</b> 只有登记过的 8 个工具进 schema，模型调不出别的东西；"
+    st += [P("四条硬边界（都在代码里，不是提示词里的建议）：<b>步数预算</b> 单次 12 步，到顶强制收口、不再发起新查询；"
+             "<b>时间预算</b> 单轮 300 秒，到点收口并把剩余秒数夹进每次调用超时，最坏也不会无限等；"
+             "<b>工具白名单</b> 只有登记过的 4 个工具进 schema，模型调不出别的东西；"
              "<b>写操作闸门</b> 意图必须是「执行动作」，否则建单被驳回并落驳回码。", "small")]
     return st
 
@@ -645,7 +645,7 @@ def page_repro():
     rows = [
         ["路径", "内容"],
         ["app/graph", "图结构、节点、状态、模型接入（行为文件：改它才会动 code_hash）"],
-        ["app/tools", "八个工具、schema、工单、手册检索"],
+        ["app/tools", "四个意图工具、schema、工单、手册检索"],
         ["app/web", "FastAPI 与单页界面（中文化只在展示层，不改行为）"],
         ["data/seed", "十张表的种子 SQL"],
         ["eval", "26 条用例、跑分脚本、历史报告"],

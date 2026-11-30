@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 648 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 656 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 name: ci
@@ -56,3 +56,20 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python -m unittest tests.test_graph_contract -v
+
+  # 文档索引闸：标题篇数 / 表格行数 / docs 里的文件数，三方必须一致。
+  # 为什么值得单独一个 job：索引唯一的职责是回答「哪篇能信」，而它骗过一次人
+  # （W0-01 指向一个从未入库的文件，谁也没发现）。纯标准库、无依赖，几秒钟。
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: docs index
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_docs_index.py

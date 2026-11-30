@@ -15,6 +15,7 @@ from app.graph.io import (
 )
 from app.graph.policy import (
     MAX_STEPS,
+    deadline_left,
 )
 
 
@@ -52,6 +53,17 @@ def _plan_notes(state, used):
             "查不到的那部分明确列出来（例如「X 在文档里没有记载」），"
             "不要在最后这一次调用上再开一个新的取证方向。"
             "交一个被标注了缺口的半成品，比交白卷好。"
+        )
+    # 时间预算：只在这一轮真的快用完时才出现（默认 300 s 总量、单条用例几十秒），
+    # 一旦它出现在基线报告里，说明这一轮已经不对劲了——它同时也是个探针。
+    # 和步数预算分开说，是因为两者的补救动作不同：步数不够还能补一次调用，
+    # 时间不够再补任何一次调用都是超时。
+    left_sec = deadline_left(state)
+    if left_sec is not None and left_sec <= 60:
+        notes.append(
+            f"[时间预算] 本轮只剩约 {int(max(0, left_sec))} 秒。"
+            "立刻收口：把已经查到的写成结论，没查到的明确写「时间到、未取证」；"
+            "不要再开新的取证方向，也不要重查已经查过的内容。"
         )
     # 把 understand 第一轮写下的缺口带回来。
     # 改之前这个字段只写不读：UNDERSTAND_PROMPT 里要求模型填 missing，

@@ -13,6 +13,7 @@
 
 import os
 import re
+import time
 
 # 工具调用预算。可用环境变量 FDE_MAX_STEPS 覆盖，默认 12。
 #
@@ -23,6 +24,17 @@ import re
 #
 # 注意它在 import 时求值：改了环境变量要新起进程才生效（本来也该如此）。
 MAX_STEPS = int(os.environ.get("FDE_MAX_STEPS") or 12)
+
+# 一轮对话的总时间上限（秒），可用 FDE_TOTAL_BUDGET 覆盖，默认 300。
+#
+# 为什么只有步数预算不够：MAX_STEPS 管的是「调几次工具」，管不住时钟。
+# 一次 LLM 调用最坏 2~3 × CALL_TIMEOUT = 360 s（这个乘法在 llm.py 的注释里，
+# 是算出来的，不是估的），12 步就是 4,320 s ≈ 72 分钟。十分钟答辩里，
+# 现场表现只是「页面一直转圈」——看着像死机，不像超时。
+#
+# 300 s 的依据：26 条基线整批 325 s / 26 条，单条最慢也在几十秒量级，
+# 离这个数有一个数量级。正常路径不会因为总量被掐，它只在真出事时兜底。
+TOTAL_BUDGET = int(os.environ.get("FDE_TOTAL_BUDGET") or 300)
 DEVICE_RE = re.compile(r"CX-\d{3}", re.IGNORECASE)
 # ---- 确定性前置：只在"罕见组合"上下手 ----
 #
@@ -80,11 +92,49 @@ def route_by_rule(msg):
 STOP_NEED_MORE = "need_more"
 STOP_ENOUGH = "enough"
 STOP_BUDGET_EXHAUSTED = "budget_exhausted"
-def _classify_stop(has_tool_calls, steps, max_steps=MAX_STEPS):
-    """本轮停止原因。纯推导，不调模型、不花 token。"""
-    if has_tool_calls:
-        return STOP_BUDGET_EXHAUSTED if steps >= max_steps else STOP_NEED_MORE
-    return STOP_ENOUGH
+# 时间到（2026-11-30 加）。和 budget_exhausted 分开记，理由同上一条：
+# 「次数用完」和「时钟走完」是两件不同的事，一次 12 步烧掉 300 秒、
+# 一次 4 步就烧掉 300 秒，报告上都写 budget_exhausted，调预算时不知道该调哪个数。
+STOP_DEADLINE_EXHAUSTED = "deadline_exhausted"
+def _classify_stop(has_tool_calls, steps, max_steps=MAX_STEPS, left=None):
+    """本轮停止原因。纯推导，不调模型、不花 token。
+
+    `left` 是本轮剩余秒数（None = 不知道，按老规则走）。时间优先于步数：
+    时钟走完的时候，「还剩几次工具额度」没有意义——额度再足也花不出去。
+    """
+    if not has_tool_calls:
+        return STOP_ENOUGH
+    if left is not None and left <= 0:
+        return STOP_DEADLINE_EXHAUSTED
+    return STOP_BUDGET_EXHAUSTED if steps >= max_steps else STOP_NEED_MORE
+
+
+def deadline_left(state, now=None):
+    """本轮还剩多少秒；没有截止时刻时返回 None。
+
+    返回 None 而不是 0 是关键：0 会被 `_classify_stop` 判成「时间到」，
+    让所有不经过 intake 的调用路径（单测直接造 state、契约测试、脚本直调节点）
+    集体降级成半成品——那是把「没设预算」误当成「预算用完」。
+    """
+    dl = (state or {}).get("deadline_ts")
+    try:
+        dl = float(dl or 0)
+    except (TypeError, ValueError):
+        return None
+    if dl <= 0:
+        return None
+    return dl - (time.time() if now is None else now)
+
+
+def clamp_timeout(left, cap):
+    """单次调用超时取 min(cap, 剩余时间)，且不小于 1 秒。
+
+    为什么必须夹：客户端超时是 120/180 s，最后一秒起调还在等一次完整的客户端
+    超时，等于把总预算的语义变成「总预算 + 一次调用」——现场看到的还是卡两分钟。
+    """
+    if left is None:
+        return cap
+    return max(1.0, min(float(cap), float(left)))
 def _call_sig(args):
     """这次调用的参数指纹：`device_id=CX-104,group_by=defect`。
 

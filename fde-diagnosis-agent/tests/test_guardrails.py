@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app import trace
-from app.graph import build, nodes
+from app.graph import build, nodes, policy
 from app.graph import state as graph_state
 from app.tools import inspect, manual, workorder
 from eval import run_eval
@@ -4384,6 +4385,99 @@ class QmsEnvAttributionTest(unittest.TestCase):
         self.assertNotIn("env_qms", self._codes(r))
         # qms_env 仍要留痕：发生了，只是没被豁免
         self.assertTrue(r["qms_env"])
+
+
+class DeadlineBudgetTest(unittest.TestCase):
+    """总时间上限（2026-11-30，DOC-100）。
+
+    守四件事：
+      1) 时间到优先于步数——额度还剩很多也花不出去；
+      2) 没有截止时刻（单测 / 契约测试直造 state）不能被当成「时间到」，
+         否则所有不经过 intake 的路径会集体降级；
+      3) 单次调用超时被夹到剩余时间，不许把总预算偷偷延长一个客户端超时；
+      4) plan 到点失败降级成半成品，不把 500 抛到现场。
+    """
+
+    def test_time_wins_over_steps(self):
+        self.assertEqual(
+            policy._classify_stop(True, 12, left=0.0), policy.STOP_DEADLINE_EXHAUSTED)
+        self.assertEqual(
+            policy._classify_stop(True, 3, left=30.0), policy.STOP_NEED_MORE)
+        # 没有 deadline 时按老规则：步数到线就是 budget_exhausted
+        self.assertEqual(
+            policy._classify_stop(True, 12, left=None), policy.STOP_BUDGET_EXHAUSTED)
+        # 模型自己收工就是够；哪怕时钟正好走完，也不该标成"被时间掐断"
+        self.assertEqual(
+            policy._classify_stop(False, 12, left=0.0), policy.STOP_ENOUGH)
+
+    def test_missing_deadline_is_not_exhaustion(self):
+        self.assertIsNone(policy.deadline_left({}))
+        self.assertIsNone(policy.deadline_left({"deadline_ts": 0}))
+        self.assertIsNone(policy.deadline_left({"deadline_ts": None}))
+        self.assertIsNone(policy.deadline_left({"deadline_ts": "坏值"}))
+
+    def test_deadline_counts_down(self):
+        st = {"deadline_ts": 1000.0}
+        self.assertAlmostEqual(policy.deadline_left(st, now=970.0), 30.0)
+        self.assertLess(policy.deadline_left(st, now=1001.0), 0)
+
+    def test_call_timeout_is_clamped(self):
+        self.assertEqual(policy.clamp_timeout(None, 120), 120)
+        self.assertEqual(policy.clamp_timeout(30.0, 120), 30.0)
+        self.assertEqual(policy.clamp_timeout(500.0, 120), 120)
+        # 不许出现 0 或负数超时：SDK 对 <=0 的处理是未定义的
+        self.assertEqual(policy.clamp_timeout(-5.0, 120), 1.0)
+
+    def test_intake_starts_the_clock(self):
+        before = time.time()
+        out = nodes.intake({"user_msg": "cx-101 误判变多了"})
+        after = time.time()
+        dl = out["deadline_ts"]
+        self.assertGreaterEqual(dl, before + policy.TOTAL_BUDGET)
+        self.assertLessEqual(dl, after + policy.TOTAL_BUDGET)
+        # 每轮重置清单里必须登记：没登记的话第 2 轮会接着第 1 轮的闹钟
+        self.assertIn("deadline_ts", graph_state.RESET_EACH_TURN)
+
+    def test_plan_notes_only_warn_when_close(self):
+        base = {"messages": [{"role": "user", "content": "cx-101"}], "steps": 1}
+        tight = dict(base, deadline_ts=time.time() + 30)
+        loose = dict(base, deadline_ts=time.time() + 300)
+        none = dict(base)
+        self.assertTrue(any("时间预算" in n for n in nodes._plan_notes(tight, 1)[0]))
+        self.assertFalse(any("时间预算" in n for n in nodes._plan_notes(loose, 1)[0]))
+        self.assertFalse(any("时间预算" in n for n in nodes._plan_notes(none, 1)[0]))
+
+    def test_plan_degrades_instead_of_raising_past_deadline(self):
+        state = {"messages": [{"role": "user", "content": "cx-101 误判变多"}],
+                 "steps": 2, "turn": 1, "deadline_ts": time.time() - 1}
+
+        class Boom:
+            class chat:
+                class completions:
+                    @staticmethod
+                    def create(**kw):
+                        raise TimeoutError("deadline")
+
+        with mock.patch.object(nodes, "get_client", return_value=Boom()):
+            out = nodes.plan(state)
+        self.assertEqual(out["stop_reason"], policy.STOP_DEADLINE_EXHAUSTED)
+        self.assertEqual(out["messages"][0]["content"], "")
+
+        # 反证：预算还没用完时，同样的异常必须原样抛出（不许把真 bug 藏起来）
+        state_ok = dict(state, deadline_ts=time.time() + 120)
+        with mock.patch.object(nodes, "get_client", return_value=Boom()):
+            with self.assertRaises(TimeoutError):
+                nodes.plan(state_ok)
+
+    def test_route_after_plan_closes_the_loop_on_deadline(self):
+        st = {"messages": [{"role": "assistant", "content": "",
+                            "tool_calls": [{"id": "1", "function": {"name": "inspect_device"}}]}],
+              "stop_reason": policy.STOP_DEADLINE_EXHAUSTED, "steps": 2}
+        # 模型还想调工具也直接收口，不再进 check（check 也要一次模型调用）
+        self.assertEqual(nodes.route_after_plan(st), "finalize")
+        st2 = dict(st)
+        st2["messages"] = [{"role": "assistant", "content": "结论"}]
+        self.assertEqual(nodes.route_after_plan(st2), "finalize")
 
 
 if __name__ == "__main__":

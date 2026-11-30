@@ -21,7 +21,10 @@ from typing import Annotated, TypedDict
 #
 # 现在兜底交给 _add_list（它接受 None）；state_ver 只负责"这条会话是哪一版 schema、
 # 迁移过没有"，是可观测性，不是防线。两者分工别搞反。
-STATE_VER = 5
+# v6（2026-11-30）：新增 deadline_ts（本轮总时间上限）。加字段不改口径，
+# 但旧 checkpoint 里没有这个键，抬一版让 intake 打一条 migrate，
+# 事后才能分清「这条会话是哪个版本跑出来的」。
+STATE_VER = 6
 
 
 def _add_list(a, b):
@@ -198,6 +201,10 @@ class State(TypedDict, total=False):
     # 和 steps 必须同时存在——steps 只说"用了几次"，说不出"是额度用完了，还是判断够了"。
     # 这两件事一个字都不能混：前者是半成品结论，后者是可交付结论，可信度差着量级。
     stop_reason: str
+    # 本轮的总时间上限（unix 秒），由 intake 写入；0 / 缺省 = 不设上限。
+    # 和 steps 是两条独立的闸：steps 管「调几次」，它管「花多久」。
+    # 只有 steps 时最坏 4,320 s（12 步 × 360 s），十分钟演示里等于没有上限。
+    deadline_ts: float
     # 整理答案那步的模型调用失败（异常类名）。只由 knowledge 写入、verify 读取。
     # 不写在 cite_stats 里，是因为它根本不是引用问题：它的形状和正常结论一样
     # （claims 空、conclusion 无数字），只有产出它的节点知道"这一条没跑成"。
@@ -228,6 +235,9 @@ class State(TypedDict, total=False):
 # slots：它们的语义是"保留"，不是"重置"。
 RESET_EACH_TURN = {
     "steps": 0,
+    # 每轮重新起表。不清的话第 2 轮一开跑就已经超过第 1 轮的截止时刻，
+    # 直接降级成「时间到」——多轮用例会整批变半成品。
+    "deadline_ts": 0.0,
     # understand 每轮重新判定路由来源。不清的话第 1 轮被规则命中的用例，
     # 第 2 轮明明走的是模型，报告上还写着 rule:xxx——误伤率统计会凭空多出一条。
     "route_by": "",

@@ -45,7 +45,9 @@ from app.tools.workorder import work_order
 from app.graph.policy import (  # noqa: F401  # isort: skip
     MAX_STEPS, DEVICE_RE, _RULE_GUESS, _RULE_ACT,
     _RULE_CHANGE, route_by_rule, STOP_NEED_MORE, STOP_ENOUGH,
-    STOP_BUDGET_EXHAUSTED, _classify_stop, _call_sig, WRITE_TOOL,
+    STOP_BUDGET_EXHAUSTED, STOP_DEADLINE_EXHAUSTED, TOTAL_BUDGET,
+    deadline_left, clamp_timeout,
+    _classify_stop, _call_sig, WRITE_TOOL,
     WRITE_ACTION, _is_write_call, _owned_device_ids, WRITE_INTENT_KW,
     _current_question, _has_write_intent,
 )
@@ -199,7 +201,12 @@ def intake(state):
     prev_ver = int(state.get("state_ver") or 0)
     if 0 < prev_ver < STATE_VER:
         trace.emit("migrate", from_ver=prev_ver, to_ver=STATE_VER, turn=turn)
-    trace.emit("intake", device_id=device_id, matched=bool(m), msg_len=len(msg), turn=turn)
+    # 本轮的总时间上限从这里起表（2026-11-30）。选 intake 而不是各节点自己起：
+    # 它是本轮唯一的入口，一处起表就没有「哪个节点算起点」的歧义；
+    # 放在节点里各起各的，等于每进一个节点就把闹钟往后拨一次。
+    deadline_ts = time.time() + TOTAL_BUDGET
+    trace.emit("intake", device_id=device_id, matched=bool(m), msg_len=len(msg),
+               turn=turn, budget_s=TOTAL_BUDGET)
     # 本轮字段的清单在 state.RESET_EACH_TURN，这里只补四个每轮现算的：
     #   device_id —— 正则结果，作为 understand 的提示
     #   messages  —— 本轮这条 user 消息（其余历史靠 reducer 累积）
@@ -212,6 +219,7 @@ def intake(state):
         "messages": [{"role": "user", "content": msg}],
         "turn": turn,
         "state_ver": STATE_VER,
+        "deadline_ts": deadline_ts,
     }
 UNDERSTAND_PROMPT = """你在给一台视觉检测设备诊断系统做第一层意图判断。只做分类，不做诊断，不要调用任何工具。
 
@@ -352,6 +360,12 @@ def understand(state):
     data = None
     # 只对"解析失败"重试一次；网络/超时失败不重试，免得把延迟叠成两倍。
     for attempt in (1, 2):
+        # 时间已经用完就别再发这条注定超时的调用：它只会把总预算再拖一个
+        # 客户端超时出去，然后照样落进下面的兜底分支——结果一样，白等两分钟。
+        left = deadline_left(state)
+        if left is not None and left <= 0:
+            fallback_reason = "本轮时间预算已用完，未做意图判断，按设备号兜底"
+            break
         try:
             resp = get_client().chat.completions.create(
                 model=MODEL,
@@ -360,7 +374,7 @@ def understand(state):
                     {"role": "user", "content": msg + hint_line},
                 ],
                 temperature=0,
-                timeout=CALL_TIMEOUT,
+                timeout=clamp_timeout(left, CALL_TIMEOUT),
                 response_format={"type": "json_object"},
             )
         except Exception as exc:
@@ -631,12 +645,25 @@ def plan(state):
     msgs.append({"role": "user", "content": "\n\n".join(notes)})
     client: OpenAI = get_client()
     t0 = time.perf_counter()
-    resp = client.chat.completions.create(
-        model=MODEL,
-        messages=msgs,
-        tools=TOOL_SCHEMAS,
-        temperature=0,
-    )
+    try:
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=msgs,
+            tools=TOOL_SCHEMAS,
+            temperature=0,
+            timeout=clamp_timeout(deadline_left(state), CALL_TIMEOUT),
+        )
+    except Exception:
+        # 到点还没回来：不重试、也不往上报错，交一份「时间到」的半成品。
+        # 只在总预算真用完时这样降级，其它异常照旧抛——否则真 bug 会被这层藏起来。
+        # 为什么不许它抛：抛出去就是请求 500，现场表现是「点了发送没反应」，
+        # 比一句「时间到、结论不完整」糟得多。
+        if (deadline_left(state) or 1) <= 0:
+            trace.emit("plan_deadline", steps_before=used,
+                       ms=round((time.perf_counter() - t0) * 1000))
+            return {"messages": [{"role": "assistant", "content": ""}],
+                    "plan_retry": retry, "stop_reason": STOP_DEADLINE_EXHAUSTED}
+        raise
     ms = round((time.perf_counter() - t0) * 1000)
     m = resp.choices[0].message
 
@@ -661,7 +688,7 @@ def plan(state):
             for tc in m.tool_calls
         ]
 
-    stop = _classify_stop(bool(m.tool_calls), used)
+    stop = _classify_stop(bool(m.tool_calls), used, left=deadline_left(state))
     trace.emit(
         "plan",
         ms=ms,
@@ -686,13 +713,19 @@ def route_after_plan(state):
     has_calls = bool(last.get("tool_calls"))
     # 优先用 plan 刚刚写下的停止原因。plan 是同时返回 messages 和 stop_reason 的，
     # 两者不可能不一致；只有从旧 checkpoint 恢复（state 里还没有这个字段）时才现推导一次。
-    stop = state.get("stop_reason") or _classify_stop(has_calls, state.get("steps", 0))
+    stop = (state.get("stop_reason")
+            or _classify_stop(has_calls, state.get("steps", 0),
+                              left=deadline_left(state)))
 
     # 两条结束路径分开走，不再汇进同一个出口：
     #   budget_exhausted → finalize，结论是"预算掐断的半成品"
     #   enough           → check，先按规则自查一遍；不通过就把原因回喂，让它自己改
     # 之前两者都走 verify→finalize，报告上无法区分，一次 12 步没结论的运行
     # 和一次 3 步干净收工的运行长得一模一样。
+    # 时间到不再给任何回环机会：check 也要调一次模型，预算烧完之后
+    # 它就是第二次超时。步数用尽还要看模型是否还想继续，时间用尽不用看。
+    if stop == STOP_DEADLINE_EXHAUSTED:
+        return "finalize"
     if stop == STOP_BUDGET_EXHAUSTED and has_calls:
         return "finalize"
     if stop == STOP_NEED_MORE and has_calls:
@@ -1279,7 +1312,7 @@ def knowledge(state):
                 {"role": "user", "content": f"问题：{q}\n\n手册片段：\n{ctx}"},
             ],
             temperature=0,
-            timeout=CALL_TIMEOUT,
+            timeout=clamp_timeout(deadline_left(state), CALL_TIMEOUT),
         )
         answer = (resp.choices[0].message.content or "").strip()
         usage = getattr(resp, "usage", None)

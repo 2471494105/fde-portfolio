@@ -129,18 +129,16 @@ START → intake（正则抽候选设备号，不判意图）
 
 一句话：**建议的边界在模型，执行的边界在系统。** 模型可以说"该怎么做"，不可以说"已经做好了"。
 
-## 八个工具
+## 四个工具
+
+按**意图**分组，不按接口端点分组（Anthropic《Writing effective tools for agents》，2025-09-11）：同一台设备的四张表合成一个 `inspect_device`，"看哪一面"变成参数；工单的查与建合成一个入口，"读还是写"也是参数。合并不是为了把数字压低——检索与冲突核对刻意没有合，见 `DOC-98`。
 
 | 工具 | 干什么 |
 |---|---|
-| `query_device_profile` | 设备档案：产线、工位、相机、镜头、光源型号 |
-| `query_defect_log` | 误判日志聚合，`group_by` 支持 `hour / day / station / defect_type / batch` |
-| `query_calibration` | 标定记录与漂移量，判断是否超阈值 |
-| `query_light_usage` | 光源累计点亮时长、亮度调整历史 |
+| `inspect_device` | 一次取这台设备的多面：`aspects="profile,defect,calibration,light"`（缺省四面全取）。`profile` 是产线/工位/相机/镜头/光源型号与保养周期；`defect` 是误判日志聚合，`group_by` 支持 `hour / day / station / defect_type / batch`；`calibration` 是标定记录与漂移量；`light` 是累计点亮时长与亮度历史。返回是分面的，引用要带这一层：`inspect_device#defect.groups[0].rate` |
 | `search_manual` | 设备手册与厂内 SOP 检索（768 维向量，走本地 nomic-embed-text） |
 | `check_doc_conflict` | 跨文档参数一致性核查，按 `params` JSONB 精确比对 |
-| `query_work_order` | 查历史工单（只读），建单前先看有没有重复 |
-| `create_work_order` | 建单，走 mock QMS 的 HTTP 接口，带幂等 |
+| `work_order` | `action="query"` 查历史工单（只读，建单前先看有没有重复）；`action="create"` 建单，走 mock QMS 的 HTTP 接口，带幂等 |
 
 取值要求写进工具 description，不写进提示词——这是 W0 实测出来的：加两条硬约束后语义正确率反而从 40% 掉到 20%。
 
@@ -225,8 +223,9 @@ $env:PGPASSWORD='postgres'
 
 | 命令 | 耗时 | 什么时候跑 | 判据 |
 |---|---|---|---|
-| `venv\Scripts\python.exe -m unittest tests.test_guardrails` | 0.2 秒 | 动了 `app/graph/*.py`、`app/tools/*.py`、`eval/run_eval.py` | **289 条全绿**；不连库、不发 HTTP |
-| `venv\Scripts\python.exe scripts\smoke_tools.py` | 10 秒 | 动了工具层 | 8 个工具都返回数据；建单那步幂等命中同号 |
+| `venv\Scripts\python.exe -m unittest tests.test_guardrails` | 0.2 秒 | 动了 `app/graph/*.py`、`app/tools/*.py`、`eval/run_eval.py` | **305 条全绿**；不连库、不发 HTTP |
+| `venv\Scripts\python.exe eval\check_golden.py` | 数秒 | 动了工具层或校验层 | 3/3 通过；**连真库**，证明新路径取得回、指得到字段 |
+| ~~`scripts\smoke_tools.py`~~ | — | — | 已失效：仍按 8 工具名调用，修复②后未迁移（见 `DOC-98` 第七节） |
 | `venv\Scripts\python.exe scripts\smoke_qms.py` | 10 秒 | 动了建单链路 | 6 项分两组全过；**会在真库建一张单** |
 | `venv\Scripts\python.exe eval\run_eval.py --only=I1` | 5 秒 | 动了 prompt、节点、schema | 新报告 `meta.code_hash` 与上一份不同 = 行为可能变了 |
 
@@ -234,7 +233,7 @@ $env:PGPASSWORD='postgres'
 
 1. **`smoke_qms.py` 会真建单**，不是只读脚本。当天首次新建，再跑就命中幂等返回同号。
 2. **只改 `docs/`、`README`、`app/web/` 这类非行为文件时，上面四条都不用跑，`meta.code_hash` 也不会变**——
-   `BEHAVIOR_FILES` 只有 10 个文件（`graph/{nodes,build,state,llm}`、`tools/{schemas,workorder,diagnosis,manual,hints}`、`eval/run_eval.py`）。
+   `BEHAVIOR_FILES` 只有 11 个文件（`graph/{nodes,build,state,llm}`、`tools/{schemas,workorder,inspect,__init__,manual,hints}`、`eval/run_eval.py`）。
    2026-11-20 改 `app/web/server.py` + `static/index.html` 时实测 `code_hash` 仍是 `cd9a0a36bce3`，基线不作废。
 3. **但改的是行为文件里的注释，`code_hash` 照样会变**。指纹按整文件算，不看改的是不是逻辑。
    这是刻意的：宁可误报，也不要因为抽取规则失效而漏掉 `schemas.py` 的 enum。
@@ -645,7 +644,7 @@ venv\Scripts\python.exe -X utf8 scripts\verify_demo.py   # 在 mock-mes 目录�
 ```
 app/
   graph/     nodes.py（intake/understand/plan/act/verify/lookup/knowledge）、build.py、llm.py、state.py、persistence.py
-  tools/     diagnosis.py（1-4）、manual.py（5-6）、workorder.py（7）、schemas.py
+  tools/     inspect.py（设备四面的取数）、manual.py、workorder.py、schemas.py、hints.py
   web/       server.py + static/index.html（多轮会话靠 localStorage 的 session_id）
   trace.py   轨迹落盘
 data/        schema.sql、seed_generate.py、manual_seed.py、verify_seed.sql

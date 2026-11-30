@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # 判据口径，三者和 prompt 一样能让旧报表失去可比性。
 BEHAVIOR_FILES = (
     "app/graph/nodes.py",
+    # 2026-11-30 方案 A（DOC-99）：nodes.py 的判定 / 取数 / 拼装三层搬进了这三份。
+    # 不登记就等于"搬出去的那部分改坏了，指纹还说代码没变"——和上一段
+    # diagnosis.py 改名是同一个坑，这次提前堵上。
+    "app/graph/policy.py",
+    "app/graph/io.py",
+    "app/graph/compose.py",
     # 图拓扑：路由函数的输出和 add_conditional_edges 的映射表决定能走哪些边。
     # 2026-11-19 的 KeyError: 'plan' 就是这张表少一个 key——那次修复改变了
     # 可观测结果（原来崩、现在跑得通），但它曾经不在这个列表里，hash 纹丝不动。

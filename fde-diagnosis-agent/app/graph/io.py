@@ -1,0 +1,358 @@
+"""节点的取数与上下文搬运：把 state/消息变成工具调用的入参，或把返回搬回 state。
+
+从 `nodes.py` 搬出来的（DOC-95 第一处边界，2026-11-30 方案 A）。这里的东西不发
+模型请求、不拼给人看的文案，只做"数据怎么进、怎么出"。
+
+两个容易混进来的东西刻意留在了 `nodes.py`：`get_client` 与四个工具函数本身。
+测试用 `mock.patch.object(nodes, "inspect_device")` 替换它们，patch 的是 **nodes
+命名空间**里的名字——搬走会让那些桩静默失效，而不是报错。
+"""
+
+import json
+import re
+
+from app.graph.claims import _load_obj, final_to_text
+from app.graph.policy import (
+    _call_sig,
+    _is_write_call,
+)
+from app.tools import TOOL_IMPLS
+
+# 模型本轮能看到几轮。这一个数同时决定两件必须严格相等的事：
+#   1. _context_messages 送几轮 messages   —— 模型据此决定"我还能引哪些返回"
+#   2. verify 允许哪几轮的 evidence 参与溯源 —— 校验层据此筛可匹配的工具返回
+# 两处一旦不一致，引用就整体落空：模型引的工具，校验层根本没拿它的返回参与比对。
+# 表现是「引用率突然归零」或「大面积 cite_oob」，看不出是配置问题，
+# 第一反应会去怀疑模型——所以只能有一个常量，两处都从 _ctx_window 派生。
+#
+# 注意这条耦合的**形状**在档 C 之后变了、但**强度**没变：
+# 编号时代错位表现为"k 整体差几"（还算得出来），工具名时代表现为
+# "这个工具本轮不可见"（直接判 cite_oob）。后者更难反查，所以更需要同源。
+CTX_VISIBLE_TURNS = 2
+MAX_CTX_TURNS = CTX_VISIBLE_TURNS      # 兼容旧名：scripts/check_ctx.py 和文档在用
+def _ctx_window(cur_turn):
+    """本轮可见的轮号闭区间 (最早, 最晚)。上下文裁剪与证据过滤的唯一真相源。"""
+    lo = max(1, int(cur_turn) - CTX_VISIBLE_TURNS + 1)
+    return lo, int(cur_turn)
+def _visible_evidence(state):
+    """参与溯源的证据：只取本轮可见轮次内的，和 _context_messages 同源。
+
+    为什么 check 和 verify 必须都调它：两处各取一份的后果在多轮里很难看——
+    check（回环前）拿全量证据，能查到一条模型早就读不到的工具返回，于是放行；
+    verify（终局）只拿窗口内的，同一处引用判 cite_oob，直接 FAIL。
+    表现是**回环白跑一轮仍然失败**，而报出来的话像"模型引错了出处"。
+
+    check 的存在意义是"提前拦下会让 verify 失败的东西"。两边口径不一致，
+    它就只在单轮里有效——单轮下全量等于窗口，看不出差别。
+    """
+    cur_turn = int(state.get("turn") or 1)
+    lo, _ = _ctx_window(cur_turn)
+    return [e for e in (state.get("evidence") or [])
+            if int(e.get("turn") or 1) >= lo]
+def _context_messages(state):
+    """送给模型的上下文窗口。
+
+    为什么要裁：每轮 messages 会追加 user/assistant/tool 若干条，单条 tool 结果最多 4000 字。
+    不裁的话 10 轮之后一次 plan 的 prompt 能到几万 token，成本和延迟都不可接受。
+
+    裁剪单位是「轮」不是「条」：从 user 消息处切，保证 assistant.tool_calls 和紧随其后的
+    tool 消息不被切散——切散了 OpenAI 直接报错（tool 消息找不到对应的 tool_call_id）。
+
+    保留轮数必须等于 CTX_VISIBLE_TURNS，和 verify 的证据过滤是同一个数。
+    """
+    msgs = list(state.get("messages") or [])
+    starts = [i for i, m in enumerate(msgs) if m.get("role") == "user"]
+    if len(starts) <= CTX_VISIBLE_TURNS:
+        return _fold_old_tool_results(msgs)
+    cut = starts[-CTX_VISIBLE_TURNS]
+    head = msgs[:1] if cut > 0 else []      # 第一句原始诉求留着，别丢掉上下文起点
+    return _fold_old_tool_results(head + msgs[cut:])
+# 同一轮内保留几条完整工具结果。
+#
+# 最初取 3，理由是"诊断链是 档案 → 统计 → 工单 三联"。实测推翻了它：
+# 真实一轮 12 步诊断里，模型在写结论时仍需要第 4 步那次 group_by=hour 的明细，
+# 而 keep=3 正好把它折掉，于是结论里出现「本轮未取到按小时的夜班/白班明细，
+# 故夜班更重这一点未作为定因依据」——模型如实承认缺了它，但它已经没法再补，
+# 因为它不知道"还有一条被折的"。
+#
+# 根因是折叠按**位置**算"深"，而诊断 agent 的调用顺序不按重要性排：
+# 第 4 步的维度统计可能就是定因的关键，第 12 步只是复核。
+# 同参数覆盖（_fold_old_tool_results 的第 ① 条）解决了一部分（重复调用的旧值），
+# 解决不了"每个维度只调一次"的情况——那才是常见形状。
+#
+# 6 是实测折中：12 步里保住前 6 条不同参数的调用，超出部分才折。
+# 真正长链（20+ 步）仍会收紧；此时模型多半已经看到过各维度，折的代价变小。
+KEEP_RAW_TOOL_RESULTS = 6
+# 折叠时保住开头的字符数。_payload 把 "[工具名{参数指纹}]" 印在头部，
+# 保住它，模型就仍然知道"这条我调过、参数是什么"，只是看不到明细。
+FOLD_HEAD_CHARS = 180
+# 短于这个长度的不折叠：折叠标记本身就有几十字，硬折反而更长。
+FOLD_MIN_BODY = 400
+# _payload 把 "[工具名{参数指纹}] " 印在每条工具结果的开头，这里按它分身份。
+_TOOL_HEAD_PAT = re.compile(r"^\[([^\{]+)\{([^\}]*)\}\] ")
+def _tool_identity(msg):
+    """(工具名, 参数指纹)，用来判断"这两条是不是同一个查询"。
+
+    解析头部拿到；拿不到时退回消息自带的身份——**绝不能退化成 ("", "")**。
+    退成空串的后果是灾难性的：所有"没有头部"的工具结果会被认成同一个查询，
+    于是除最后一条外全被标成"已被后一次调用取代"，模型一下子丢掉整轮证据。
+    这不是假想：任何不走 _payload 格式化、或不带 [工具名{指纹}] 头的消息
+    都会踩到（历史数据、将来某个新工具、手工构造的测试夹具）。
+    """
+    m = _TOOL_HEAD_PAT.match(str(msg.get("content") or ""))
+    if m:
+        return m.group(1), m.group(2)
+    return (str(msg.get("name") or ""),
+            str(msg.get("tool_call_id") or id(msg)))
+def _fold_old_tool_results(msgs, keep=KEEP_RAW_TOOL_RESULTS):
+    """本轮内较早的工具结果折叠，规则有两条。
+
+    **① 同参数重复调用：只留最后一次完整。**
+    这一条是实测逼出来的，不是设计时想到的。真实跑一轮 12 步诊断，模型把
+    `inspect_device{group_by=hour}` 调了 3 次（第 3、8 次）；按"第几条"折叠后
+    它的结论里出现了「本次按小时维度的明细数字未能读出，你提到的夜班更重尚无
+    量化证据」——模型自己知道还缺这块，又调了一遍，还是拿不到。
+    按位置折叠的隐含假设是"越早越不重要"，可它重复调用恰恰说明"越早的还不够"。
+    改用参数覆盖后，同参数的三条只剩最后一条完整，另外两条明写"已被第 N 条取代"，
+    模型立刻知道该看哪一条。
+
+    **② 其余按位置折叠，保留最近 keep 条完整。**
+    依据是 Anthropic 那句「once a tool has been called deep in the message
+    history, why would the agent need to see the raw result again?」——判据是深。
+
+    三条边界（都是原文的限制句划出来的）：
+
+    - 只处理**最后一轮之内**的。跨轮整轮裁剪 _context_messages 已经做完，
+      这里再动会削掉"上一轮结论所依据的证据"——原文警告的
+      "importance only becomes apparent later" 就是这个。
+    - 折叠不是清空：头部 "[工具名{指纹}]" 留着，标记里写明原文多长、怎么拿明细。
+      看不见的字段引用不出来，这是折叠该付的代价。
+    - 短于 FOLD_MIN_BODY 的按位置折叠跳过（折了反而更长）；但**被后一次
+      调用取代的条目不受此限**——它没有"值不值得折"的问题，它本来就多余。
+
+    **不改 state**：这是投影，不是真相。消息是 dict，直接改 content 会改到
+    state 里同一批对象（list() 只浅拷贝列表）。所以每条都新建 dict。
+    evidence 明细一字不动，verify 溯源、报告、traces 全读 evidence。
+    """
+    last_user = None
+    for i, m in enumerate(msgs):
+        if m.get("role") == "user":
+            last_user = i
+    if last_user is None:
+        return msgs
+
+    tool_idx = [i for i in range(last_user + 1, len(msgs))
+                if msgs[i].get("role") == "tool"]
+    if not tool_idx:
+        return msgs
+
+    out = list(msgs)
+
+    # ① 同参数覆盖
+    latest = {}
+    for i in tool_idx:
+        latest[_tool_identity(out[i])] = i
+    superseded = set()
+    for pos, i in enumerate(tool_idx, start=1):
+        key = _tool_identity(out[i])
+        newer = latest.get(key)
+        if newer is None or newer == i:
+            continue
+        newer_pos = tool_idx.index(newer) + 1
+        out[i] = {**out[i], "content": (
+            f"[{key[0]}{{{key[1]}}}] "
+            f"（本轮第 {pos} 条，与第 {newer_pos} 条参数相同，已被后一次调用取代；"
+            f"要看数据请读第 {newer_pos} 条）"
+        )}
+        superseded.add(i)
+
+    # ② 其余按位置折叠
+    rest = [i for i in tool_idx if i not in superseded]
+    old = rest[:-keep] if keep else rest
+    for pos, i in enumerate(old, start=1):
+        body = str(out[i].get("content") or "")
+        if len(body) <= FOLD_MIN_BODY:
+            continue
+        note = (f"\n…[已折叠：本轮第 {pos} 条工具结果，原文 {len(body)} 字。"
+                f"上面是它的头部（工具名、参数指纹和返回的开头）。"
+                f"需要明细就重新调用同一工具；引用只能用头部里看得到的字段。]")
+        out[i] = {**out[i], "content": body[:FOLD_HEAD_CHARS] + note}
+    return out
+_PENDING_WORDS = ("调用", "查询", "查一下", "看一下", "确认", "检查", "核对", "再查", "还需要")
+_TOOL_NAME_PAT = re.compile("|".join(re.escape(n) for n in TOOL_IMPLS))
+def _last_assistant_content(state):
+    for m in reversed(state.get("messages") or []):
+        if m.get("role") == "assistant":
+            return m.get("content") or ""
+    return ""
+def _pending_call(content):
+    """模型把"要调工具"写进正文，却没真发起调用。
+
+    qwen2.5:7b 上实测到两种写法：
+      "接下来，我们调用 inspect_device 检查…"
+      "调用 inspect_device 工具查询1号工位的标定记录。"
+    tool_calls 都是空的，图当成已收尾，证据链断在半路。
+
+    判据：只看结尾 160 字，必须同时出现真实工具名和动作意向词。
+    代价是正常结论末尾写"建议调用 inspect_device 复核"也会被判一次 pending，
+    多花一次调用——这个误判成本比"漏掉未完成的取证"低得多。
+    """
+    if not content:
+        return False
+    tail = content[-160:]
+    if not _TOOL_NAME_PAT.search(tail):
+        return False
+    return any(w in tail for w in _PENDING_WORDS)
+def _current_final(state):
+    """本轮结论文本的唯一取法。check 与 verify 共用。
+
+    plan 节点只写 messages、从不写 final；verify 原来自己兜了一层
+    "final 空了就从最后一条 assistant 消息取"，而 check 没有这层兜底。
+    后果是 check 读到空串 → _parse_claims("") 返回 None → 走"没按契约输出"
+    的 pass 分支 → **整个回环在诊断路径上从未执行过**（check_rounds 恒 0）。
+    单测测不出：它们直接把构造好的 state["final"] 喂给 check，
+    绕过了"final 从哪来"这一环。
+
+    修法不是给 check 再抄一份兜底——那是把同一件事写两遍，下次改一处忘一处。
+    收成一个函数，两边看到的是同一份结论，这类差异结构性消失。
+    """
+    text = final_to_text(state.get("final")).strip()
+    if text:
+        return text
+    msgs = state.get("messages") or []
+    if msgs and msgs[-1].get("role") == "assistant":
+        return (msgs[-1].get("content") or "").strip()
+    return ""
+def _created_order_ids(evidence):
+    """本轮真正建成的工单号。只认返回里带 order_id 的调用。
+
+    W3 那道题暴露的问题不是"没建单"——工具确实调了、单也确实建成了，
+    是"建完不告诉用户单号"：用户手里没有单号，这单在系统里但他查不到，
+    等于没办成。失败/不可达的调用不要求回执，那本来就该说没建成。
+
+    判据为什么落在"全文有没有出现这个单号"而不是新增 final 字段：
+    单号本来就该出现在用户能读的那句话里（advice 或 conclusion）。
+    加一个 work_order_id 字段，就要同时改渲染、判据、UI 三处才能被用户看见，
+    而它想解决的正是"用户看不见"——三处只要漏一处，问题原样还在。
+    """
+    ids = []
+    for e in evidence:
+        if not _is_write_call(e.get("tool"), e.get("args")):
+            continue
+        r = _load_obj(e)
+        if isinstance(r, dict) and r.get("order_id"):
+            ids.append(str(r["order_id"]))
+    return ids
+# 压缩档位：(数组保留项数, 字符串截断长度)。由宽到紧依次尝试。
+# 为什么是"多档"而不是一个数：工具返回的体积随业务数据涨，写死一个上限
+# 迟早会被撞破。撞破时正确做法是丢内容，而不是切字符——切字符会让 JSON
+# 不再是 JSON，下游 _load_obj 直接解析失败。
+_SLIM_LEVELS = ((8, 300), (4, 150), (2, 80))
+def _slim_result(obj, depth=0, arr=8, strlen=300):
+    """压缩送进模型的工具返回。
+
+    为什么不直接 [:4000] 硬截：json 被截断会切掉括号，模型读到的是一段坏 JSON，
+    比读少一点更糟；而且 defect_log 的 groups 数组里，前面几条往往是正常工位，
+    关键异常在后面，按位置截会正好把要的证据扔掉。
+
+    这里按结构压：数组留前 arr 项并注明总条数，长字符串截 strlen，标量原样保留。
+    参数化是为了让 _payload 在超限时逐档收紧，始终保持结构合法。
+    """
+    # 深度兜底。原来的 3 层切得比真实工具返回还浅：check_doc_conflict 的引用路径
+    # by_param → 参数名 → conflicts → [i] 已经是第 4 层，conflicts[i] 被压成
+    # str(dict)，模型照看到的字段写 .value 必然 miss，判据再判一次也 miss——
+    # 报出来是"模型引用写错"，真凶是这个兜底把结构拆了（实测 9 条 cite_wrong 全在这里）。
+    # 6 层足够覆盖嵌套两层的工具返回，再深的仍是极少见的，压缩反而合理。
+    if depth > 6:
+        return str(obj)[:strlen]
+    if isinstance(obj, dict):
+        return {k: _slim_result(v, depth + 1, arr, strlen) for k, v in obj.items()}
+    if isinstance(obj, list):
+        items = [_slim_result(v, depth + 1, arr, strlen) for v in obj[:arr]]
+        if len(obj) > arr:
+            items.append(f"...共 {len(obj)} 项，仅送前 {arr} 项")
+        return items
+    if isinstance(obj, str):
+        return obj[:strlen]
+    return obj
+def _same_call_evidence(state, cur_evidence, name, args):
+    """同参重查判重：同一个工具、同一个参数指纹，之前已经查过就返回那条证据。
+
+    **只对只读调用成立。** 写类调用（work_order action=create）不在这里判重：它的
+    "同一参数再调一次"就是一次新的外部动作，语义正是"再提交一遍，看系统会不会
+    去重"。复用会把这件事短路——2026-11-19 实测 W1 第 2 轮就是这样：模型用完全
+    相同的参数再建一次单，被判成同参重查、直接还了第 1 轮那份 deduped=false，
+    于是幂等路径一次都没真正执行过，判据判红、而红的原因根本不在模型。
+    写工具的重查必须有真副作用，否则"幂等测试"测的是缓存。
+
+    为什么值得单独判一次：实测 H1 十步里有一步是 `inspect_device{device_id=CX-101,aspects=light}`
+    被原样再查一遍——三步前刚拿到的结果，模型又调了一次。代价是双份的：
+    白花一次往返，还把同一段 JSON 又塞回上下文被后面每一轮重发。
+
+    只看"工具名 + 参数"，不看序号：参数才是语义（"查这台设备的光源用量"），
+    序号跨轮必漂。空值在 `_call_sig` 里已被跳过，所以 `{}` 与 `{"limit": None}`
+    算同一次调用——它们对工具而言确实是同一个查询。
+
+    复用链不会出现：命中时不再追加 evidence，所以第二次复用找不到自己的副本，
+    只会指回最早那条真结果。
+    """
+    sig = _call_sig(args)
+    if not sig:
+        # 没有可辨参数的调用（例如无参工具）不做复用判断：
+        # 分不清"同一次查询"还是"另一个数据源"，宁可让它真跑。
+        return None
+    for ev in list(cur_evidence)[::-1]:
+        if ev.get("tool") == name and ev.get("sig") == sig:
+            return ev
+    for ev in list(state.get("evidence") or [])[::-1]:
+        if ev.get("tool") == name and ev.get("sig") == sig:
+            return ev
+    return None
+def _payload(res, limit=1600, tool=None, sig=""):
+    """统一出口：模型看到的文本 与 evidence 存的，必须是同一份。
+
+    返回 (text, truncated)。text 永远是**合法 JSON**——这是硬约束，因为
+    verify 要用 _load_obj 解析它取字段；一旦不是 JSON，所有引用都会判
+    ref_bad，报出来是"模型引用写错"，实际是证据坏了，归因完全反了
+    （实测：一条 1606 字的 defect_log 返回就能触发，正确引用全被判失败）。
+    —— 除了最前面那截 "[工具名] " 标签，它由 _load_obj 剥掉，见 _TOOL_TAG。
+
+    打印的是工具名而不是编号，这是档 C 的落点。之前印 "[证据 N]" 时，
+    模型在单轮里照抄，跨轮却会自己重建一套（第 1 轮查过的设备档案，
+    它记成"证据 1"，而真实编号是全局累计的）——同一份代码跑两次，
+    一次 14/14、一次 0/15，错的全是编号。编号是位置，会随裁剪漂移；
+    工具名是身份，第几轮调它都叫同一个名字。
+
+    所以这里不再给它任何编号可抄：模型看不见编号，就没得重建。
+    引用格式随之变成 "工具名#字段路径"，见 _REF_PAT。
+
+    逐档收紧结构；三档都压不住时不再切字符串，改为降级成一个仍可解析的
+    包装对象，把能留的内容放 preview 里。模型看到 preview 仍可引用其中的
+    数字（_value_match 支持字符串内抽数），校验层也能据此判是"证据截断"
+    而不是"模型写错"。
+    """
+    head = f"[{tool}{{{sig}}}] " if (tool and sig) else (f"[{tool}] " if tool else "")
+    budget = limit - len(head)
+    for arr, strlen in _SLIM_LEVELS:
+        text = json.dumps(_slim_result(res, 0, arr, strlen),
+                          ensure_ascii=False, default=str)
+        if len(text) <= budget:
+            return head + text, False
+
+    # 结构已压到最小仍超限：降级为合法 JSON，明细进 preview
+    full = json.dumps(res, ensure_ascii=False, default=str)
+    out = {
+        "_payload_overflow": True,
+        "note": "返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数",
+        "top_keys": list(res.keys())[:12] if isinstance(res, dict) else [],
+        "preview": "",
+    }
+    room = budget - len(json.dumps(out, ensure_ascii=False)) - 8   # 留转义余量
+    n = max(0, room)
+    out["preview"] = full[:n]
+    text = json.dumps(out, ensure_ascii=False)
+    while n > 0 and len(text) > budget:     # 转义会撑长，逐步收窄直到不超
+        n = int(n * 0.8)
+        out["preview"] = full[:n]
+        text = json.dumps(out, ensure_ascii=False)
+    return head + text, True

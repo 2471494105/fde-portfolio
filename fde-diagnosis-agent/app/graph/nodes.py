@@ -2,10 +2,13 @@
 
 设计原则：L2 方向判断完全交给模型——代码里不出现"如果某工位误判率高就查光源"这类分支。
 程序只做三件模型做不好的事：L1 信息补全、工具执行、结论校验。
+
+本文件只放**节点与路由**。判定策略在 `policy.py`，取数与上下文搬运在 `io.py`，
+答案拼装在 `compose.py`（2026-11-30 方案 A，DOC-99）。依赖方向单向：
+nodes → compose → io → policy，反方向的 import 一律视为设计错误。
 """
 
 import json
-import os
 import re
 import time
 
@@ -34,17 +37,32 @@ from app.tools.inspect import inspect_device
 from app.tools.manual import check_doc_conflict, search_manual
 from app.tools.workorder import work_order
 
-# 工具调用预算。可用环境变量 FDE_MAX_STEPS 覆盖，默认 12。
-#
-# 为什么要能覆盖：`budget_exhausted` 这条分支必须真实触发过一次才能引用。
-# 默认 12 步时模型几乎总是自己收工——103 条运行记录里 `stop_reason` 有值的
-# 6 条全是 `enough`，`budget_exhausted` 出现 0 次。把它调成 3 跑一次，
-# 就能拿到"被预算掐断时结论长什么样、report 怎么标"的真实样本。
-#
-# 注意它在 import 时求值：改了环境变量要新起进程才生效（本来也该如此）。
-MAX_STEPS = int(os.environ.get("FDE_MAX_STEPS") or 12)
+# DOC-95 修复（方案 A，2026-11-30）：判定 / 取数 / 拼装三层的纯函数已搬到
+# `policy.py` / `io.py` / `compose.py`，这里按原样 re-export。
+# 为什么不是"改调用方"：`tests/test_guardrails.py` 直接调 `nodes._call_sig` 这类
+# 内部函数（约 20 个名字），搬一次位置就让测试全红，红的是"名字不在这个模块"，
+# 不是"行为变了"——那会把一次纯搬移误报成回归。
+from app.graph.policy import (  # noqa: F401  # isort: skip
+    MAX_STEPS, DEVICE_RE, _RULE_GUESS, _RULE_ACT,
+    _RULE_CHANGE, route_by_rule, STOP_NEED_MORE, STOP_ENOUGH,
+    STOP_BUDGET_EXHAUSTED, _classify_stop, _call_sig, WRITE_TOOL,
+    WRITE_ACTION, _is_write_call, _owned_device_ids, WRITE_INTENT_KW,
+    _current_question, _has_write_intent,
+)
+from app.graph.io import (  # noqa: F401  # isort: skip
+    CTX_VISIBLE_TURNS, MAX_CTX_TURNS, _ctx_window, _visible_evidence,
+    _context_messages, KEEP_RAW_TOOL_RESULTS, FOLD_HEAD_CHARS, FOLD_MIN_BODY,
+    _TOOL_HEAD_PAT, _tool_identity, _fold_old_tool_results, _PENDING_WORDS,
+    _TOOL_NAME_PAT, _last_assistant_content, _pending_call, _current_final,
+    _created_order_ids, _SLIM_LEVELS, _slim_result, _same_call_evidence,
+    _payload,
+)
+from app.graph.compose import (  # noqa: F401  # isort: skip
+    _plan_notes, _pct, _data_block, _prose_doc,
+    _as_number, _conflict_records, _conflicts_from_evidence, _merge_conflicts,
+    STATE_KIND, ASPECT_KIND, _unknown_from_evidence, _merge_unknown,
+)
 
-DEVICE_RE = re.compile(r"CX-\d{3}", re.IGNORECASE)
 SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
 
 你的工作：
@@ -169,8 +187,6 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
 
 回答用中文。conclusion 说根因，claims 放全部带数字的证据，advice 说处置。
 """
-
-
 def intake(state):
     msg = state.get("user_msg", "")
     m = DEVICE_RE.search(msg)
@@ -197,8 +213,6 @@ def intake(state):
         "turn": turn,
         "state_ver": STATE_VER,
     }
-
-
 UNDERSTAND_PROMPT = """你在给一台视觉检测设备诊断系统做第一层意图判断。只做分类，不做诊断，不要调用任何工具。
 
 判断用户这句话属于哪一类：
@@ -245,10 +259,8 @@ UNDERSTAND_PROMPT = """你在给一台视觉检测设备诊断系统做第一层
   "missing": ["还缺什么信息才能继续"],
   "reason": "一句话说明凭什么这么判"
 }"""
-
 # 模型判为诊断/查询但输出字段不自洽时的降级说明
 _INTENT_ENUM = {"diagnose", "lookup", "knowledge", "action", "refuse", "clarify"}
-
 # 意图置信闸的两条线。
 #
 # 低线以下不猜了，直接追问——带着错的理解跑满 8 步是这里最贵的错。
@@ -259,7 +271,6 @@ _INTENT_ENUM = {"diagnose", "lookup", "knowledge", "action", "refuse", "clarify"
 # 0.75 只在真的两可时才提示——第 8 句「你查一下 cx-104」0.60 会命中，正好。
 CONF_ASK = 0.6
 CONF_OK = 0.75
-
 # ---- 分支的"猜错代价"：决定低置信时是问还是做 ----
 #
 # 依据是 clarify-or-commit（arXiv 2601.06407）：每一轮真正要决策的不是"我确不确定"，
@@ -275,43 +286,6 @@ CONF_OK = 0.75
 # 这张表替代了"低置信一律追问"：lookup/knowledge 现在低了也照做，
 # 但会把假设写在结论最前面（见 finalize）。
 BRANCH_COST = {"action": 3, "diagnose": 2, "lookup": 0, "knowledge": 0, "refuse": 0}
-
-# ---- 确定性前置：只在"罕见组合"上下手 ----
-#
-# 为什么只留这三条：在 27 条夹具上逐条测过精度——
-#   guess（不用查/凭经验）           1 条, 100%
-#   act_verb（建/派 + 工单）          2 条, 100%
-#   change+dev（变化词 + 设备号）      4 条, 100%
-#   why+dev                          86%（W3 里"别管什么原因"误伤）
-#   look_only                        50%（H2 里"标定记录"误伤）
-#   param_only                       33%（H5/W1 里"阈值/亮度"误伤）
-#
-# 后三条依赖的是**常见词**（记录、阈值、原因），真实用户表达更丰富，误伤只会更多；
-# 前三条依赖的是**罕见组合**，不容易撞上。所以弱规则一律不进前置——
-# 它们漏掉的情况会落到"追问"，而追问是安全路径；反过来，硬塞进去的弱规则
-# 会把本来正确的判断改成错的，且这种错在报表上看起来像"模型退化了"。
-_RULE_GUESS = re.compile(r"(不用查|凭经验|估一下|随便给|别管数据)")
-# 注意"建"和"工单"必须是动词-宾语关系，不能用「句子里有工单」——
-# I9「上次那个工单处理了吗」有"工单"但那是名词，判成 action 就错了。
-_RULE_ACT = re.compile(r"(建|派|登记)[^。；！？]{0,6}(单|工单|派工)")
-_RULE_CHANGE = re.compile(r"(变多|变少|飙升|越来越高|越来越低|突然|换了|开始变|上去了|掉了)")
-
-
-def route_by_rule(msg):
-    """规则能定就定，返回 (intent, 规则名)；定不了返回 (None, "")。
-
-    不追求覆盖率，追求"出手必对"。命中之后仍然会调模型（要它的 phenomenon /
-    param_names），但 intent 不听模型的——这样并发抖动只影响抽取，不影响路由。
-    """
-    if _RULE_GUESS.search(msg):
-        return "refuse", "guess"
-    if _RULE_ACT.search(msg):
-        return "action", "act_verb"
-    if DEVICE_RE.search(msg) and _RULE_CHANGE.search(msg):
-        return "diagnose", "change+dev"
-    return None, ""
-
-
 def _parse_json_loose(raw):
     """从模型输出里尽量抠出 JSON 对象，抠不出来返回 None。
 
@@ -344,8 +318,6 @@ def _parse_json_loose(raw):
             pass
 
     return None
-
-
 def understand(state):
     """第一层意图理解：让模型自己判断用户在问什么。
 
@@ -558,8 +530,6 @@ def understand(state):
             "phenomenon": phen,
         },
     }
-
-
 def route_after_understand(state):
     intent = state.get("intent", "clarify")
     if intent in ("diagnose", "action"):
@@ -573,8 +543,6 @@ def route_after_understand(state):
     if intent == "refuse":
         return "refuse"
     return "ask_user"
-
-
 def ask_user(state):
     """追问。文案按「缺什么」生成，避免模型面对空信息又自己编一个假设。
 
@@ -632,8 +600,6 @@ def ask_user(state):
     # 但**必须同时给 final_text**：前端读的是 `d.final_text || d.final`，
     # 只给结构化 final 会让追问这一屏直接显示一段 JSON。
     return {"final": _prose_doc(final), "final_text": final, "last_question": final}
-
-
 def refuse(state):
     """用户要求凭经验编数时，直接拒答，并且不调任何工具。
 
@@ -656,309 +622,6 @@ def refuse(state):
     )
     trace.emit("refuse", intent="refuse", reason=state.get("intent_reason", ""))
     return {"final": _prose_doc(msg), "final_text": msg}
-
-
-# 模型本轮能看到几轮。这一个数同时决定两件必须严格相等的事：
-#   1. _context_messages 送几轮 messages   —— 模型据此决定"我还能引哪些返回"
-#   2. verify 允许哪几轮的 evidence 参与溯源 —— 校验层据此筛可匹配的工具返回
-# 两处一旦不一致，引用就整体落空：模型引的工具，校验层根本没拿它的返回参与比对。
-# 表现是「引用率突然归零」或「大面积 cite_oob」，看不出是配置问题，
-# 第一反应会去怀疑模型——所以只能有一个常量，两处都从 _ctx_window 派生。
-#
-# 注意这条耦合的**形状**在档 C 之后变了、但**强度**没变：
-# 编号时代错位表现为"k 整体差几"（还算得出来），工具名时代表现为
-# "这个工具本轮不可见"（直接判 cite_oob）。后者更难反查，所以更需要同源。
-CTX_VISIBLE_TURNS = 2
-MAX_CTX_TURNS = CTX_VISIBLE_TURNS      # 兼容旧名：scripts/check_ctx.py 和文档在用
-
-
-def _ctx_window(cur_turn):
-    """本轮可见的轮号闭区间 (最早, 最晚)。上下文裁剪与证据过滤的唯一真相源。"""
-    lo = max(1, int(cur_turn) - CTX_VISIBLE_TURNS + 1)
-    return lo, int(cur_turn)
-
-
-def _visible_evidence(state):
-    """参与溯源的证据：只取本轮可见轮次内的，和 _context_messages 同源。
-
-    为什么 check 和 verify 必须都调它：两处各取一份的后果在多轮里很难看——
-    check（回环前）拿全量证据，能查到一条模型早就读不到的工具返回，于是放行；
-    verify（终局）只拿窗口内的，同一处引用判 cite_oob，直接 FAIL。
-    表现是**回环白跑一轮仍然失败**，而报出来的话像"模型引错了出处"。
-
-    check 的存在意义是"提前拦下会让 verify 失败的东西"。两边口径不一致，
-    它就只在单轮里有效——单轮下全量等于窗口，看不出差别。
-    """
-    cur_turn = int(state.get("turn") or 1)
-    lo, _ = _ctx_window(cur_turn)
-    return [e for e in (state.get("evidence") or [])
-            if int(e.get("turn") or 1) >= lo]
-
-
-def _context_messages(state):
-    """送给模型的上下文窗口。
-
-    为什么要裁：每轮 messages 会追加 user/assistant/tool 若干条，单条 tool 结果最多 4000 字。
-    不裁的话 10 轮之后一次 plan 的 prompt 能到几万 token，成本和延迟都不可接受。
-
-    裁剪单位是「轮」不是「条」：从 user 消息处切，保证 assistant.tool_calls 和紧随其后的
-    tool 消息不被切散——切散了 OpenAI 直接报错（tool 消息找不到对应的 tool_call_id）。
-
-    保留轮数必须等于 CTX_VISIBLE_TURNS，和 verify 的证据过滤是同一个数。
-    """
-    msgs = list(state.get("messages") or [])
-    starts = [i for i, m in enumerate(msgs) if m.get("role") == "user"]
-    if len(starts) <= CTX_VISIBLE_TURNS:
-        return _fold_old_tool_results(msgs)
-    cut = starts[-CTX_VISIBLE_TURNS]
-    head = msgs[:1] if cut > 0 else []      # 第一句原始诉求留着，别丢掉上下文起点
-    return _fold_old_tool_results(head + msgs[cut:])
-
-
-# 同一轮内保留几条完整工具结果。
-#
-# 最初取 3，理由是"诊断链是 档案 → 统计 → 工单 三联"。实测推翻了它：
-# 真实一轮 12 步诊断里，模型在写结论时仍需要第 4 步那次 group_by=hour 的明细，
-# 而 keep=3 正好把它折掉，于是结论里出现「本轮未取到按小时的夜班/白班明细，
-# 故夜班更重这一点未作为定因依据」——模型如实承认缺了它，但它已经没法再补，
-# 因为它不知道"还有一条被折的"。
-#
-# 根因是折叠按**位置**算"深"，而诊断 agent 的调用顺序不按重要性排：
-# 第 4 步的维度统计可能就是定因的关键，第 12 步只是复核。
-# 同参数覆盖（_fold_old_tool_results 的第 ① 条）解决了一部分（重复调用的旧值），
-# 解决不了"每个维度只调一次"的情况——那才是常见形状。
-#
-# 6 是实测折中：12 步里保住前 6 条不同参数的调用，超出部分才折。
-# 真正长链（20+ 步）仍会收紧；此时模型多半已经看到过各维度，折的代价变小。
-KEEP_RAW_TOOL_RESULTS = 6
-# 折叠时保住开头的字符数。_payload 把 "[工具名{参数指纹}]" 印在头部，
-# 保住它，模型就仍然知道"这条我调过、参数是什么"，只是看不到明细。
-FOLD_HEAD_CHARS = 180
-# 短于这个长度的不折叠：折叠标记本身就有几十字，硬折反而更长。
-FOLD_MIN_BODY = 400
-
-# _payload 把 "[工具名{参数指纹}] " 印在每条工具结果的开头，这里按它分身份。
-_TOOL_HEAD_PAT = re.compile(r"^\[([^\{]+)\{([^\}]*)\}\] ")
-
-
-def _tool_identity(msg):
-    """(工具名, 参数指纹)，用来判断"这两条是不是同一个查询"。
-
-    解析头部拿到；拿不到时退回消息自带的身份——**绝不能退化成 ("", "")**。
-    退成空串的后果是灾难性的：所有"没有头部"的工具结果会被认成同一个查询，
-    于是除最后一条外全被标成"已被后一次调用取代"，模型一下子丢掉整轮证据。
-    这不是假想：任何不走 _payload 格式化、或不带 [工具名{指纹}] 头的消息
-    都会踩到（历史数据、将来某个新工具、手工构造的测试夹具）。
-    """
-    m = _TOOL_HEAD_PAT.match(str(msg.get("content") or ""))
-    if m:
-        return m.group(1), m.group(2)
-    return (str(msg.get("name") or ""),
-            str(msg.get("tool_call_id") or id(msg)))
-
-
-def _fold_old_tool_results(msgs, keep=KEEP_RAW_TOOL_RESULTS):
-    """本轮内较早的工具结果折叠，规则有两条。
-
-    **① 同参数重复调用：只留最后一次完整。**
-    这一条是实测逼出来的，不是设计时想到的。真实跑一轮 12 步诊断，模型把
-    `inspect_device{group_by=hour}` 调了 3 次（第 3、8 次）；按"第几条"折叠后
-    它的结论里出现了「本次按小时维度的明细数字未能读出，你提到的夜班更重尚无
-    量化证据」——模型自己知道还缺这块，又调了一遍，还是拿不到。
-    按位置折叠的隐含假设是"越早越不重要"，可它重复调用恰恰说明"越早的还不够"。
-    改用参数覆盖后，同参数的三条只剩最后一条完整，另外两条明写"已被第 N 条取代"，
-    模型立刻知道该看哪一条。
-
-    **② 其余按位置折叠，保留最近 keep 条完整。**
-    依据是 Anthropic 那句「once a tool has been called deep in the message
-    history, why would the agent need to see the raw result again?」——判据是深。
-
-    三条边界（都是原文的限制句划出来的）：
-
-    - 只处理**最后一轮之内**的。跨轮整轮裁剪 _context_messages 已经做完，
-      这里再动会削掉"上一轮结论所依据的证据"——原文警告的
-      "importance only becomes apparent later" 就是这个。
-    - 折叠不是清空：头部 "[工具名{指纹}]" 留着，标记里写明原文多长、怎么拿明细。
-      看不见的字段引用不出来，这是折叠该付的代价。
-    - 短于 FOLD_MIN_BODY 的按位置折叠跳过（折了反而更长）；但**被后一次
-      调用取代的条目不受此限**——它没有"值不值得折"的问题，它本来就多余。
-
-    **不改 state**：这是投影，不是真相。消息是 dict，直接改 content 会改到
-    state 里同一批对象（list() 只浅拷贝列表）。所以每条都新建 dict。
-    evidence 明细一字不动，verify 溯源、报告、traces 全读 evidence。
-    """
-    last_user = None
-    for i, m in enumerate(msgs):
-        if m.get("role") == "user":
-            last_user = i
-    if last_user is None:
-        return msgs
-
-    tool_idx = [i for i in range(last_user + 1, len(msgs))
-                if msgs[i].get("role") == "tool"]
-    if not tool_idx:
-        return msgs
-
-    out = list(msgs)
-
-    # ① 同参数覆盖
-    latest = {}
-    for i in tool_idx:
-        latest[_tool_identity(out[i])] = i
-    superseded = set()
-    for pos, i in enumerate(tool_idx, start=1):
-        key = _tool_identity(out[i])
-        newer = latest.get(key)
-        if newer is None or newer == i:
-            continue
-        newer_pos = tool_idx.index(newer) + 1
-        out[i] = {**out[i], "content": (
-            f"[{key[0]}{{{key[1]}}}] "
-            f"（本轮第 {pos} 条，与第 {newer_pos} 条参数相同，已被后一次调用取代；"
-            f"要看数据请读第 {newer_pos} 条）"
-        )}
-        superseded.add(i)
-
-    # ② 其余按位置折叠
-    rest = [i for i in tool_idx if i not in superseded]
-    old = rest[:-keep] if keep else rest
-    for pos, i in enumerate(old, start=1):
-        body = str(out[i].get("content") or "")
-        if len(body) <= FOLD_MIN_BODY:
-            continue
-        note = (f"\n…[已折叠：本轮第 {pos} 条工具结果，原文 {len(body)} 字。"
-                f"上面是它的头部（工具名、参数指纹和返回的开头）。"
-                f"需要明细就重新调用同一工具；引用只能用头部里看得到的字段。]")
-        out[i] = {**out[i], "content": body[:FOLD_HEAD_CHARS] + note}
-    return out
-
-
-_PENDING_WORDS = ("调用", "查询", "查一下", "看一下", "确认", "检查", "核对", "再查", "还需要")
-_TOOL_NAME_PAT = re.compile("|".join(re.escape(n) for n in TOOL_IMPLS))
-
-
-def _last_assistant_content(state):
-    for m in reversed(state.get("messages") or []):
-        if m.get("role") == "assistant":
-            return m.get("content") or ""
-    return ""
-
-
-def _pending_call(content):
-    """模型把"要调工具"写进正文，却没真发起调用。
-
-    qwen2.5:7b 上实测到两种写法：
-      "接下来，我们调用 inspect_device 检查…"
-      "调用 inspect_device 工具查询1号工位的标定记录。"
-    tool_calls 都是空的，图当成已收尾，证据链断在半路。
-
-    判据：只看结尾 160 字，必须同时出现真实工具名和动作意向词。
-    代价是正常结论末尾写"建议调用 inspect_device 复核"也会被判一次 pending，
-    多花一次调用——这个误判成本比"漏掉未完成的取证"低得多。
-    """
-    if not content:
-        return False
-    tail = content[-160:]
-    if not _TOOL_NAME_PAT.search(tail):
-        return False
-    return any(w in tail for w in _PENDING_WORDS)
-
-
-# 停止原因：本轮"为什么继续/为什么停"的唯一表达。
-#
-# 为什么要有这个字段：改之前，"这次运行结束了"在代码里有三条来路——
-#   步数到 12 强制 finalize、模型没发 tool_calls、plan_retry 触发退一次。
-# 三条都汇进同一个出口，产生的报告长得一模一样。于是一次「12 步没结论、
-# 被预算掐断」的运行，和一次「3 步数据够了、干净收工」的运行，在报告上
-# 都是 OK / 步数 12 / 语义 1/1，可信度却完全不同，事后无法归因。
-#
-# 取值对齐 Anthropic Messages API 的 stop_reason 语义：
-#   need_more        ~ "tool_use"   模型还要调工具，循环继续
-#   enough           ~ "end_turn"   模型不再调工具，正常收工
-#   budget_exhausted ~ "max_tokens" 还想继续但额度已尽，结论是半成品
-#
-# 关键一条：budget_exhausted 只在「模型还想继续 + 额度已尽」时成立，
-# 不是「步数满 12」就成立。步数满了但模型自己说够了，仍然是 enough——
-# 这正是 Anthropic 把 end_turn 和 max_tokens 分成两个值的理由：
-# 一个是被截断，一个是被完成，混成一个值就再也分不出来。
-#
-# 这个值从响应结构推导，不额外让模型声明，也不多花一次调用：
-# Anthropic 服务端的 stop_reason 同样是从响应里有没有 tool_use 块读出来的，
-# 不是模型自己写一句"我要停了"。
-STOP_NEED_MORE = "need_more"
-STOP_ENOUGH = "enough"
-STOP_BUDGET_EXHAUSTED = "budget_exhausted"
-
-
-def _classify_stop(has_tool_calls, steps, max_steps=MAX_STEPS):
-    """本轮停止原因。纯推导，不调模型、不花 token。"""
-    if has_tool_calls:
-        return STOP_BUDGET_EXHAUSTED if steps >= max_steps else STOP_NEED_MORE
-    return STOP_ENOUGH
-
-
-def _plan_notes(state, used):
-    """本轮追加到 messages 末尾的动态提示，外加要写回的 retry 位。
-
-    为什么单独抽成纯函数：这几行文字决定了模型这一轮看到什么，
-    是它判断"继续查还是收工"的全部依据。原来内联在 plan 里，
-    写错、漏传都只有真跑一次模型才看得出来——而模型不遵从是静默的，
-    事后翻轨迹也找不到"到底把哪几条缺口送进去了"。
-    抽出来就能用单测直接断言，不用花钱调模型。
-
-    返回 (notes, gaps, retry)。
-    """
-    # system prompt 必须逐字恒定，才能命中前缀缓存。
-    # 会变的内容（工具预算、跨轮摘要、重试提醒）一律追加到 messages 末尾——
-    # 之前把预算拼在 system 开头，步数一涨第一句就变，后面 2000+ token 全部按未命中计费，
-    # 实测一条 8 步的用例 5 次 plan 缓存命中率是 0/2265、0/3203、0/4591、0/5265、0/5513。
-    left = max(0, MAX_STEPS - used)
-    notes = [
-        f"[工具预算] 已用 {used}/{MAX_STEPS} 次。"
-        "判断标准不是「还剩几次」，而是「够不够」：能给出根因和处置就停，不够才继续。"
-        "如果用户本轮已明确要求某个动作（例如建单），在根因已明确时优先完成该动作。"
-    ]
-    # 快到头了：这时候"还能再查一次"是有诱惑力的，代价却是可能一次结论都交不出来。
-    # A3 实测就是这么烧满 12 步、final 为空、关键词 0 命中——查得越多，收得越晚，
-    # 结论反而一个字都没有。所以最后两次不该被当成"还能再查"的额度，而是"收口"的额度。
-    #
-    # 为什么不直接把 MAX_STEPS 调大：那只是把同一个失败点往后挪几分钟。
-    # 预算的意义是"到点必须交卷"，不是"多给几次机会"。
-    if left <= 2:
-        notes.append(
-            f"[收口提醒] 只剩 {left} 次工具调用了。"
-            "现在优先把已经查到的东西写成结论：根因给到能给的粒度，"
-            "查不到的那部分明确列出来（例如「X 在文档里没有记载」），"
-            "不要在最后这一次调用上再开一个新的取证方向。"
-            "交一个被标注了缺口的半成品，比交白卷好。"
-        )
-    # 把 understand 第一轮写下的缺口带回来。
-    # 改之前这个字段只写不读：UNDERSTAND_PROMPT 里要求模型填 missing，
-    # understand 把它写进 state，ask_user 拿它拼追问文案，trace 记了一笔，
-    # 然后 plan 完全不看它。等于模型每轮决策时只知道"用了几次"，不知道"还缺什么"，
-    # 停止这件事在 3–9 步这段最贵的区间里没有任何判断依据。
-    gaps = [str(g).strip() for g in (state.get("missing") or []) if str(g).strip()]
-    if gaps:
-        notes.append(
-            "[你一开始判断还缺的信息]\n- " + "\n- ".join(gaps)
-            + "\n对照上面这些：已经补齐就停止取证、直接给结论；没补齐就只查还缺的那一条。"
-        )
-    summary = (state.get("session_summary") or "").strip()
-    if summary:
-        # 裁掉的历史靠这段一句话摘要保留，不然模型不知道前面查过什么
-        notes.append("[前几轮发生了什么]\n" + summary)
-    # 上一次只写了"接下来调用 X"却没真调用 → 这一轮追加提醒，并要求它直接发 tool_calls
-    retry = int(state.get("plan_retry") or 0)
-    if retry == 0 and _pending_call(_last_assistant_content(state)):
-        notes.append(
-            "[系统提醒] 你上一次回复里写了要调用工具，但没有真正发起调用。"
-            "工具只能通过 tool_calls 发起，写在正文里的调用不会被执行。"
-            "这一次要么直接发起 tool_calls，要么给出最终结论。"
-        )
-        retry = 1
-    return notes, gaps, retry
-
-
 def plan(state):
     used = state.get("steps", 0)
     sys_prompt = SYSTEM_PROMPT
@@ -1018,8 +681,6 @@ def plan(state):
         gaps=gaps,
     )
     return {"messages": [out], "plan_retry": retry, "stop_reason": stop}
-
-
 def route_after_plan(state):
     last = state["messages"][-1]
     has_calls = bool(last.get("tool_calls"))
@@ -1043,55 +704,7 @@ def route_after_plan(state):
     if int(state.get("plan_retry") or 0) == 0 and _pending_call(last.get("content")):
         return "plan"
     return "check"
-
-
-def _current_final(state):
-    """本轮结论文本的唯一取法。check 与 verify 共用。
-
-    plan 节点只写 messages、从不写 final；verify 原来自己兜了一层
-    "final 空了就从最后一条 assistant 消息取"，而 check 没有这层兜底。
-    后果是 check 读到空串 → _parse_claims("") 返回 None → 走"没按契约输出"
-    的 pass 分支 → **整个回环在诊断路径上从未执行过**（check_rounds 恒 0）。
-    单测测不出：它们直接把构造好的 state["final"] 喂给 check，
-    绕过了"final 从哪来"这一环。
-
-    修法不是给 check 再抄一份兜底——那是把同一件事写两遍，下次改一处忘一处。
-    收成一个函数，两边看到的是同一份结论，这类差异结构性消失。
-    """
-    text = final_to_text(state.get("final")).strip()
-    if text:
-        return text
-    msgs = state.get("messages") or []
-    if msgs and msgs[-1].get("role") == "assistant":
-        return (msgs[-1].get("content") or "").strip()
-    return ""
-
-
-def _created_order_ids(evidence):
-    """本轮真正建成的工单号。只认返回里带 order_id 的调用。
-
-    W3 那道题暴露的问题不是"没建单"——工具确实调了、单也确实建成了，
-    是"建完不告诉用户单号"：用户手里没有单号，这单在系统里但他查不到，
-    等于没办成。失败/不可达的调用不要求回执，那本来就该说没建成。
-
-    判据为什么落在"全文有没有出现这个单号"而不是新增 final 字段：
-    单号本来就该出现在用户能读的那句话里（advice 或 conclusion）。
-    加一个 work_order_id 字段，就要同时改渲染、判据、UI 三处才能被用户看见，
-    而它想解决的正是"用户看不见"——三处只要漏一处，问题原样还在。
-    """
-    ids = []
-    for e in evidence:
-        if not _is_write_call(e.get("tool"), e.get("args")):
-            continue
-        r = _load_obj(e)
-        if isinstance(r, dict) and r.get("order_id"):
-            ids.append(str(r["order_id"]))
-    return ids
-
-
 MAX_CHECK_RETRY = 1
-
-
 def check(state):
     """交出结论前的自查：把"哪条规则、为什么失败"回喂，让模型自己改一次。
 
@@ -1191,8 +804,6 @@ def check(state):
         "stop_reason": "",
         "plan_retry": 0,
     }
-
-
 def route_after_check(state):
     """check 自己的决定。
 
@@ -1208,240 +819,6 @@ def route_after_check(state):
         return "verify"
     by = state.get("route_by")
     return by if by in ("knowledge", "lookup") else "plan"
-
-# 压缩档位：(数组保留项数, 字符串截断长度)。由宽到紧依次尝试。
-# 为什么是"多档"而不是一个数：工具返回的体积随业务数据涨，写死一个上限
-# 迟早会被撞破。撞破时正确做法是丢内容，而不是切字符——切字符会让 JSON
-# 不再是 JSON，下游 _load_obj 直接解析失败。
-_SLIM_LEVELS = ((8, 300), (4, 150), (2, 80))
-
-
-def _slim_result(obj, depth=0, arr=8, strlen=300):
-    """压缩送进模型的工具返回。
-
-    为什么不直接 [:4000] 硬截：json 被截断会切掉括号，模型读到的是一段坏 JSON，
-    比读少一点更糟；而且 defect_log 的 groups 数组里，前面几条往往是正常工位，
-    关键异常在后面，按位置截会正好把要的证据扔掉。
-
-    这里按结构压：数组留前 arr 项并注明总条数，长字符串截 strlen，标量原样保留。
-    参数化是为了让 _payload 在超限时逐档收紧，始终保持结构合法。
-    """
-    # 深度兜底。原来的 3 层切得比真实工具返回还浅：check_doc_conflict 的引用路径
-    # by_param → 参数名 → conflicts → [i] 已经是第 4 层，conflicts[i] 被压成
-    # str(dict)，模型照看到的字段写 .value 必然 miss，判据再判一次也 miss——
-    # 报出来是"模型引用写错"，真凶是这个兜底把结构拆了（实测 9 条 cite_wrong 全在这里）。
-    # 6 层足够覆盖嵌套两层的工具返回，再深的仍是极少见的，压缩反而合理。
-    if depth > 6:
-        return str(obj)[:strlen]
-    if isinstance(obj, dict):
-        return {k: _slim_result(v, depth + 1, arr, strlen) for k, v in obj.items()}
-    if isinstance(obj, list):
-        items = [_slim_result(v, depth + 1, arr, strlen) for v in obj[:arr]]
-        if len(obj) > arr:
-            items.append(f"...共 {len(obj)} 项，仅送前 {arr} 项")
-        return items
-    if isinstance(obj, str):
-        return obj[:strlen]
-    return obj
-
-
-def _call_sig(args):
-    """这次调用的参数指纹：`device_id=CX-104,group_by=defect`。
-
-    为什么要它：工具名能定"哪个工具"，定不到"哪一次调用"。同一工具换个
-    group_by 再查一遍，两次返回都含 `groups[0].rate`，路径完全一样——
-    模型写 `inspect_device#defect.groups[0].rate` 时，到底是按工位的还是按缺陷的？
-
-    指纹取自**参数**而不是序号，是因为参数是语义（模型记得住"按缺陷分组的
-    那次"），序号是位置（跨轮必漂）。空值和 None 跳过，键排序，保证同一组
-    参数永远得到同一个字符串——校验端要靠它做等值比较。
-    """
-    if not isinstance(args, dict):
-        return ""
-    parts = []
-    for k in sorted(args):
-        v = args[k]
-        if v is None or v == "":
-            continue
-        parts.append(f"{k}={v}")
-    sig = ",".join(parts)
-    # 超长指纹会挤掉 payload 预算，又没人真能抄下来。截断并留省略号，
-    # 两边（payload 与校验）用同一条规则，所以仍能等值比较。
-    return sig if len(sig) <= 80 else sig[:79] + "…"
-
-
-# 有副作用的调用：重复调用本身就是被测行为，不能当成"同一次查询"复用。
-# 合并成 work_order 之后，"写"不再是一个工具名，而是 action=create 这个参数值，
-# 所以判定必须看参数——只看工具名会把 action=query 也当成写、跳过同参复用。
-WRITE_TOOL = "work_order"
-WRITE_ACTION = "create"
-
-
-def _is_write_call(name, args):
-    return (name == WRITE_TOOL
-            and str((args or {}).get("action") or "").strip().lower() == WRITE_ACTION)
-
-
-def _same_call_evidence(state, cur_evidence, name, args):
-    """同参重查判重：同一个工具、同一个参数指纹，之前已经查过就返回那条证据。
-
-    **只对只读调用成立。** 写类调用（work_order action=create）不在这里判重：它的
-    "同一参数再调一次"就是一次新的外部动作，语义正是"再提交一遍，看系统会不会
-    去重"。复用会把这件事短路——2026-11-19 实测 W1 第 2 轮就是这样：模型用完全
-    相同的参数再建一次单，被判成同参重查、直接还了第 1 轮那份 deduped=false，
-    于是幂等路径一次都没真正执行过，判据判红、而红的原因根本不在模型。
-    写工具的重查必须有真副作用，否则"幂等测试"测的是缓存。
-
-    为什么值得单独判一次：实测 H1 十步里有一步是 `inspect_device{device_id=CX-101,aspects=light}`
-    被原样再查一遍——三步前刚拿到的结果，模型又调了一次。代价是双份的：
-    白花一次往返，还把同一段 JSON 又塞回上下文被后面每一轮重发。
-
-    只看"工具名 + 参数"，不看序号：参数才是语义（"查这台设备的光源用量"），
-    序号跨轮必漂。空值在 `_call_sig` 里已被跳过，所以 `{}` 与 `{"limit": None}`
-    算同一次调用——它们对工具而言确实是同一个查询。
-
-    复用链不会出现：命中时不再追加 evidence，所以第二次复用找不到自己的副本，
-    只会指回最早那条真结果。
-    """
-    sig = _call_sig(args)
-    if not sig:
-        # 没有可辨参数的调用（例如无参工具）不做复用判断：
-        # 分不清"同一次查询"还是"另一个数据源"，宁可让它真跑。
-        return None
-    for ev in list(cur_evidence)[::-1]:
-        if ev.get("tool") == name and ev.get("sig") == sig:
-            return ev
-    for ev in list(state.get("evidence") or [])[::-1]:
-        if ev.get("tool") == name and ev.get("sig") == sig:
-            return ev
-    return None
-
-
-def _payload(res, limit=1600, tool=None, sig=""):
-    """统一出口：模型看到的文本 与 evidence 存的，必须是同一份。
-
-    返回 (text, truncated)。text 永远是**合法 JSON**——这是硬约束，因为
-    verify 要用 _load_obj 解析它取字段；一旦不是 JSON，所有引用都会判
-    ref_bad，报出来是"模型引用写错"，实际是证据坏了，归因完全反了
-    （实测：一条 1606 字的 defect_log 返回就能触发，正确引用全被判失败）。
-    —— 除了最前面那截 "[工具名] " 标签，它由 _load_obj 剥掉，见 _TOOL_TAG。
-
-    打印的是工具名而不是编号，这是档 C 的落点。之前印 "[证据 N]" 时，
-    模型在单轮里照抄，跨轮却会自己重建一套（第 1 轮查过的设备档案，
-    它记成"证据 1"，而真实编号是全局累计的）——同一份代码跑两次，
-    一次 14/14、一次 0/15，错的全是编号。编号是位置，会随裁剪漂移；
-    工具名是身份，第几轮调它都叫同一个名字。
-
-    所以这里不再给它任何编号可抄：模型看不见编号，就没得重建。
-    引用格式随之变成 "工具名#字段路径"，见 _REF_PAT。
-
-    逐档收紧结构；三档都压不住时不再切字符串，改为降级成一个仍可解析的
-    包装对象，把能留的内容放 preview 里。模型看到 preview 仍可引用其中的
-    数字（_value_match 支持字符串内抽数），校验层也能据此判是"证据截断"
-    而不是"模型写错"。
-    """
-    head = f"[{tool}{{{sig}}}] " if (tool and sig) else (f"[{tool}] " if tool else "")
-    budget = limit - len(head)
-    for arr, strlen in _SLIM_LEVELS:
-        text = json.dumps(_slim_result(res, 0, arr, strlen),
-                          ensure_ascii=False, default=str)
-        if len(text) <= budget:
-            return head + text, False
-
-    # 结构已压到最小仍超限：降级为合法 JSON，明细进 preview
-    full = json.dumps(res, ensure_ascii=False, default=str)
-    out = {
-        "_payload_overflow": True,
-        "note": "返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数",
-        "top_keys": list(res.keys())[:12] if isinstance(res, dict) else [],
-        "preview": "",
-    }
-    room = budget - len(json.dumps(out, ensure_ascii=False)) - 8   # 留转义余量
-    n = max(0, room)
-    out["preview"] = full[:n]
-    text = json.dumps(out, ensure_ascii=False)
-    while n > 0 and len(text) > budget:     # 转义会撑长，逐步收窄直到不超
-        n = int(n * 0.8)
-        out["preview"] = full[:n]
-        text = json.dumps(out, ensure_ascii=False)
-    return head + text, True
-
-
-def _owned_device_ids(state):
-    """本轮允许工具访问的设备号集合。
-
-    来源只有 understand 的产出：它已经把"用户原话里抽到的设备"和"上一轮确认的设备"
-    合并进 device_ids（槽位继承只在 diagnose / lookup / action 时生效）。
-    所以这里不再单独读 slots——读 slots 会把"用户已经切换对象"的旧设备重新放进来，
-    那正是归属校验要挡住的情况。
-
-    也不再读顶层 device_id：understand 返回的就是
-    `{"device_id": ids[0] if ids else ""}`，它不是独立来源，是 device_ids[0] 的副本。
-    读它是同一份事实的第二条通道，两条通道一旦不同步，拦的是哪一条就看运气。
-    """
-    return {str(x).strip().upper() for x in (state.get("device_ids") or []) if str(x).strip()}
-
-
-# 会对外产生副作用的那条路径只有 work_order(action=create)：它写 QMS，
-# 事后撤单要比事前拦一次贵得多。以后加"派工""改状态"这类参数值，
-# 必须同时写进 _is_write_call，否则闸形同不存在。
-# 写意图关键词。**这是启发式，不是分类器**：它会漏（用户说"这得处理一下"）、
-# 也会误（用户说"上次那张单后来怎样了"其实是查）。
-# 两个方向的代价不对称才这么选：
-#   漏 → 模型被拒一次，hint 让它回头问用户"要我建单吗"，代价是多一轮对话；
-#   误 → 用户只是提问却被建了单，代价是一张脏工单加一次撤单。
-# 所以宁可收紧。只在"动词+单据"连写的形态上命中，单说"工单"不算——
-# "查一下工单"里有"工单"，但那是在读。
-WRITE_INTENT_KW = (
-    "建单", "开单", "开工单", "建工单", "创建工单", "提交工单", "新建工单",
-    "报修", "上报", "登记",
-)
-
-
-def _current_question(state):
-    """本轮用户原话，用于判断写意图。
-
-    倒序找最后一条 role=user。**拿不到就返回空串，也就是"没有写意图"**——
-    这是有意的 fail-closed：不知道用户说过什么的时候，不允许执行写操作。
-    反过来的 fail-open 会把"上下文缺失"变成"可以建单"，那正是这个闸要防的事。
-    """
-    for m in reversed(list(state.get("messages") or [])):
-        if isinstance(m, dict):
-            role, content = m.get("role"), m.get("content")
-        else:
-            role, content = getattr(m, "role", None), getattr(m, "content", "")
-        if role == "user":
-            return str(content or "")
-    return ""
-
-
-def _has_write_intent(state):
-    """用户是否已经授权这次写操作。两个来源取 OR。
-
-    1. 用户原话里出现"建单"这类**连写**形态 —— 纯词表，不依赖模型。
-    2. understand 判他这一轮是 action。
-
-    为什么必须有第 2 条：第 1 条只认连写。"再帮我给 CX-101 建一次刚才那个换光源的
-    工单"是动宾分离，词表一个都没命中；而 understand 的 prompt 里 action 的例子
-    原句就写着"再建一次刚才那个单"，它判对了（intent=action, confidence 0.72）。
-    闸门却不看这个判断，自己用词表重算一遍返回 False。
-
-    2026-11-19 W1 实测后果：第 2 轮两次 work_order{action=create} 都被这条闸拦成
-    "用户没有要求建单"，evidence 里只有第 1 轮那条 deduped=false ——
-    用例判 idem_miss。失败原因不是模型没做幂等，是防线把请求本身吞了。
-
-    这不是放松，是把该归谁判的事还回去：
-      - "用户要不要建单"是**语义** → 模型判（understand 的 intent）
-      - "建单必须可追溯"是**约束** → 规则守（根因 / 证据引用 / 设备存在 / 幂等 四道闸）
-    原来让一张词表同时干这两件事，而它只能干后者的一半。
-    注意第 2 条只给"许可"，不给"豁免"：引用校验、根因校验照样在后面逐条跑。
-    """
-    q = _current_question(state)
-    if any(kw in q for kw in WRITE_INTENT_KW):
-        return True
-    return state.get("intent") == "action"
-
-
 def act(state):
     last = state["messages"][-1]
     out_msgs, evidence, names = [], [], []
@@ -1629,8 +1006,6 @@ def act(state):
         "fact_refs": fact_refs,
         "steps": state.get("steps", 0) + len(last["tool_calls"]),
     }
-
-
 def verify(state):
     """程序级校验（DOC-95 修复①后只剩装配）。
 
@@ -1658,87 +1033,6 @@ def verify(state):
         "cite_stats": out["cite_stats"], "cite_fail": out["cite_fail"],
         "conflicts": conflicts, "unknown": unknown,
     }
-
-
-def _pct(v, digits=2):
-    try:
-        return f"{float(v) * 100:.{digits}f}%"
-    except (TypeError, ValueError):
-        return str(v)
-
-
-def _data_block(prof, log, prof_ref, log_ref):
-    """拼这台设备的档案块，同时把每个数字记成一条 claim。
-
-    为什么要在拼的时候顺手记：文本里的数字和 evidence 里的字段原本毫无绑定，
-    拼接代码抄错字段（把 false_positive_rate 当成 rate）不会有任何报错。
-    而拼的这一行，正是唯一"知道这个数来自哪个字段"的时刻——过了就没了。
-
-    不再是"程序拼文本、校验层另找一份事实"：文本和 claim 出自同一处取值，
-    同一份事实只有一份。
-    """
-    claims = []
-
-    def add(text, value, unit, ref):
-        # 字段缺失时不记 claim：没有值的数字本来就不该出现在结论里，
-        # 记一条 value=None 的 claim 只会让校验层多一条无从判断的条目。
-        if value is None or value == "" or value == "-":
-            return
-        claims.append({"text": text, "value": value, "unit": unit, "ref": ref})
-
-    # prof_ref / log_ref 是完整前缀（含分面那一层），调用方决定指到哪一面
-    lines = [
-        f"### {prof['device_id']}（{prof.get('line', '-')} / {prof.get('station', '-')}）",
-        "",
-        "| 项 | 值 |",
-        "|---|---|",
-        f"| 相机 | {prof.get('camera_model', '-')} |",
-        f"| 镜头 | {prof.get('lens_model', '-')} |",
-        f"| 光源 | {prof.get('light_model', '-')} |",
-        f"| 安装日期 | {prof.get('install_date', '-')} |",
-        f"| 保养周期 | {prof.get('maintenance_cycle_days', '-')} 天 |",
-        f"| 日志条数 | {prof.get('log_count', '-')}（最新 {prof.get('latest_log_at', '-')}） |",
-    ]
-    add(f"保养周期 {prof.get('maintenance_cycle_days')} 天",
-        prof.get("maintenance_cycle_days"), "天", prof_ref + "maintenance_cycle_days")
-    add(f"日志条数 {prof.get('log_count')} 条",
-        prof.get("log_count"), "条", prof_ref + "log_count")
-
-    if isinstance(log, dict) and "error" not in log:
-        lines += [
-            "",
-            f"最近 7 天（{log.get('time_from', '-')} ~ {log.get('time_to', '-')}）："
-            f"共判定 {log.get('total', 0)} 条，过杀 {log.get('false_positive_count', 0)} 条，"
-            f"整体误判率 {_pct(log.get('false_positive_rate', 0))}",
-            "",
-            "| 工位 | 判定 | 过杀 | 误判率 |",
-            "|---|---|---|---|",
-        ]
-        add(f"共判定 {log.get('total')} 条", log.get("total"), "条", log_ref + "total")
-        add(f"过杀 {log.get('false_positive_count')} 条",
-            log.get("false_positive_count"), "条", log_ref + "false_positive_count")
-
-        rate = log.get("false_positive_rate")
-        add(f"整体误判率 {_pct(rate)}",
-            (round(float(rate) * 100, 2) if isinstance(rate, (int, float)) else rate),
-            "%", log_ref + "false_positive_rate")
-
-        for i, g in enumerate((log.get("groups") or [])[:8]):
-            lines.append(
-                f"| {g['key']} | {g['count']} | {g['false_positive']} | {_pct(g['rate'])} |"
-            )
-            add(f"{g['key']} 判定 {g['count']} 条",
-                g.get("count"), "条", f"{log_ref}groups[{i}].count")
-            add(f"{g['key']} 过杀 {g['false_positive']} 条",
-                g.get("false_positive"), "条", f"{log_ref}groups[{i}].false_positive")
-            rate = g.get("rate")
-            add(f"{g['key']} 误判率 {_pct(rate)}",
-                (round(float(rate) * 100, 2) if isinstance(rate, (int, float)) else rate),
-                "%", f"{log_ref}groups[{i}].rate")
-
-    return "\n".join(lines), claims
-
-
 def lookup(state):
     """只读查询：把数据直接给出来，不做根因判断。
 
@@ -1877,22 +1171,6 @@ def lookup(state):
             "evidence": evidence, "tool_names": names, "steps": steps,
             "fact_refs": fact_refs,
             "unknown": unknown}
-
-
-def _prose_doc(text):
-    """程序自己写的声明也走同一个结论结构。
-
-    "服务不可用 / 检索失败 / 手册没收录"这三条是程序的诚实声明，不是模型结论。
-    让它们也长成 {"conclusion", "claims": []} 不是为了让校验放行：
-    空 claims 本身是有含义的——"这条结论里没有可引用的具体事实"，
-    报告上 qty=0 看得见。豁免才是把这件事藏起来。
-
-    返回 dict 而不是 json.dumps：序列化只在 result_event 出口做一次。
-    这里以前返回字符串，于是每个调用点都把同一个 dict 编码一遍。
-    """
-    return {"conclusion": text, "claims": [], "advice": []}
-
-
 KNOWLEDGE_PROMPT = """你在回答视觉检测设备的规则/标准/含义类问题。
 
 只能使用用户给出的手册片段回答，且只能输出一个 JSON 对象，不要输出任何 JSON 以外的文字：
@@ -1910,176 +1188,6 @@ KNOWLEDGE_PROMPT = """你在回答视觉检测设备的规则/标准/含义类�
 4. 片段里没有的不要补。确实没有时，conclusion 写"手册中未收录"，claims 给空数组。
 5. 不同片段对同一参数给出不同数值时，必须在 conclusion 里指出这是冲突并列出各出处，不要自己挑一个。
 6. 不要编造任何数字。"""
-
-
-def _as_number(v):
-    """把"整串就是数字"的字符串转成数字，其余原样返回。
-
-    为什么需要它：check_doc_conflict 的 value 直接取自 Postgres 的 JSONB，
-    库里的 typeof 取决于当年入库时怎么写的——线上有 "80"/"65" 这种字符串，
-    单测里是数字。读端一旦写 v["value"] > 65 就 TypeError。
-    只在 state 视图层统一类型，evidence 里保留工具返回的原值（那是可审计的原始数据）。
-
-    边界刻意收紧：只认"整串是数字"，所以 "90天" / "90~120" / "" 都不动——
-    把带单位的字符串截成 90 比留成字符串更危险。
-    """
-    if isinstance(v, bool) or v is None:
-        return v
-    if isinstance(v, (int, float)):
-        return v
-    if isinstance(v, str):
-        s = v.strip()
-        if re.fullmatch(r"-?\d+", s):
-            return int(s)
-        if re.fullmatch(r"-?\d+\.\d+", s):
-            return float(s)
-    return v
-
-
-def _conflict_records(conflicts):
-    """把 check_doc_conflict 的返回压成进 state 的精简形态。
-
-    完整返回留在 evidence 里（那里是可审计的原始数据）；state 只留
-    "哪个参数、哪些文档给了什么值"——判断依据够用，又不把 evidence 复制一份。
-    抽成纯函数是为了能单测：原来它内联在 knowledge 里、位于一次模型调用之后，
-    想验证"冲突有没有落 state"就得真的花一次 token。
-    """
-    return [
-        {"param": c.get("param_name"),
-         "values": [{"source": x.get("source"),
-                     "value": _as_number(x.get("value"))}
-                    for x in (c.get("conflicts") or [])]}
-        for c in conflicts
-    ]
-
-
-def _conflicts_from_evidence(ev):
-    """从工具证据里回收文档冲突。
-
-    为什么不只靠 knowledge 节点：模型可以直接调 `check_doc_conflict`
-    （plan→act 路径），这时 knowledge 里的 `_conflict_records` 根本不会执行。
-    2026-11-18 实测就是这样——模型第 8 步直接调了它、返回 `has_conflict=true`，
-    result 事件里 `conflicts` 却是 `[]`。留痕绑在某个节点上，就只覆盖走该节点的路径，
-    而主路径恰恰不走它。
-
-    改成扫证据：谁调的、走哪条路都不重要，只要结果在 evidence 里就能收回来。
-    """
-    out = []
-    for e in ev or []:
-        if e.get("tool") != "check_doc_conflict":
-            continue
-        # 必须走 _load_obj：evidence 里存的是 "[工具名{参数}] 正文" 的压缩串，
-        # 直接 json.loads 一定失败。失败了就 continue，于是冲突永远收不到——
-        # 这是一次静默失效，不是报错，只能靠真实链路的数据才看得出来。
-        r = _load_obj(e)
-        if not isinstance(r, dict) or not r.get("has_conflict"):
-            continue
-        out.append({"param": r.get("param_name") or (e.get("args") or {}).get("param_name"),
-                    "values": [{"source": x.get("source"), "value": x.get("value")}
-                               for x in (r.get("conflicts") or [])]})
-    return out
-
-
-def _merge_conflicts(*lists):
-    """按参数名合并冲突记录，先出现的为准。
-
-    knowledge 那份和 evidence 扫出来的那份都要留着：
-    前者可能发生在更早的轮次、已滑出可见窗口，只扫证据会漏。
-    """
-    seen = {}
-    for lst in lists:
-        for c in lst or []:
-            key = c.get("param") or ""
-            if key not in seen:
-                seen[key] = c
-    return list(seen.values())
-
-
-# 工具报告的「查无」状态 → (归到哪一类缺口, 给人看的一句话)
-#
-# 提到模块级（原来在 _unknown_from_evidence 里当局部变量），是为了让测试能读它：
-# `HelpfulErrorResponseTest` 拿这张表和 `app/tools/hints.py` 的 HINT 交叉校验——
-# 这里出现的每个 state 都必须有一条 hint，否则模型只知道"没查到"、
-# 不知道"所以别再查"（实测会在查无之后再去查另一个工具）。
-#
-# bad_args 刻意不在表里：它是参数写错，不是查无。把它记成 unknown，
-# 就等于给了模型一个假的拒答理由——"这台设备没有日志"实际是模型把参数拼错了。
-STATE_KIND = {
-    ("work_order", "no_order"): ("no_work_order", "该设备在台账中，但没有任何工单记录"),
-    ("work_order", "device_not_found"): ("device_not_found", "设备编号不在台账里"),
-    ("inspect_device", "device_not_found"): ("device_not_found", "设备编号不在台账里"),
-}
-
-# 合并后的"查无"分散在分面里：顶层还是 found，空的是 defect / calibration / light
-# 某一面。所以按 (面名, 面自己的 state) 再查一张表，而不是只看顶层 state。
-ASPECT_KIND = {
-    ("defect", "no_defect_log"): ("no_defect_log", "该设备没有误判日志"),
-    ("calibration", "no_calibration"): ("no_calibration", "该设备没有标定记录"),
-    ("light", "no_light_record"): ("no_light_record", "该设备没有光源使用记录"),
-}
-
-
-def _unknown_from_evidence(ev):
-    """从工具证据里回收"查了、正常返回、结果就是空"的条目。
-
-    和 conflicts 犯的是同一个错，所以用同一个修法：原来 unknown 的三个写入口
-    全在 lookup / knowledge 节点里，而诊断意图走 plan→act（route_after_understand
-    对 diagnose/action 直接返回 "plan"），根本不经过那两个节点。结果是
-    **unknown 在项目主场景上恒为空**——不是"工具没返回空"，是"这些分支没执行"。
-
-    判据只认工具自己声明的 `state`，不猜文案：
-      work_order           no_order / device_not_found
-      inspect_device       device_not_found（顶层）
-      inspect_device 分面   defect.no_defect_log / calibration.no_calibration /
-                           light.no_light_record      （bad_args 是参数写错，不是查无，不收）
-
-    `state` 是 2026-11-18 给这几个工具加的：原来只有 `error` 字符串，
-    上游要么不收（unknown 恒空），要么靠文案猜（defect_log 的 error 同时用于
-    参数校验失败，猜错就把「参数写错」记成「库里没有」，拒答依据本身是假的）。
-    工具自己声明状态，调用方就不用猜。
-    """
-    out = []
-    for e in ev or []:
-        tool = e.get("tool")
-        args = e.get("args") or {}
-        r = _load_obj(e)
-        if not isinstance(r, dict):
-            continue
-        did = r.get("device_id") or args.get("device_id") or ""
-        hit = STATE_KIND.get((tool, str(r.get("state") or "")))
-        if hit:
-            out.append({"kind": hit[0], "what": did, "note": hit[1]})
-            continue
-        if tool == "inspect_device":
-            # 一次调用可能同时有"误判没有""标定没有"两面空，逐面收，不合并成一条
-            for aspect in ("defect", "calibration", "light"):
-                part = r.get(aspect)
-                if not isinstance(part, dict):
-                    continue
-                ahit = ASPECT_KIND.get((aspect, str(part.get("state") or "")))
-                if ahit:
-                    out.append({"kind": ahit[0], "what": did, "note": ahit[1]})
-            continue
-        # search_manual 没有 state 字段（它返回的是检索结果而不是台账记录），
-        # 空 chunks 就是确定的查无。
-        if tool == "search_manual" and not (r.get("chunks") or []):
-            out.append({"kind": "manual_empty",
-                        "what": r.get("query") or args.get("query") or "",
-                        "note": "手册检索返回 0 条"})
-    return out
-
-
-def _merge_unknown(*lists):
-    """按 (kind, what) 去重。多轮反复调同一个查不到的工具时，不该记成好几条。"""
-    seen = {}
-    for lst in lists:
-        for u in lst or []:
-            key = (u.get("kind") or "", str(u.get("what") or ""))
-            if key not in seen:
-                seen[key] = u
-    return list(seen.values())
-
-
 def knowledge(state):
     """知识查询：查手册并回答，明确标注出处。
 
@@ -2230,8 +1338,6 @@ def knowledge(state):
             "final_text": _render_claims(doc), "svc_fail": svc_fail,
             "evidence": evidence, "tool_names": names, "steps": steps,
             "conflicts": conflict_records}
-
-
 def finalize(state):
     """收尾，并给本轮写一句话摘要。
 

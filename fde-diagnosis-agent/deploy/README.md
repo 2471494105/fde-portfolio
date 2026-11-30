@@ -47,9 +47,9 @@
 | `fde-qms.service` | 第二个 unit：mock QMS（8010，只绑 loopback），agent 的 `Wants=` 目标 | 同上 |
 | `fde-agent-nginx.conf` | 反代：SSE 三件套、400 s 读超时、`limit_conn` 20、`proxy_next_upstream off` | `install.sh` 拷到 `/etc/nginx/conf.d/` |
 | `install.sh` | 五步安装，每步回读；**不联网、不装系统包、不替你启动** | 客户 IT / 你 |
-| `verify_deploy.sh` | 交付自检：12 条静态 + 2 条 SSE 行为，每条都能破 | 装完 / 改完 |
+| `verify_deploy.sh` | 交付自检：17 条静态 + 2 条 SSE 行为 = 19 条，每条都能破 | 装完 / 改完 |
 | `check_env.ps1` | 第②层扫描：遥测与代理环境变量"应该没有"，先证成"确实没有"（DOC-86） | Windows 那台演示机 |
-| `wheels/` | **不入库**。离线依赖包，在有网的同架构机器上生成（见下） | `install.sh` |
+| `wheels/` | **不入库，当前目录也不存在**（`.gitignore` 挡着，2026-11-30 复核确认 `deploy/wheels/` 未建）。离线依赖包，在有网的同架构机器上生成（见下）；没生成时 `install.sh` 第 3 步会直接报错退出，不是静默降级 | `install.sh` |
 
 生成 wheels（必须在**和客户机同架构同发行版**的 Linux 上做，`psycopg[binary]` 的平台轮子不通用）：
 

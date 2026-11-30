@@ -15,10 +15,10 @@
 
 | 项 | 结果 |
 |---|---|
-| `deploy/` 目录 | 已建，5 个文件 + `check_env.ps1`（Windows 侧） |
+| `deploy/` 目录 | 已建，7 个文件：两个 unit + `fde-agent-nginx.conf` + `install.sh` + `verify_deploy.sh` + `check_env.ps1`（Windows 侧）+ `README.md` |
 | `systemd-analyze verify` | 通过，**但退出码不可信**（§六·坑一） |
 | `nginx -t`（真实配置在 `/etc/nginx/conf.d/`） | 通过 |
-| 自检脚本 | **14 条，14 过 0 失败**（12 静态 + 2 SSE） |
+| 自检脚本 | **19 条，19 过 0 失败**（17 静态 + 2 SSE） |
 | SSE `proxy_buffering` 效果 | off 首字节 **0.0017 s** vs on **5.007 s**，差约 3000 倍 |
 | `check_env.ps1`（Windows 侧第②层） | 本机实跑 `[ALL PASS]`、`exit 0`：17 个变量 × 进程级 / 用户级 / `.env` 三处全空 |
 | mock QMS | 已单元化：`fde-qms.service`（8010，只绑 loopback），`fde-agent` 的 `Wants=` 目标；`server.py` 的 DSN 改为可被 `FDE_QMS_DSN` 覆盖 |
@@ -138,7 +138,7 @@ D2（`on` 必须 > 3.5 s）是**反证**：如果 `on` 也只有 0.0017 s，说�
 | B | `limit_conn 20` → `10` | S5 红：11 过 / 1 失败 |
 | C | `ExecStart` → `/nope/nonexistent/python` | S2 红（原判据**不红**，见下） |
 
-改完都还原，复跑回到 12 过 0 失败（不带 `--with-sse` 时静态 12 条）。
+改完都还原，复跑回到 12 过 0 失败（**当时脚本静态只有 12 条**；现为 17 条，见 §5.1）。
 
 > 这三条是**加 mock QMS 之前**跑的（当时静态 12 条，所以是 11/1）；D–G 是 19 条版本上的反证。数字不同不是矛盾，是脚本长大过。
 
@@ -207,13 +207,17 @@ $ echo $?
 | 11-29 23:30 | 传输踩坑 | base64 落盘后 `server.py` 有一个汉字被替换（`响应体`→`响应佐`），**字节数相同（5457）**，靠 sha16 比对才发现。改回后哈希一致——只用字节数+语法校验会漏 |
 | 11-29 23:45 | 收尾发现 nginx 实际加载路径与 8080 归属 | 运行中的 nginx 是 `-c /opt/gem/nginx.conf`，不读 `/etc/nginx/conf.d/`；8080 = caddy(pid 34)。据此收窄本文 §五/§七·8 表述，并给 `install.sh` 补 8080 占用检查 |
 
-文件 SHA256 前 16 位（本机与云主机逐字节比对一致，防止传输时被 `\r\n` 污染）：
+文件 SHA256 前 16 位（本机与云主机逐字节比对一致，防止传输时被 `\r\n` 污染）。
+**2026-11-30 复核后重算过一遍**——`fde-agent.service` 在 11-29 23:30 加了 `Wants=fde-qms.service`、`install.sh` 补了 8080 前置检查，下面这两个值与 11-29 当时记的不再相同（旧值是 `BF7DCB748C648861` / `22BD987E747B34A6`，已作废）：
 
 ```
-fde-agent.service      BF7DCB748C648861
-fde-agent-nginx.conf   05135F2D15F709AE
-install.sh             22BD987E747B34A6
-verify_deploy.sh       （修订后见提交记录）
+fde-agent.service      C58F4B98B4E9A249   3291 B
+fde-qms.service        9BB131FAC83CFCA5   2360 B
+fde-agent-nginx.conf   05135F2D15F709AE   3049 B
+install.sh             CE2DA0AB6A8E67F7   9146 B
+verify_deploy.sh       4BDFB14CA1166605   8780 B
+check_env.ps1          D75D4EA9D6DCE8DD   2719 B
+README.md              5FB2AB94635B0083  12545 B
 ```
 
 ## 相关

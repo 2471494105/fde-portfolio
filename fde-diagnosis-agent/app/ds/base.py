@@ -10,7 +10,7 @@ DataSource，调用方一行不用改。
         cur.execute(sql, params)
         cur.fetchall()          # row_factory=dict_row，返回 list[dict]
 
-因为现存 5 处工具都是这么写的（diagnosis.py / manual.py / workorder.py），
+因为现存 5 处工具都是这么写的（inspect.py / manual.py / workorder.py），
 其中三份在 BEHAVIOR_FILES 里。改动这个语义就等于换芯，会改变 code_hash，
 不属于「加壳」阶段该做的事。
 """

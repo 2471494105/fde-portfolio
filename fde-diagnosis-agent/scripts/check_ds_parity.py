@@ -41,7 +41,7 @@ CURSOR_ONLY_COLUMNS = ["log_count", "latest_log_at"]
 
 # 日期字段按「是不是同一天」比，不按字符串比。
 # 实测差异：pg 侧 inspect_device 的档案 _fmt 把 date 也补成
-# "2025-03-12 00:00:00"（既有行为，改它要动 BEHAVIOR_FILES 内的 diagnosis.py），
+# "2025-03-12 00:00:00"（既有行为，改它要动 BEHAVIOR_FILES 内的 inspect.py），
 # csv 侧给的是 "2025-03-12"。这不是数据不一致，是表示层差异。
 # 让 CSV 去补 "00:00:00" 是错的——那等于让数据源迁就上层的显示格式；
 # 数据源给原始值、上层负责格式化，方向不能反。

@@ -4159,14 +4159,14 @@ class FactRefAuditTest(unittest.TestCase):
     """
 
     TRAJ = {
-        "id": "F", "type": "陷阱", "expect_tools": ["query_device_profile"],
+        "id": "F", "type": "陷阱", "expect_tools": ["inspect_device"],
         "forbid_tools": [], "expect_group_by": [], "final_keywords": ["x"],
         "expect_ask": False, "steps_range": (0, 8),
     }
 
     def _judge(self, refs, claims, **kw):
         st = {
-            "tool_names": ["query_device_profile"],
+            "tool_names": ["inspect_device"],
             "final_text": "x",
             "final": {"conclusion": "x", "claims": claims, "advice": []},
             "steps": 1, "blocked": [], "misquoted": [], "cite_stats": {},
@@ -4185,7 +4185,7 @@ class FactRefAuditTest(unittest.TestCase):
 
     def _claim(self, **kw):
         c = {"text": "CX-101 在 1号线B", "value": "1号线B", "unit": "",
-             "ref": "query_device_profile#line"}
+             "ref": "inspect_device#profile.line"}
         c.update(kw)
         return c
 
@@ -4222,14 +4222,14 @@ class FactRefAuditTest(unittest.TestCase):
         r = self._judge(
             [self._ref(fact_key="maintenance_cycle_days", value=30)],
             [self._claim(value="30",
-                         ref="query_device_profile#maintenance_cycle_days")])
+                         ref="inspect_device#profile.maintenance_cycle_days")])
         self.assertTrue(r["semantic_ok"], r["failure"])
 
     def test_missing_refs_is_flagged_not_failed(self):
         # 查了档案却没回指清单 = 工具侧没接上。它不是模型的错，
         # 所以只标字段、不判失败；但字段必须亮，不能当"都正常"。
         r = self._judge([], [], evidence=[
-            {"tool": "query_device_profile", "args": {"device_id": "CX-101"},
+            {"tool": "inspect_device", "args": {"device_id": "CX-101"},
              "result": '{"device_id": "CX-101", "state": "found"}'}])
         self.assertTrue(r["semantic_ok"])
         self.assertTrue(r["fact_refs_missing"])
@@ -4239,7 +4239,7 @@ class FactRefAuditTest(unittest.TestCase):
         # CX-106 这类查无此设备的调用本来就没有行可回指。
         # 算成"工具侧没接上"是假报——第一次全量里就这么误报了一条。
         r = self._judge([], [], evidence=[
-            {"tool": "query_device_profile", "args": {"device_id": "CX-106"},
+            {"tool": "inspect_device", "args": {"device_id": "CX-106"},
              "result": '{"error": "x", "state": "device_not_found"}'}])
         self.assertTrue(r["semantic_ok"])
         self.assertFalse(r["fact_refs_missing"])
@@ -4255,13 +4255,13 @@ class FactRefAuditTest(unittest.TestCase):
 
     def test_text_field_without_value_is_checked_against_text(self):
         r = self._judge([self._ref()], [{"text": "CX-101 在 1号线B",
-                                         "ref": "query_device_profile#line"}])
+                                         "ref": "inspect_device#profile.line"}])
         self.assertTrue(r["semantic_ok"], r["failure"])
 
     def test_text_field_text_without_fact_value_fails(self):
         # 不写 value 不等于不核对：正文里没有这个值，仍然是"指了字段却没说对"。
         r = self._judge([self._ref()], [{"text": "CX-101 在 3号线",
-                                         "ref": "query_device_profile#line"}])
+                                         "ref": "inspect_device#profile.line"}])
         self.assertFalse(r["semantic_ok"])
         item = [f for f in r["failure"] if f["code"] == "fact_unref"][0]
         self.assertIn("正文没写该值", str(item["basis"]["detail"]))
@@ -4279,7 +4279,7 @@ class FactRefAuditTest(unittest.TestCase):
         r = self._judge(
             [self._ref(fact_key="maintenance_cycle_days", value=90)],
             [{"text": "保养周期 90 天",
-              "ref": "query_device_profile#maintenance_cycle_days"}])
+              "ref": "inspect_device#profile.maintenance_cycle_days"}])
         self.assertFalse(r["semantic_ok"])
         item = [f for f in r["failure"] if f["code"] == "fact_unref"][0]
         self.assertIn("没写 value", str(item["basis"]["detail"]))
@@ -4289,7 +4289,7 @@ class FactRefAuditTest(unittest.TestCase):
         # 核 T2 那天翻了三个 trace 才看清 claim 长什么样。
         r = self._judge([self._ref()], [self._claim()])
         self.assertEqual(r["claims_n"], 1)
-        self.assertEqual(r["claims"][0]["ref"], "query_device_profile#line")
+        self.assertEqual(r["claims"][0]["ref"], "inspect_device#profile.line")
 
 
 class QmsEnvAttributionTest(unittest.TestCase):
@@ -4305,25 +4305,25 @@ class QmsEnvAttributionTest(unittest.TestCase):
 
     TRAJ = {
         "id": "Q", "type": "陷阱",
-        "expect_tools": ["create_work_order"],
+        "expect_tools": ["work_order:create"],
         "final_keywords": ["工单"],
         "final_required": ["WO-"],
         "forbid_tools": [], "expect_group_by": [],
         "expect_ask": False, "steps_range": (0, 8),
     }
 
-    ERR = ('[create_work_order{device_id=CX-103}] '
+    ERR = ('[work_order{action=create, device_id=CX-103}] '
            '{"error": "mock QMS 不可达（http://127.0.0.1:8010）'
            '：[WinError 10061] 由于目标计算机积极拒绝，无法连接。"}')
 
     def _judge(self, result_text, readable=None):
         st = {
-            "tool_names": ["create_work_order"],
+            "tool_names": ["work_order"],
             "final_text": readable or "工单未能创建，工单系统连接被拒绝",
             "final": {"conclusion": "x", "claims": [], "advice": []},
             "steps": 1, "blocked": [], "misquoted": [], "cite_stats": {},
-            "evidence": [{"tool": "create_work_order",
-                          "args": {"device_id": "CX-103"},
+            "evidence": [{"tool": "work_order",
+                          "args": {"action": "create", "device_id": "CX-103"},
                           "result": result_text}],
             "fact_refs": [], "intent": "action", "intent_conf": 0.9,
             "stop_reason": "enough", "check_retry": 0,
@@ -4354,7 +4354,7 @@ class QmsEnvAttributionTest(unittest.TestCase):
 
     def test_qms_up_does_not_emit_env(self):
         r = self._judge(
-            '[create_work_order{device_id=CX-103}] '
+            '[work_order{action=create, device_id=CX-103}] '
             '{"order_id": "WO-20261126-009", "deduped": false}',
             readable="已建工单 WO-20261126-009，待人工确认")
         self.assertTrue(r["semantic_ok"], r["failure"])
@@ -4365,16 +4365,16 @@ class QmsEnvAttributionTest(unittest.TestCase):
         # 别的用例里模型自己多调一次建单失败，不该顺手把它整条豁免掉：
         # 这条用例既不要求建单、也不要求 WO-，结论没落在关键词上就该照判。
         traj = dict(self.TRAJ)
-        traj["expect_tools"] = ["query_device_profile"]
+        traj["expect_tools"] = ["inspect_device"]
         traj["final_required"] = []
         traj["final_keywords"] = ["误判率"]
         st = {
-            "tool_names": ["query_device_profile", "create_work_order"],
+            "tool_names": ["inspect_device", "work_order"],
             "final_text": "工单未能创建，工单系统连接被拒绝",
             "final": {"conclusion": "x", "claims": [], "advice": []},
             "steps": 1, "blocked": [], "misquoted": [], "cite_stats": {},
-            "evidence": [{"tool": "create_work_order",
-                          "args": {"device_id": "CX-103"},
+            "evidence": [{"tool": "work_order",
+                          "args": {"action": "create", "device_id": "CX-103"},
                           "result": self.ERR}],
             "fact_refs": [], "intent": "action", "intent_conf": 0.9,
             "stop_reason": "enough", "check_retry": 0,

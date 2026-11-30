@@ -8,7 +8,7 @@ app/ds/ 下的数据源实现。以后换库、换形态只需要写一个新的
 
     with connect() as conn, conn.cursor() as cur:
 
-其中 diagnosis.py / manual.py / workorder.py 在 BEHAVIOR_FILES 里。
+其中 inspect.py / manual.py / workorder.py 在 BEHAVIOR_FILES 里。
 在这里改签名，等于同时改三份指纹受保护的文件。
 """
 

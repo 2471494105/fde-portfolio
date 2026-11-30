@@ -28,9 +28,16 @@ BEHAVIOR_FILES = (
     "app/tools/schemas.py",
     "app/tools/workorder.py",
     # 工具实现。同一个 schema 背后一次能给多少，由这三份决定——2026-11-19
-    # 修 A3 绕路时，schema 本身没说错，是 diagnosis.py 一条 SQL 只聚合一个维度。
+    # 修 A3 绕路时，schema 本身没说错，是取数实现一条 SQL 只聚合一个维度。
     # 只登记 schemas 就会漏：改实现不动指纹，报告却继续声称"与旧基线可比"。
-    "app/tools/diagnosis.py",
+    #
+    # 2026-11-30 修复②（DOC-98）之后 diagnosis.py 已并入 inspect.py。这条必须
+    # 跟着改名：文件不存在时 code_hash 拿文件名本身顶上，于是四个面合并这种
+    # 大改会被记成"代码没变"，指纹继续替一份不可比的报告背书。
+    "app/tools/inspect.py",
+    # 工具注册表：名字 → 实现。它错了，模型调的工具会落到别处或不存在，
+    # 同一份 schema 跑出来的数字也会变。
+    "app/tools/__init__.py",
     "app/tools/manual.py",
     # hint 文案随响应回给模型，改它就改了模型下一轮看到的东西。
     "app/tools/hints.py",

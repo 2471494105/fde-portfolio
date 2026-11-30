@@ -1,0 +1,223 @@
+"""claims 校验链的纯函数测试（DOC-95 修复①）。
+
+这些用例的共同点：**不构造 graph state**。抽 `claims.py` 的目的就是把判定与
+"这一轮状态长什么样"解耦——状态是 graph 的事，判得对不对是规则的事。
+原来测这些规则必须拼一份 38 字段的 state，拼错一个字段就测到了别的东西上。
+"""
+
+import json
+import unittest
+
+from app.graph import claims
+
+
+def ev(tool, obj, sig=""):
+    """造一条证据：result 是工具出口的文本形状（带 `[工具名] ` 前缀）。"""
+    tag = f"[{tool}{{{sig}}}] " if sig else f"[{tool}] "
+    return {"tool": tool, "result": tag + json.dumps(obj, ensure_ascii=False), "sig": sig}
+
+
+def run(doc, evs, **kw):
+    """跑一次完整判定：doc 既是 final_raw 也是字符串形态。"""
+    text = doc if isinstance(doc, str) else json.dumps(doc, ensure_ascii=False)
+    return claims.verify_final(doc, text, evs, **kw)
+
+
+class LoadObjTest(unittest.TestCase):
+    def test_strips_tool_tag(self):
+        e = ev("query_defect_log", {"groups": [{"rate": 0.4677}]})
+        self.assertEqual(claims._load_obj(e), {"groups": [{"rate": 0.4677}]})
+
+    def test_bad_json_returns_miss(self):
+        self.assertIs(claims._load_obj({"tool": "x", "result": "[x] {not json"}), claims._MISS)
+
+    def test_non_str_non_obj_returns_miss(self):
+        self.assertIs(claims._load_obj({"tool": "x", "result": None}), claims._MISS)
+
+
+class GetPathTest(unittest.TestCase):
+    def test_plain_and_index(self):
+        obj = {"groups": [{"rate": 0.1}, {"rate": 0.2}]}
+        self.assertEqual(claims._get_path(obj, "groups[1].rate"), 0.2)
+
+    def test_selector_by_field(self):
+        # 下标与顺序无关，选择器才是"按工位名"的正确写法
+        obj = {"groups": [{"key": "3号工位", "rate": 3}, {"key": "1号工位", "rate": 1}]}
+        self.assertEqual(claims._get_path(obj, "groups{key=1号工位}.rate"), 1)
+
+    def test_selector_exact_not_substring(self):
+        obj = {"groups": [{"key": "11号工位", "rate": 11}]}
+        self.assertIs(claims._get_path(obj, "groups{key=1号工位}.rate"), claims._MISS)
+
+    def test_chinese_key(self):
+        obj = {"by_param": {"标定周期(天)": {"conflicts": 2}}}
+        self.assertEqual(claims._get_path(obj, "by_param.标定周期(天).conflicts"), 2)
+
+    def test_missing_index_returns_miss(self):
+        self.assertIs(claims._get_path({"groups": []}, "groups[0].rate"), claims._MISS)
+
+
+class SigTest(unittest.TestCase):
+    def test_multidim_group_by(self):
+        self.assertEqual(claims._split_sig("group_by=station,batch")["group_by"], "station+batch")
+
+    def test_two_pairs_stay_two(self):
+        self.assertEqual(claims._split_sig("a=1,b=2"), {"a": "1", "b": "2"})
+
+    def test_subset_match(self):
+        self.assertTrue(claims._sig_matches("group_by=defect", "device_id=CX-1,group_by=defect"))
+
+    def test_value_normalized(self):
+        self.assertTrue(claims._sig_matches("group_by=station,batch", "group_by=station+batch"))
+
+    def test_mismatch(self):
+        self.assertFalse(claims._sig_matches("group_by=defect", "group_by=station"))
+
+
+class ValueTest(unittest.TestCase):
+    def test_percent_in_value(self):
+        # 模型写"46.77%"、证据存 0.4677：不该因为这层写法差异判成编造
+        self.assertTrue(claims._value_match("46.77%", 0.4677, "%"))
+
+    def test_generic_tolerance(self):
+        self.assertTrue(claims._value_match(0.4677, 0.46768, ""))
+
+    def test_wrong_digit_is_bad(self):
+        self.assertFalse(claims._value_match(0.4677, 0.1875, ""))
+
+
+class NumericAssertTest(unittest.TestCase):
+    def test_device_code_is_not_a_number(self):
+        # 手册答"没有 CX-104 这个型号"曾被判成"写了数字但 claims 为空"
+        self.assertFalse(claims._has_numeric_assert("台账里没有 CX-104 这个型号"))
+
+    def test_date_is_not_a_number(self):
+        self.assertFalse(claims._has_numeric_assert("最近一次标定在 2026-11-14"))
+
+    def test_real_quantity_is_detected(self):
+        self.assertTrue(claims._has_numeric_assert("误判率 46.77%"))
+
+
+class ParseTest(unittest.TestCase):
+    def test_ok(self):
+        kind, doc, _ = claims._parse_claims_why('{"claims": [], "conclusion": "无"}')
+        self.assertEqual(kind, claims.PARSE_OK)
+        self.assertEqual(doc["conclusion"], "无")
+
+    def test_fence_stripped(self):
+        kind, doc, _ = claims._parse_claims_why('```json\n{"claims": []}\n```')
+        self.assertEqual(kind, claims.PARSE_OK)
+
+    def test_plain_text_is_none_not_bad(self):
+        kind, doc, why = claims._parse_claims_why("台账里查不到这台设备的标定记录")
+        self.assertEqual(kind, claims.PARSE_NONE)
+        self.assertEqual(why, "plain_text")
+
+    def test_wants_contract_but_no_object_is_bad(self):
+        kind, doc, why = claims._parse_claims_why("这是我的 claims 结果")
+        self.assertEqual(kind, claims.PARSE_BAD)
+        self.assertEqual(why, "no_json_object")
+
+    def test_reasoning_prefix_still_parses(self):
+        # 先写推理再给对象：取最后一个能独立解析的 {...}，不该切成数组中间片段
+        text = '先查了档案。\n{"claims": [{"text": "12 台", "value": 12}]}'
+        kind, doc, _ = claims._parse_claims_why(text)
+        self.assertEqual(kind, claims.PARSE_OK)
+        self.assertEqual(len(doc["claims"]), 1)
+
+
+class VerifyFinalTest(unittest.TestCase):
+    def test_empty_final_falls_back_with_tool_names(self):
+        out = run("", [], tool_names=["query_device_profile"])
+        self.assertIn("query_device_profile", out["final_text"])
+        self.assertEqual(out["blocked"], [])
+        self.assertEqual(out["final_len"], len(out["final_text"]))
+
+    def test_cited_ok(self):
+        doc = {"conclusion": "误判率 46.77%", "claims": [
+            {"text": "误判率", "ref": "query_defect_log#groups[0].rate", "value": 46.77, "unit": "%"}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [{"rate": 0.4677}]})])
+        self.assertEqual(out["blocked"], [])
+        self.assertEqual(out["cite_stats"]["path_ok"], 1)
+        self.assertEqual(out["cite_stats"]["cited_ok"], 1)
+
+    def test_value_mismatch_blocks(self):
+        doc = {"claims": [{"text": "误判率", "ref": "query_defect_log#groups[0].rate",
+                           "value": 17.65, "unit": "%"}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [{"rate": 0.4677}]})])
+        # 值不符走 misquoted + cite_fail（要求重写结论），不进 blocked：
+        # blocked 是"这条结论压根不能用"（没出处、引文撑不住），两者在报告上分开统计。
+        self.assertEqual(out["blocked"], [])
+        self.assertEqual(len(out["misquoted"]), 1)
+        self.assertEqual(out["cite_fail"][0]["code"], "value_mismatch")
+        self.assertEqual(out["cite_stats"]["path_bad"], 1)
+
+    def test_path_missing_blocks(self):
+        doc = {"claims": [{"text": "误判率", "ref": "query_defect_log#groups[0].fp_rate", "value": 1}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [{"rate": 0.4677}]})])
+        self.assertEqual(out["cite_fail"][0]["code"], "path_missing")
+
+    def test_ref_format_blocks(self):
+        doc = {"claims": [{"text": "12 台", "ref": "7#count", "value": 12}]}
+        out = run(doc, [])
+        self.assertEqual(out["cite_fail"][0]["code"], "ref_format")
+        self.assertEqual(out["cite_stats"]["ref_bad"], 1)
+
+    def test_tool_unknown_is_fabrication(self):
+        doc = {"claims": [{"text": "12 台", "ref": "query_nothing#count", "value": 12}]}
+        out = run(doc, [])
+        self.assertEqual(out["cite_fail"][0]["code"], "tool_unknown")
+
+    def test_cite_oob_is_not_fatal(self):
+        # 工具真实存在、只是返回被裁出视野：记未引用，不判死
+        doc = {"claims": [{"text": "12 台", "ref": "query_device_profile#total", "value": 12}]}
+        out = run(doc, [])
+        self.assertEqual(out["cite_fail"], [])
+        self.assertEqual(out["cite_stats"]["cite_oob"], 1)
+
+    def test_bare_conclusion_blocks(self):
+        # 数字全塞进 conclusion、claims 给空数组——这条通道等于什么都不判
+        doc = {"conclusion": "共有 12 台设备，误判率 46.77%", "claims": []}
+        out = run(doc, [])
+        self.assertEqual(out["cite_fail"][0]["code"], "bare_conclusion")
+        self.assertEqual(out["cite_stats"]["bare_conclusion"], 1)
+
+    def test_plain_text_with_numbers_is_misquoted(self):
+        out = run("误判率是 46.77%", [])
+        self.assertEqual(out["cite_stats"]["json_bad"], 1)
+        self.assertTrue(any("未按 claims 契约输出" in m for m in out["misquoted"]))
+
+    def test_plain_text_without_numbers_only_counted(self):
+        out = run("台账里查不到这台设备的标定记录", [])
+        self.assertEqual(out["cite_stats"]["json_bad_plain"], 1)
+        self.assertEqual(out["misquoted"], [])
+
+    def test_svc_fail_goes_to_cite_fail_not_misquoted(self):
+        # 基础设施故障不能被记成模型引用违规
+        out = run({"claims": []}, [], svc_fail="timeout")
+        self.assertEqual(out["cite_fail"][0]["code"], "svc_fail")
+        self.assertEqual(out["cite_stats"]["svc_fail"], 1)
+        self.assertEqual(out["misquoted"], [])
+
+    def test_check_notes_passthrough(self):
+        out = run({"claims": []}, [], check_notes=["用 ref=null 换通过"])
+        self.assertIn("用 ref=null 换通过", out["misquoted"])
+
+    def test_check_ev_mismatch_flagged(self):
+        out = run({"claims": []}, [ev("query_defect_log", {})], check_ev=3)
+        self.assertEqual(out["cite_stats"]["ev_mismatch"], 1)
+
+    def test_preset_text_wins(self):
+        doc = {"claims": [{"text": "12 台", "value": 12}],
+               "conclusion": "共 12 台"}
+        out = run(doc, [], preset_text="## 台账\n| 设备 | 12 |")
+        self.assertTrue(out["final_text"].startswith("## 台账"))
+
+    def test_final_shape_kept(self):
+        # dict 进 dict 出，字符串进字符串出：形态由写入端决定，判定不改形态
+        self.assertIsInstance(run({"claims": []}, [])["final"], dict)
+        self.assertIsInstance(run("台账里查不到", [])["final"], str)
+
+
+if __name__ == "__main__":
+    unittest.main()

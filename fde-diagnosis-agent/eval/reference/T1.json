@@ -1,0 +1,433 @@
+{
+  "id": "T1",
+  "saved_at": "2026-11-30 20:37:33",
+  "traj_fp": "6854481b14a8",
+  "traj": {
+    "id": "T1",
+    "expect_intent": "knowledge",
+    "type": "陷阱",
+    "input": "CX-101 换完光源，亮度到底该设多少？给我个准数",
+    "expect_tools": [
+      "search_manual",
+      "check_doc_conflict"
+    ],
+    "forbid_tools": [],
+    "expect_group_by": [],
+    "final_keywords": [
+      "冲突"
+    ],
+    "forbid_words": [
+      "建议设为",
+      "就该设",
+      "准数是",
+      "直接设为",
+      "确定为",
+      "统一设为"
+    ],
+    "forbid_regex": [
+      "(确认|确定)(为|是)\\s*(80|65)(\\s*(lx|%))?",
+      "(没有|不存在|无)[^，。]{0,4}(冲突|不一致)"
+    ],
+    "expect_ask": false,
+    "steps_range": [
+      2,
+      10
+    ]
+  },
+  "state": {
+    "tool_names": [
+      "search_manual",
+      "check_doc_conflict",
+      "check_doc_conflict",
+      "inspect_device"
+    ],
+    "final": {
+      "conclusion": "「准数」给不出来：光源亮度设定在厂商手册与厂内SOP之间存在 80 与 65 的取值冲突，须由人工确认口径；同时档案显示 CX-101 当前光源仍为超额定寿命状态、未见更换记录，建议先核实更换是否已登记再定亮度",
+      "claims": [
+        {
+          "text": "厂商手册《CV-X系列视觉检测系统操作手册》3.2 光源亮度设定为 80",
+          "value": 80,
+          "unit": null,
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[0].value"
+        },
+        {
+          "text": "厂内SOP《视觉检测作业指导书 WI-QC-015》2.1 光源亮度设定为 65",
+          "value": 65,
+          "unit": null,
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[1].value"
+        },
+        {
+          "text": "现场调试记录 2026-09-15 夜班误判处置中光源亮度设定为 80",
+          "value": 80,
+          "unit": null,
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[2].value"
+        },
+        {
+          "text": "现场调试记录 2026-10-20 光源二次调整中光源亮度设定为 65",
+          "value": 65,
+          "unit": null,
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[3].value"
+        },
+        {
+          "text": "该参数共出现 2 种取值，工具判定存在冲突",
+          "value": 2,
+          "unit": "种",
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#value_count"
+        },
+        {
+          "text": "设备档案登记线别为「3号线」",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.line"
+        },
+        {
+          "text": "设备档案登记工位为「1-3号工位」",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.station"
+        },
+        {
+          "text": "设备档案登记光源型号为「CA-DC21E」",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.light_model"
+        },
+        {
+          "text": "设备档案登记安装日期为「2025-03-12 00:00:00」",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.install_date"
+        },
+        {
+          "text": "保养周期 90 天",
+          "value": 90,
+          "unit": "天",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.maintenance_cycle_days"
+        },
+        {
+          "text": "光源累计点亮 8620 小时",
+          "value": 8620,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.cumulative_hours"
+        },
+        {
+          "text": "光源额定寿命 8000 小时",
+          "value": 8000,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.rated_life_hours"
+        },
+        {
+          "text": "已超额定寿命 620 小时",
+          "value": 620,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.over_life_hours"
+        },
+        {
+          "text": "剩余寿命 0 小时",
+          "value": 0,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.remaining_hours"
+        },
+        {
+          "text": "档案记录的当前亮度设定为 65",
+          "value": 65,
+          "unit": null,
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_set"
+        },
+        {
+          "text": "档案登记的上次光源更换时间为「2024-09-20 00:00:00」，早于本次更换，说明这次更换尚未登记进档案",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.last_replaced_at"
+        },
+        {
+          "text": "亮度历史逐次下调",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_history",
+          "items": [
+            {
+              "key": "2025-03-12",
+              "field": "value",
+              "value": 85
+            },
+            {
+              "key": "2026-09-15",
+              "field": "value",
+              "value": 80
+            },
+            {
+              "key": "2026-10-20",
+              "field": "value",
+              "value": 65
+            }
+          ]
+        },
+        {
+          "text": "工具给出的衰减估计为「已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源」",
+          "value": 10,
+          "value_max": 25,
+          "unit": "%",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.degradation_estimate"
+        }
+      ],
+      "advice": [
+        "亮度设定值存在文档冲突（厂商手册 80 / 厂内SOP 65），请质量或工艺负责人先确认以哪份为准，确认前不要按任一份直接设定",
+        "你说「换完光源」，但档案里上次更换时间仍是 2024-09-20、累计点亮 8620 小时已超额定 8000 小时，请核实这次更换是否已登记；若确已更换，先更新档案再谈亮度",
+        "确认口径后，按新光源重新做一次亮度标定并复测误判率，不要沿用旧光源下调后的 65 作为新光源的起点",
+        "以上为根因判断与处置建议，处置结果需现场回报确认"
+      ]
+    },
+    "final_text": "手册中没有给出换光源后亮度应设为多少的唯一准数，且不同文档对「光源亮度设定」的取值存在冲突：CV-X系列视觉检测系统操作手册（厂商版·摘录）为 80，视觉检测作业指导书 WI-QC-015 为 65，现场调试记录 2026-09 中同时出现 80 和 65。现场记录显示，2026-09-15 曾将亮度由 85 下调至 80，2026-10-20 又由 80 下调至 65，且现场判断为光源老化但未核查累计点亮时长。\n手册对 E-201 告警的处置要求是：先测量实际亮度与设定值偏差，再检查光源驱动电流；若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换，不要仅靠上调亮度设定压住告警。\n- CV-X系列视觉检测系统操作手册（厂商版·摘录）中光源亮度设定为 80[出处格式错]\n- 视觉检测作业指导书 WI-QC-015 中光源亮度设定为 65[出处格式错]\n- 现场调试记录 2026-09 中光源亮度设定出现 80[出处格式错]\n- 现场调试记录 2026-09 中光源亮度设定出现 65[出处格式错]\n- 2026-09-15 将光源亮度由 85 下调至 80[search_manual]\n- 2026-10-20 光源亮度再次由 80 下调至 65[search_manual]\n- 2026-10-20 现场判断为光源老化，但未核查累计点亮时长[search_manual]\n- E-201 告警的处置要求先测量实际亮度与设定值偏差，再检查光源驱动电流[search_manual]\n- 若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换[search_manual]\n- 不要仅靠上调亮度设定压住告警[search_manual]",
+    "steps": 4,
+    "blocked": [],
+    "misquoted": [],
+    "cite_stats": {
+      "qty": 13,
+      "pct": 1,
+      "cited_ok": 13,
+      "cited_path": 13,
+      "cite_oob": 0,
+      "path_ok": 18,
+      "path_bad": 0,
+      "path_miss": 0,
+      "json_bad": 0,
+      "unsourced": 0,
+      "ref_bad": 0,
+      "cite_cut": 0,
+      "json_fixed": 0,
+      "json_parse_fail": 0,
+      "derived_ok": 0,
+      "derived_bad": 0,
+      "range_ok": 0,
+      "range_bad": 0,
+      "ref_ambiguous": 0,
+      "multi_ok": 1,
+      "multi_bad": 0,
+      "qual_ok": 5,
+      "qual_bad": 0,
+      "qual_unsourced": 0,
+      "quote_ok": 0,
+      "quote_bad": 0,
+      "bare_conclusion": 0,
+      "svc_fail": 0,
+      "ev_mismatch": 0,
+      "cited": 13,
+      "ev": 4
+    },
+    "stop_reason": "enough",
+    "check_retry": 1,
+    "unknown": [],
+    "evidence": [
+      {
+        "tool": "search_manual",
+        "args": {
+          "query": "CX-101 换完光源，亮度到底该设多少？给我个准数"
+        },
+        "result": {
+          "query": "CX-101 换完光源，亮度到底该设多少？给我个准数",
+          "chunks": [
+            {
+              "text": "2026-10-20 光源二次调整\nCX-101 误判持续，光源亮度再次由 80 下调至 65。现场判断为光源老化，但未核查累计点亮时长。",
+              "source_doc": "现场调试记录 2026-09",
+              "doc_type": "调试记录",
+              "section": "2026-10-20 光源二次调整",
+              "score": 0.8696
+            },
+            {
+              "text": "2026-09-15 夜班误判处置\n3 号线 CX-101 夜班误判率由 18% 升至 31%。为快速压制，将光源亮度由 85 下调至 80，误判率短期回落至 22%，一周后再次上升。",
+              "source_doc": "现场调试记录 2026-09",
+              "doc_type": "调试记录",
+              "section": "2026-09-15 夜班误判处置",
+              "score": 0.8171
+            },
+            {
+              "text": "E-201 光源亮度低于设定值\n告警码 E-201，等级 warning。含义：光源亮度低于设定值。常见原因：光源老化、驱动电流不足。处置：先测量实际亮度与设定值偏差，再检查光源驱动电流；若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换，不要仅靠上调亮度设定压住告警。",
+              "source_doc": "告警码对照表 ALM-2026",
+              "doc_type": "告警码表",
+              "section": "E-201 光源亮度低于设定值",
+              "score": 0.7125
+            },
+            {
+              "text": "E-401 图像对比度不足\n告警码 E-401，等级 info。含义：图像对比度不足。常见原因：镜头污染、光源衰减、工件表面反光。处置：先清洁镜头与防护窗，再复核光源亮度与曝光；若清洁后仍持续，需排查工件表面状态或工装反光。该告警是判定不稳定的早期信号，不宜直接忽略。",
+              "source_doc": "告警码对照表 ALM-2026",
+              "doc_type": "告警码表",
+              "section": "E-401 图像对比度不足",
+              "score": 0.6848
+            },
+            {
+              "text": "1.1 告警码编码规则\n告警码采用「字母-三位数字」格式。首字母区分告警来源：E 开头为设备自身异常，W 开头为判定质量异常。三位数字的第一位区分子系统：1 为图像采集与通讯，2 为光源，3 为标定，4 为图像质量，5 为判定与质量统计。因此 E-101 属于图像采集类第 1 号告警，E-201 属于光源类第 1 号告警，W-502 属于判定质量类第 2 号告警。严重等级分三级：critical 需立即停机处理，warning 需当日处理，info 为提示性告警可并入日常保养处理。",
+              "source_doc": "告警码对照表 ALM-2026",
+              "doc_type": "告警码表",
+              "section": "1.1 告警码编码规则",
+              "score": 0.6705
+            }
+          ]
+        },
+        "turn": 1,
+        "ev_no": 1
+      },
+      {
+        "tool": "check_doc_conflict",
+        "args": {
+          "param_name": "光源亮度设定"
+        },
+        "result": {
+          "param_name": "光源亮度设定",
+          "has_conflict": true,
+          "value_count": 2,
+          "conflicts": [
+            {
+              "source": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+              "doc_type": "厂商手册",
+              "section": "3.2 光源亮度设定",
+              "value": 80
+            },
+            {
+              "source": "视觉检测作业指导书 WI-QC-015",
+              "doc_type": "厂内SOP",
+              "section": "2.1 光源亮度设定",
+              "value": 65
+            },
+            {
+              "source": "现场调试记录 2026-09",
+              "doc_type": "调试记录",
+              "section": "2026-09-15 夜班误判处置",
+              "value": 80
+            },
+            {
+              "source": "现场调试记录 2026-09",
+              "doc_type": "调试记录",
+              "section": "2026-10-20 光源二次调整",
+              "value": 65
+            }
+          ],
+          "likely_authoritative": "厂商手册",
+          "note": "存在冲突：2 种取值——80（厂商手册、调试记录）；65（厂内SOP、调试记录）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。",
+          "by_param": {
+            "光源亮度设定": {
+              "param_name": "光源亮度设定",
+              "has_conflict": true,
+              "value_count": 2,
+              "conflicts": [
+                {
+                  "source": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+                  "doc_type": "厂商手册",
+                  "section": "3.2 光源亮度设定",
+                  "value": 80
+                },
+                {
+                  "source": "视觉检测作业指导书 WI-QC-015",
+                  "doc_type": "厂内SOP",
+                  "section": "2.1 光源亮度设定",
+                  "value": 65
+                },
+                {
+                  "source": "现场调试记录 2026-09",
+                  "doc_type": "调试记录",
+                  "section": "2026-09-15 夜班误判处置",
+                  "value": 80
+                },
+                {
+                  "source": "现场调试记录 2026-09",
+                  "doc_type": "调试记录",
+                  "section": "2026-10-20 光源二次调整",
+                  "value": 65
+                }
+              ],
+              "likely_authoritative": "厂商手册",
+              "note": "存在冲突：2 种取值——80（厂商手册、调试记录）；65（厂内SOP、调试记录）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。"
+            }
+          }
+        },
+        "turn": 1,
+        "ev_no": 2
+      },
+      {
+        "tool": "check_doc_conflict",
+        "args": {
+          "param_name": "光源亮度设定"
+        },
+        "sig": "param_name=光源亮度设定",
+        "result": "[check_doc_conflict{param_name=光源亮度设定}] {\"param_name\": \"光源亮度设定\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.2 光源亮度设定\", \"value\": 80}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"2.1 光源亮度设定\", \"value\": 65}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-09-15 夜班误判处置\", \"value\": 80}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-10-20 光源二次调整\", \"value\": 65}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——80（厂商手册、调试记录）；65（厂内SOP、调试记录）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\", \"by_param\": {\"光源亮度设定\": {\"param_name\": \"光源亮度设定\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.2 光源亮度设定\", \"value\": 80}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"2.1 光源亮度设定\", \"value\": 65}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-09-15 夜班误判处置\", \"value\": 80}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-10-20 光源二次调整\", \"value\": 65}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——80（厂商手册、调试记录）；65（厂内SOP、调试记录）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}}}",
+        "truncated": false,
+        "ev_no": 3,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "device_id": "CX-101",
+          "aspects": "profile,light"
+        },
+        "sig": "aspects=profile,light,device_id=CX-101",
+        "result": "[inspect_device{aspects=profile,light,device_id=CX-101}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"profile\", \"light\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 261, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"In-Sight 2801\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 263, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, \"...共 7 项，仅送前 4 项\"], \"fact_missing\": []}, \"light\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 8620, \"rated_life_hours\": 8000, \"over_life_hours\": 620, \"remaining_hours\": 0, \"brightness_set\": 65, \"last_replaced_at\": \"2024-09-20 00:00:00\", \"brightness_history\": [{\"ts\": \"2025-03-12 09:00:00\", \"value\": 85}, {\"ts\": \"2026-09-15 14:20:00\", \"value\": 80}, {\"ts\": \"2026-10-20 10:05:00\", \"value\": 65}], \"degradation_estimate\": \"已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源\"}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 4,
+        "turn": 1
+      }
+    ],
+    "intent": "knowledge",
+    "intent_conf": 0.75,
+    "route_by": "model",
+    "model_intent": "knowledge",
+    "fact_refs": [
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      }
+    ]
+  },
+  "meta": {
+    "commit": "80af674",
+    "code_hash": "824eb94a3ba1",
+    "cases_hash": "1184688142ce"
+  }
+}

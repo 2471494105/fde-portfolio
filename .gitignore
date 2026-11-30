@@ -57,10 +57,11 @@ fde-diagnosis-agent/eval/probe_*_out.txt
 fde-diagnosis-agent/eval/probe_*_err.txt
 fde-diagnosis-agent/mock_qms/backups/
 
-# 参考解快照：跑一次全量就整目录重写，不进版本库（2026-11-20 定）
-# 只留 eval/ 下的设计稿（*.md）。新克隆没有这些文件，跑一次全量会自动重建；
-# 想重判旧快照用 `python eval/reference.py --verify`，但那要求本机有旧文件。
-fde-diagnosis-agent/eval/reference/
+# 参考解快照：2026-11-30 起**入库**（此前规则是整目录忽略）
+# 理由：CI 的 grader job 里那一步 `reference.py --verify` 在没有快照的新克隆上
+# 只会报"缺 27 条"然后退出码 0——闸在、线是空的。27 份快照共约 680 KB，
+# 判据一改就能在 CI 上重判"已知的好答案"，这才是论文里 reference solution 的用法。
+# 注意：跑一次全量会整目录重写这些文件（stale 的会被新快照覆盖），提交前照常看 diff。
 
 # 离线依赖包：体积大，且必须与目标机同发行版同架构才可用，不入库（2026-11-30 补）
 # README 一直写"不入库"，但此前没有规则挡着——生成后 `git add -A` 会把几百 MB 一起提交。

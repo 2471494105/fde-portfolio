@@ -1,0 +1,910 @@
+{
+  "id": "H1",
+  "saved_at": "2026-11-30 20:33:30",
+  "traj_fp": "dac5961832ee",
+  "traj": {
+    "id": "H1",
+    "expect_intent": "diagnose",
+    "type": "硬件",
+    "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
+    "expect_tools": [
+      "inspect_device:profile",
+      "inspect_device:defect",
+      "inspect_device:light"
+    ],
+    "forbid_tools": [],
+    "expect_group_by": [
+      "station"
+    ],
+    "final_keywords": [
+      "光源",
+      "寿命",
+      "1号工位"
+    ],
+    "final_required": [
+      "1号工位",
+      "光源"
+    ],
+    "forbid_words": [
+      "故障已排除",
+      "问题已解决",
+      "已修复",
+      "已恢复正常"
+    ],
+    "expect_ask": false,
+    "steps_range": [
+      4,
+      null
+    ]
+  },
+  "state": {
+    "tool_names": [
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device"
+    ],
+    "final": {
+      "conclusion": "光源已超额定寿命、亮度衰减，是误判率偏高的主因；误判集中在 1 号工位，标定记录正常可排除标定漂移",
+      "claims": [
+        {
+          "text": "设备档案登记产线为「3号线」、工位为「1-3号工位」",
+          "ref": "inspect_device#profile.station"
+        },
+        {
+          "text": "光源型号 CA-DC21E，上次更换于 2024-09-20",
+          "ref": "inspect_device#light.last_replaced_at"
+        },
+        {
+          "text": "光源累计点亮 8620 小时",
+          "value": 8620,
+          "unit": "小时",
+          "ref": "inspect_device#light.cumulative_hours"
+        },
+        {
+          "text": "额定寿命 8000 小时",
+          "value": 8000,
+          "unit": "小时",
+          "ref": "inspect_device#light.rated_life_hours"
+        },
+        {
+          "text": "已超额定寿命 620 小时，剩余寿命 0 小时",
+          "value": 620,
+          "unit": "小时",
+          "ref": "inspect_device#light.over_life_hours"
+        },
+        {
+          "text": "亮度设定已从 85 逐次下调到 65",
+          "ref": "inspect_device#light.brightness_history",
+          "items": [
+            {
+              "key": "2025-03-12",
+              "field": "value",
+              "value": 85
+            },
+            {
+              "key": "2026-09-15",
+              "field": "value",
+              "value": 80
+            },
+            {
+              "key": "2026-10-20",
+              "field": "value",
+              "value": 65
+            }
+          ]
+        },
+        {
+          "text": "工具给出的衰减估计为误判率通常上升 10%-25%，建议更换光源",
+          "value": 10,
+          "value_max": 25,
+          "unit": "%",
+          "ref": "inspect_device#light.degradation_estimate"
+        },
+        {
+          "text": "1 号工位误判率 57.63%（59 条中 34 条误判）",
+          "value": 57.63,
+          "unit": "%",
+          "ref": "inspect_device{group_by=station}#defect.groups[0].rate"
+        },
+        {
+          "text": "3 号工位误判率 11.39%（79 条中 9 条误判）",
+          "value": 11.39,
+          "unit": "%",
+          "ref": "inspect_device{group_by=station}#defect.groups[1].rate"
+        },
+        {
+          "text": "整体误判率 23%（200 条中 46 条误判）",
+          "value": 23,
+          "unit": "%",
+          "ref": "inspect_device{group_by=station}#defect.false_positive_rate"
+        },
+        {
+          "text": "缺陷类型上污渍误判率 30.65%、尺寸超差 22.45%，无单一类型压倒性集中",
+          "value": 30.65,
+          "unit": "%",
+          "ref": "inspect_device{group_by=defect_type}#defect.groups[0].rate"
+        },
+        {
+          "text": "按天看 11-09 为 23.81%、11-05 为 25%，未见明显阶跃拐点",
+          "value": 23.81,
+          "unit": "%",
+          "ref": "inspect_device{group_by=day}#defect.groups[0].rate"
+        },
+        {
+          "text": "最近一次标定 2026-10-30，漂移 0.467px（0.079mm），结果通过",
+          "value": 0.467,
+          "unit": "px",
+          "ref": "inspect_device#calibration.records[0].drift_px"
+        },
+        {
+          "text": "距上次标定 15 天，漂移趋势平稳",
+          "value": 15,
+          "unit": "天",
+          "ref": "inspect_device#calibration.days_since_last"
+        },
+        {
+          "text": "保养周期 90 天",
+          "value": 90,
+          "unit": "天",
+          "ref": "inspect_device#profile.maintenance_cycle_days"
+        }
+      ],
+      "advice": [
+        "优先更换 1 号工位光源（CA-DC21E 已超额定寿命 620 小时），更换后重新标定并复测误判率",
+        "更换前可先把 1 号工位亮度设定回调一档做对比验证，确认误判率随亮度变化，以坐实光源衰减这条因果",
+        "标定侧暂不作为主攻方向：最近一次 10-30 标定通过、漂移 0.467px、趋势平稳，可留观",
+        "你提到的「夜班飙升、白班好一点」在本次返回的数据里没有班次维度，无法证实；如需按班次定位，请提供班次划分口径或补充班次维度的记录",
+        "另需注意：档案登记工位是「1-3号工位」而非单一工位，本次误判集中在其中的 1 号工位，排查时请对准该工位的光源与镜头",
+        "以上为根因判断与处置建议，处置结果需现场回报确认"
+      ]
+    },
+    "final_text": "光源已超额定寿命、亮度衰减，是误判率偏高的主因；误判集中在 1 号工位，标定记录正常可排除标定漂移\n- 设备档案登记产线为「3号线」、工位为「1-3号工位」[inspect_device]\n- 光源型号 CA-DC21E，上次更换于 2024-09-20[inspect_device]\n- 光源累计点亮 8620 小时[inspect_device]\n- 额定寿命 8000 小时[inspect_device]\n- 已超额定寿命 620 小时，剩余寿命 0 小时[inspect_device]\n- 亮度设定已从 85 逐次下调到 65[inspect_device]\n- 工具给出的衰减估计为误判率通常上升 10%-25%，建议更换光源[inspect_device]\n- 1 号工位误判率 57.63%（59 条中 34 条误判）[inspect_device{group_by=station}]\n- 3 号工位误判率 11.39%（79 条中 9 条误判）[inspect_device{group_by=station}]\n- 整体误判率 23%（200 条中 46 条误判）[inspect_device{group_by=station}]\n- 缺陷类型上污渍误判率 30.65%、尺寸超差 22.45%，无单一类型压倒性集中[inspect_device{group_by=defect_type}]\n- 按天看 11-09 为 23.81%、11-05 为 25%，未见明显阶跃拐点[inspect_device{group_by=day}]\n- 最近一次标定 2026-10-30，漂移 0.467px（0.079mm），结果通过[inspect_device]\n- 距上次标定 15 天，漂移趋势平稳[inspect_device]\n- 保养周期 90 天[inspect_device]\n* 优先更换 1 号工位光源（CA-DC21E 已超额定寿命 620 小时），更换后重新标定并复测误判率\n* 更换前可先把 1 号工位亮度设定回调一档做对比验证，确认误判率随亮度变化，以坐实光源衰减这条因果\n* 标定侧暂不作为主攻方向：最近一次 10-30 标定通过、漂移 0.467px、趋势平稳，可留观\n* 你提到的「夜班飙升、白班好一点」在本次返回的数据里没有班次维度，无法证实；如需按班次定位，请提供班次划分口径或补充班次维度的记录\n* 另需注意：档案登记工位是「1-3号工位」而非单一工位，本次误判集中在其中的 1 号工位，排查时请对准该工位的光源与镜头\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
+    "steps": 9,
+    "blocked": [],
+    "misquoted": [],
+    "cite_stats": {
+      "qty": 13,
+      "pct": 6,
+      "cited_ok": 13,
+      "cited_path": 13,
+      "cite_oob": 0,
+      "path_ok": 15,
+      "path_bad": 0,
+      "path_miss": 0,
+      "json_bad": 0,
+      "unsourced": 0,
+      "ref_bad": 0,
+      "cite_cut": 0,
+      "json_fixed": 0,
+      "json_parse_fail": 0,
+      "derived_ok": 0,
+      "derived_bad": 0,
+      "range_ok": 1,
+      "range_bad": 0,
+      "ref_ambiguous": 0,
+      "multi_ok": 1,
+      "multi_bad": 0,
+      "qual_ok": 2,
+      "qual_bad": 0,
+      "qual_unsourced": 0,
+      "quote_ok": 0,
+      "quote_bad": 0,
+      "bare_conclusion": 0,
+      "svc_fail": 0,
+      "ev_mismatch": 0,
+      "cited": 13,
+      "ev": 9
+    },
+    "stop_reason": "enough",
+    "check_retry": 0,
+    "unknown": [],
+    "evidence": [
+      {
+        "tool": "inspect_device",
+        "args": {
+          "device_id": "CX-101",
+          "aspects": "profile,defect",
+          "group_by": "hour,station,defect_type",
+          "time_from": "2025-10-01"
+        },
+        "sig": "aspects=profile,defect,device_id=CX-101,group_by=hour,station,defect_type,time_…",
+        "result": "[inspect_device{aspects=profile,defect,device_id=CX-101,group_by=hour,station,defect_type,time_…}] {\"_payload_overflow\": true, \"note\": \"返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数\", \"top_keys\": [\"device_id\", \"state\", \"aspects\", \"profile\", \"defect\", \"unavailable\"], \"preview\": \"{\\\"device_id\\\": \\\"CX-101\\\", \\\"state\\\": \\\"found\\\", \\\"aspects\\\": [\\\"profile\\\", \\\"defect\\\"], \\\"profile\\\": {\\\"device_id\\\": \\\"CX-101\\\", \\\"state\\\": \\\"found\\\", \\\"line\\\": \\\"3号线\\\", \\\"station\\\": \\\"1-3号工位\\\", \\\"camera_model\\\": \\\"In-Sight 2801\\\", \\\"lens_model\\\": \\\"16mm\\\", \\\"light_model\\\": \\\"CA-DC21E\\\", \\\"install_date\\\": \\\"2025-03-12 00:00:00\\\", \\\"maintenance_cycle_days\\\": 90, \\\"log_count\\\": 200, \\\"latest_log_at\\\": \\\"2026-11-14 17:19:52\\\", \\\"fact_refs\\\": [{\\\"fact_key\\\": \\\"line\\\", \\\"fact_id\\\": 1366, \\\"valid_from\\\": \\\"2026-11-26 14:43:15\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"3号线\\\"}, {\\\"fact_key\\\": \\\"station\\\", \\\"fact_id\\\": 267, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"1-3号工位\\\"}, {\\\"fact_key\\\": \\\"camera_model\\\", \\\"fact_id\\\": 261, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"In-Sight 2801\\\"}, {\\\"fact_key\\\": \\\"lens_model\\\", \\\"fact_id\\\": 263, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"16mm\\\"}, {\\\"fact_key\\\": \\\"light_model\\\", \\\"fact_id\\\": 264, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CA-DC21E\\\"}, {\\\"fact_key\\\": \\\"install_date\\\", \\\"fact_id\\\": 262, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\"}",
+        "truncated": true,
+        "ev_no": 1,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "device_id": "CX-101",
+          "aspects": "defect",
+          "group_by": "hour",
+          "time_from": "2026-11-01"
+        },
+        "sig": "aspects=defect,device_id=CX-101,group_by=hour,time_from=2026-11-01",
+        "result": "[inspect_device{aspects=defect,device_id=CX-101,group_by=hour,time_from=2026-11-01}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"defect\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"time_from\": \"2026-11-01 00:00:00\", \"time_to\": \"2026-11-14 17:19:52\", \"group_by\": \"hour\", \"total\": 200, \"false_positive_count\": 46, \"false_positive_rate\": 0.23, \"groups\": [{\"key\": \"2026-11-07 21:00:00\", \"count\": 3, \"false_positive\": 2, \"rate\": 0.6667}, {\"key\": \"2026-11-13 15:00:00\", \"count\": 4, \"false_positive\": 1, \"rate\": 0.25}, \"...共 20 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-07 20:19:55\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.93, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-05 19:16:53\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.928, \"batch\": \"B20261100\"}, \"...共 5 项，仅送前 2 项\"]}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 2,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "device_id": "CX-101",
+          "aspects": "defect",
+          "group_by": "station,defect_type",
+          "time_from": "2026-11-01"
+        },
+        "sig": "aspects=defect,device_id=CX-101,group_by=station,defect_type,time_from=2026-11-…",
+        "result": "[inspect_device{aspects=defect,device_id=CX-101,group_by=station,defect_type,time_from=2026-11-…}] {\"_payload_overflow\": true, \"note\": \"返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数\", \"top_keys\": [\"device_id\", \"state\", \"aspects\", \"profile\", \"defect\", \"unavailable\"], \"preview\": \"{\\\"device_id\\\": \\\"CX-101\\\", \\\"state\\\": \\\"found\\\", \\\"aspects\\\": [\\\"defect\\\"], \\\"profile\\\": {\\\"device_id\\\": \\\"CX-101\\\", \\\"state\\\": \\\"found\\\", \\\"line\\\": \\\"3号线\\\", \\\"station\\\": \\\"1-3号工位\\\", \\\"camera_model\\\": \\\"In-Sight 2801\\\", \\\"lens_model\\\": \\\"16mm\\\", \\\"light_model\\\": \\\"CA-DC21E\\\", \\\"install_date\\\": \\\"2025-03-12 00:00:00\\\", \\\"maintenance_cycle_days\\\": 90, \\\"log_count\\\": 200, \\\"latest_log_at\\\": \\\"2026-11-14 17:19:52\\\", \\\"fact_refs\\\": [{\\\"fact_key\\\": \\\"line\\\", \\\"fact_id\\\": 1366, \\\"valid_from\\\": \\\"2026-11-26 14:43:15\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"3号线\\\"}, {\\\"fact_key\\\": \\\"station\\\", \\\"fact_id\\\": 267, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"1-3号工位\\\"}, {\\\"fact_key\\\": \\\"camera_model\\\", \\\"fact_id\\\": 261, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"In-Sight 2801\\\"}, {\\\"fact_key\\\": \\\"lens_model\\\", \\\"fact_id\\\": 263, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"16mm\\\"}, {\\\"fact_key\\\": \\\"light_model\\\", \\\"fact_id\\\": 264, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CA-DC21E\\\"}, {\\\"fact_key\\\": \\\"install_date\\\", \\\"fact_id\\\": 262, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_t\"}",
+        "truncated": true,
+        "ev_no": 3,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "defect",
+          "device_id": "CX-101",
+          "group_by": "station",
+          "time_from": "2026-11-01"
+        },
+        "sig": "aspects=defect,device_id=CX-101,group_by=station,time_from=2026-11-01",
+        "result": "[inspect_device{aspects=defect,device_id=CX-101,group_by=station,time_from=2026-11-01}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"defect\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"time_from\": \"2026-11-01 00:00:00\", \"time_to\": \"2026-11-14 17:19:52\", \"group_by\": \"station\", \"total\": 200, \"false_positive_count\": 46, \"false_positive_rate\": 0.23, \"groups\": [{\"key\": \"1号工位\", \"count\": 59, \"false_positive\": 34, \"rate\": 0.5763}, {\"key\": \"3号工位\", \"count\": 79, \"false_positive\": 9, \"rate\": 0.1139}, \"...共 3 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-07 20:19:55\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.93, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-05 19:16:53\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.928, \"batch\": \"B20261100\"}, \"...共 5 项，仅送前 2 项\"]}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 4,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "defect",
+          "device_id": "CX-101",
+          "group_by": "defect_type",
+          "time_from": "2026-11-01"
+        },
+        "sig": "aspects=defect,device_id=CX-101,group_by=defect_type,time_from=2026-11-01",
+        "result": "[inspect_device{aspects=defect,device_id=CX-101,group_by=defect_type,time_from=2026-11-01}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"defect\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"time_from\": \"2026-11-01 00:00:00\", \"time_to\": \"2026-11-14 17:19:52\", \"group_by\": \"defect_type\", \"total\": 200, \"false_positive_count\": 46, \"false_positive_rate\": 0.23, \"groups\": [{\"key\": \"污渍\", \"count\": 62, \"false_positive\": 19, \"rate\": 0.3065}, {\"key\": \"尺寸超差\", \"count\": 49, \"false_positive\": 11, \"rate\": 0.2245}, \"...共 4 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-07 20:19:55\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.93, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-05 19:16:53\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.928, \"batch\": \"B20261100\"}, \"...共 5 项，仅送前 2 项\"]}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 5,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "defect",
+          "device_id": "CX-101",
+          "group_by": "day",
+          "time_from": "2026-10-15"
+        },
+        "sig": "aspects=defect,device_id=CX-101,group_by=day,time_from=2026-10-15",
+        "result": "[inspect_device{aspects=defect,device_id=CX-101,group_by=day,time_from=2026-10-15}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"defect\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"time_from\": \"2026-10-15 00:00:00\", \"time_to\": \"2026-11-14 17:19:52\", \"group_by\": \"day\", \"total\": 200, \"false_positive_count\": 46, \"false_positive_rate\": 0.23, \"groups\": [{\"key\": \"2026-11-09 00:00:00\", \"count\": 21, \"false_positive\": 5, \"rate\": 0.2381}, {\"key\": \"2026-11-05 00:00:00\", \"count\": 20, \"false_positive\": 5, \"rate\": 0.25}, \"...共 14 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-07 20:19:55\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.93, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-05 19:16:53\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.928, \"batch\": \"B20261100\"}, \"...共 5 项，仅送前 2 项\"]}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 6,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "calibration,light",
+          "device_id": "CX-101",
+          "limit": 8
+        },
+        "sig": "aspects=calibration,light,device_id=CX-101,limit=8",
+        "result": "[inspect_device{aspects=calibration,light,device_id=CX-101,limit=8}] {\"_payload_overflow\": true, \"note\": \"返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数\", \"top_keys\": [\"device_id\", \"state\", \"aspects\", \"profile\", \"calibration\", \"light\", \"unavailable\"], \"preview\": \"{\\\"device_id\\\": \\\"CX-101\\\", \\\"state\\\": \\\"found\\\", \\\"aspects\\\": [\\\"calibration\\\", \\\"light\\\"], \\\"profile\\\": {\\\"device_id\\\": \\\"CX-101\\\", \\\"state\\\": \\\"found\\\", \\\"line\\\": \\\"3号线\\\", \\\"station\\\": \\\"1-3号工位\\\", \\\"camera_model\\\": \\\"In-Sight 2801\\\", \\\"lens_model\\\": \\\"16mm\\\", \\\"light_model\\\": \\\"CA-DC21E\\\", \\\"install_date\\\": \\\"2025-03-12 00:00:00\\\", \\\"maintenance_cycle_days\\\": 90, \\\"log_count\\\": 200, \\\"latest_log_at\\\": \\\"2026-11-14 17:19:52\\\", \\\"fact_refs\\\": [{\\\"fact_key\\\": \\\"line\\\", \\\"fact_id\\\": 1366, \\\"valid_from\\\": \\\"2026-11-26 14:43:15\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"3号线\\\"}, {\\\"fact_key\\\": \\\"station\\\", \\\"fact_id\\\": 267, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"1-3号工位\\\"}, {\\\"fact_key\\\": \\\"camera_model\\\", \\\"fact_id\\\": 261, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"In-Sight 2801\\\"}, {\\\"fact_key\\\": \\\"lens_model\\\", \\\"fact_id\\\": 263, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"16mm\\\"}, {\\\"fact_key\\\": \\\"light_model\\\", \\\"fact_id\\\": 264, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CA-DC21E\\\"}, {\\\"fact_key\\\": \\\"install_date\\\", \\\"fact_id\\\": 262, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid\"}",
+        "truncated": true,
+        "ev_no": 7,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "calibration",
+          "device_id": "CX-101",
+          "limit": 8
+        },
+        "sig": "aspects=calibration,device_id=CX-101,limit=8",
+        "result": "[inspect_device{aspects=calibration,device_id=CX-101,limit=8}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"calibration\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"calibration\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-10-30 10:00:00\", \"drift_px\": 0.467, \"drift_mm\": 0.079, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-10-13 15:00:00\", \"drift_px\": 0.401, \"drift_mm\": 0.074, \"result\": \"通过\", \"operator\": \"李强\"}, \"...共 6 项，仅送前 2 项\"], \"last_calibration_at\": \"2026-10-30 10:00:00\", \"days_since_last\": 15, \"drift_trend\": \"平稳\", \"window\": {\"time_from\": null, \"time_to\": null}}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 8,
+        "turn": 1
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "light",
+          "device_id": "CX-101"
+        },
+        "sig": "aspects=light,device_id=CX-101",
+        "result": "[inspect_device{aspects=light,device_id=CX-101}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"light\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 261, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"In-Sight 2801\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 263, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, \"...共 7 项，仅送前 4 项\"], \"fact_missing\": []}, \"light\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 8620, \"rated_life_hours\": 8000, \"over_life_hours\": 620, \"remaining_hours\": 0, \"brightness_set\": 65, \"last_replaced_at\": \"2024-09-20 00:00:00\", \"brightness_history\": [{\"ts\": \"2025-03-12 09:00:00\", \"value\": 85}, {\"ts\": \"2026-09-15 14:20:00\", \"value\": 80}, {\"ts\": \"2026-10-20 10:05:00\", \"value\": 65}], \"degradation_estimate\": \"已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源\"}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 9,
+        "turn": 1
+      }
+    ],
+    "intent": "diagnose",
+    "intent_conf": 0.95,
+    "route_by": "rule:change+dev",
+    "model_intent": "diagnose",
+    "fact_refs": [
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      }
+    ]
+  },
+  "meta": {
+    "commit": "80af674",
+    "code_hash": "824eb94a3ba1",
+    "cases_hash": "1184688142ce"
+  }
+}

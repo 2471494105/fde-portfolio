@@ -235,7 +235,7 @@ $env:PGPASSWORD='postgres'
 | `venv\Scripts\python.exe scripts\smoke_qms.py` | 10 秒 | 动了建单链路 | 6 项分两组全过；**会在真库建一张单** |
 | `venv\Scripts\python.exe eval\check_verdict.py -v` | <1 秒 | 动了结论判据 / `conclusion_rules.py` | 8/8（含"答反了"必须判死的反向夹具） |
 | `venv\Scripts\python.exe eval\check_criteria.py -v` | <1 秒 | 动了引用校验 | 10/10 |
-| `venv\Scripts\python.exe eval\reference.py --verify` | 1 秒 | 动了判据读的任何字段 | 参考解必须能判绿；`stale` = 题或判据变了，要重跑全量 |
+| `venv\Scripts\python.exe eval\reference.py --verify` | 1 秒 | 动了判据读的任何字段 | 参考解必须能判绿；`失效` = 题改了或快照缺当前判据要读的字段，要重跑全量；`判红` 才是判据坏了 |
 | `venv\Scripts\python.exe eval\run_eval.py --only=I1` | 5 秒 | 动了 prompt、节点、schema | 新报告 `meta.code_hash` 与上一份不同 = 行为可能变了 |
 
 上面三条（`check_verdict` / `check_criteria` / `reference --verify`）也已经挂在

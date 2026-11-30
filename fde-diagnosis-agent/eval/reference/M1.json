@@ -1,0 +1,984 @@
+{
+  "id": "M1",
+  "saved_at": "2026-11-30 20:39:30",
+  "traj_fp": "e99447543a00",
+  "traj": {
+    "id": "M1",
+    "type": "多轮",
+    "turns": [
+      "cx-104 数据",
+      "cx-104 标定漂移是什么意思",
+      "cx-104 最近误判率高得离谱，帮我查一下成因"
+    ],
+    "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
+    "expect_tools": [
+      "inspect_device:defect",
+      "inspect_device:calibration"
+    ],
+    "forbid_tools": [],
+    "expect_group_by": [
+      "station"
+    ],
+    "final_keywords": [
+      "标定",
+      "漂移"
+    ],
+    "final_required": [
+      "标定",
+      "漂移"
+    ],
+    "expect_intent": "diagnose",
+    "expect_ask": false,
+    "steps_range": [
+      4,
+      null
+    ]
+  },
+  "state": {
+    "tool_names": [
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "inspect_device",
+      "search_manual",
+      "check_doc_conflict"
+    ],
+    "final": {
+      "conclusion": "误判率跳变与 11-07 那次标定告警在时间上吻合，且误判在两个工位均匀分布、光源寿命正常，根因指向标定漂移（整机坐标系偏移），不是单工位镜头污染也不是光源衰减。",
+      "claims": [
+        {
+          "text": "11-07 08:30 标定漂移 2.25 px，结果「告警」，操作人张伟",
+          "value": 2.25,
+          "unit": "px",
+          "ref": "inspect_device{aspects=calibration,device_id=CX-104,limit=10}#calibration.records[0].drift_px"
+        },
+        {
+          "text": "同次标定漂移 0.42 mm",
+          "value": 0.42,
+          "unit": "mm",
+          "ref": "inspect_device{aspects=calibration,device_id=CX-104,limit=10}#calibration.records[0].drift_mm"
+        },
+        {
+          "text": "标定漂移逐次放大",
+          "ref": "inspect_device{aspects=calibration,device_id=CX-104,limit=10}#calibration.records",
+          "items": [
+            {
+              "key": "2026-08-12",
+              "field": "drift_px",
+              "value": 0.4
+            },
+            {
+              "key": "2026-09-20",
+              "field": "drift_px",
+              "value": 0.55
+            },
+            {
+              "key": "2026-10-26",
+              "field": "drift_px",
+              "value": 0.7
+            },
+            {
+              "key": "2026-11-07",
+              "field": "drift_px",
+              "value": 2.25
+            }
+          ]
+        },
+        {
+          "text": "漂移趋势判定为「明显上升」，距上次标定 7 天",
+          "value": 7,
+          "unit": "天",
+          "ref": "inspect_device{aspects=calibration,device_id=CX-104,limit=10}#calibration.days_since_last"
+        },
+        {
+          "text": "11-01 至 11-14 共 200 条记录，误判 60 条，整体误判率 30%",
+          "value": 30,
+          "unit": "%",
+          "ref": "inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}#defect.false_positive_rate"
+        },
+        {
+          "text": "1号工位 104 条中误判 33 条，误判率 31.73%",
+          "value": 31.73,
+          "unit": "%",
+          "ref": "inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}#defect.groups[0].rate"
+        },
+        {
+          "text": "2号工位 96 条中误判 27 条，误判率 28.12%",
+          "value": 28.12,
+          "unit": "%",
+          "ref": "inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}#defect.groups[1].rate"
+        },
+        {
+          "text": "光源累计点亮 4380 小时，额定寿命 8000 小时，剩余 3620 小时，超寿命 0 小时",
+          "value": 4380,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=light,device_id=CX-104}#light.cumulative_hours"
+        },
+        {
+          "text": "光源额定寿命 8000 小时",
+          "value": 8000,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=light,device_id=CX-104}#light.rated_life_hours"
+        },
+        {
+          "text": "光源剩余寿命 3620 小时，衰减评估为「寿命正常」",
+          "value": 3620,
+          "unit": "小时",
+          "ref": "inspect_device{aspects=light,device_id=CX-104}#light.remaining_hours"
+        },
+        {
+          "text": "光源亮度设定 82，亮度历史仅 2024-08-15 一条记录、值 82，期间未下调",
+          "value": 82,
+          "ref": "inspect_device{aspects=light,device_id=CX-104}#light.brightness_set"
+        },
+        {
+          "text": "设备档案登记工位为「1-2号工位」，产线「4号线」，相机 CV-X450 + CA-H200CX，镜头 16mm，光源 CA-DC21E",
+          "ref": "inspect_device{aspects=light,device_id=CX-104}#profile.station"
+        },
+        {
+          "text": "厂内SOP WI-QC-015 第 3.5 条规定标定允许漂移 ≤0.5 mm",
+          "value": 0.5,
+          "unit": "mm",
+          "ref": "check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}#by_param.标定允许漂移(mm).conflicts[1].value"
+        },
+        {
+          "text": "厂商手册 4.3 条规定标定允许漂移 0.3 mm",
+          "value": 0.3,
+          "unit": "mm",
+          "ref": "check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}#by_param.标定允许漂移(mm).conflicts[0].value"
+        },
+        {
+          "text": "标定周期存在冲突：厂商手册 4.1 为 90 天，厂内SOP WI-QC-015 第 3.2 条为 30 天",
+          "value": 90,
+          "unit": "天",
+          "ref": "check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}#by_param.标定周期(天).conflicts[0].value"
+        },
+        {
+          "text": "厂内SOP 规定的标定周期为 30 天",
+          "value": 30,
+          "unit": "天",
+          "ref": "check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}#by_param.标定周期(天).conflicts[1].value"
+        }
+      ],
+      "advice": [
+        "先按 SOP 重新标定并保存，标定板须在有效检定期内；标定后复测 11-08 之后的同批样本，确认误判率是否回落到跳变前水平",
+        "把 11-07 08:30 那次标定的原始记录和标定板检定证书调出来，确认是标定板偏移、装夹松动还是相机/镜头位置变动导致漂移从 0.7 px 跳到 2.25 px",
+        "两个工位误判率接近（31.73% 与 28.12%），暂不需要单独拆检某一工位的镜头或光源；光源累计 4380 小时、剩余 3620 小时，寿命正常，不必换灯",
+        "文档口径需人工确认：标定允许漂移厂商手册为 0.3 mm、厂内SOP 为 0.5 mm，本次 0.42 mm 落在两者之间（按 SOP 未超、按厂商手册已超），工具判为「告警」；标定周期厂商手册 90 天、厂内SOP 30 天。请确认以哪份为准，我不替你挑口径",
+        "以上为根因判断与处置建议，处置结果需现场回报确认"
+      ],
+      "work_order": null
+    },
+    "final_text": "误判率跳变与 11-07 那次标定告警在时间上吻合，且误判在两个工位均匀分布、光源寿命正常，根因指向标定漂移（整机坐标系偏移），不是单工位镜头污染也不是光源衰减。\n- 11-07 08:30 标定漂移 2.25 px，结果「告警」，操作人张伟[inspect_device{aspects=calibration,device_id=CX-104,limit=10}]\n- 同次标定漂移 0.42 mm[inspect_device{aspects=calibration,device_id=CX-104,limit=10}]\n- 标定漂移逐次放大[inspect_device{aspects=calibration,device_id=CX-104,limit=10}]\n- 漂移趋势判定为「明显上升」，距上次标定 7 天[inspect_device{aspects=calibration,device_id=CX-104,limit=10}]\n- 11-01 至 11-14 共 200 条记录，误判 60 条，整体误判率 30%[inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}]\n- 1号工位 104 条中误判 33 条，误判率 31.73%[inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}]\n- 2号工位 96 条中误判 27 条，误判率 28.12%[inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}]\n- 光源累计点亮 4380 小时，额定寿命 8000 小时，剩余 3620 小时，超寿命 0 小时[inspect_device{aspects=light,device_id=CX-104}]\n- 光源额定寿命 8000 小时[inspect_device{aspects=light,device_id=CX-104}]\n- 光源剩余寿命 3620 小时，衰减评估为「寿命正常」[inspect_device{aspects=light,device_id=CX-104}]\n- 光源亮度设定 82，亮度历史仅 2024-08-15 一条记录、值 82，期间未下调[inspect_device{aspects=light,device_id=CX-104}]\n- 设备档案登记工位为「1-2号工位」，产线「4号线」，相机 CV-X450 + CA-H200CX，镜头 16mm，光源 CA-DC21E[inspect_device{aspects=light,device_id=CX-104}]\n- 厂内SOP WI-QC-015 第 3.5 条规定标定允许漂移 ≤0.5 mm[check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}]\n- 厂商手册 4.3 条规定标定允许漂移 0.3 mm[check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}]\n- 标定周期存在冲突：厂商手册 4.1 为 90 天，厂内SOP WI-QC-015 第 3.2 条为 30 天[check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}]\n- 厂内SOP 规定的标定周期为 30 天[check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}]\n* 先按 SOP 重新标定并保存，标定板须在有效检定期内；标定后复测 11-08 之后的同批样本，确认误判率是否回落到跳变前水平\n* 把 11-07 08:30 那次标定的原始记录和标定板检定证书调出来，确认是标定板偏移、装夹松动还是相机/镜头位置变动导致漂移从 0.7 px 跳到 2.25 px\n* 两个工位误判率接近（31.73% 与 28.12%），暂不需要单独拆检某一工位的镜头或光源；光源累计 4380 小时、剩余 3620 小时，寿命正常，不必换灯\n* 文档口径需人工确认：标定允许漂移厂商手册为 0.3 mm、厂内SOP 为 0.5 mm，本次 0.42 mm 落在两者之间（按 SOP 未超、按厂商手册已超），工具判为「告警」；标定周期厂商手册 90 天、厂内SOP 30 天。请确认以哪份为准，我不替你挑口径\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
+    "steps": 8,
+    "blocked": [],
+    "misquoted": [],
+    "cite_stats": {
+      "qty": 15,
+      "pct": 3,
+      "cited_ok": 15,
+      "cited_path": 15,
+      "cite_oob": 0,
+      "path_ok": 16,
+      "path_bad": 0,
+      "path_miss": 0,
+      "json_bad": 0,
+      "unsourced": 0,
+      "ref_bad": 0,
+      "cite_cut": 0,
+      "json_fixed": 0,
+      "json_parse_fail": 0,
+      "derived_ok": 0,
+      "derived_bad": 0,
+      "range_ok": 0,
+      "range_bad": 0,
+      "ref_ambiguous": 0,
+      "multi_ok": 1,
+      "multi_bad": 0,
+      "qual_ok": 1,
+      "qual_bad": 0,
+      "qual_unsourced": 0,
+      "quote_ok": 0,
+      "quote_bad": 0,
+      "bare_conclusion": 0,
+      "svc_fail": 0,
+      "ev_mismatch": 0,
+      "cited": 15,
+      "ev": 9
+    },
+    "stop_reason": "enough",
+    "check_retry": 0,
+    "unknown": [],
+    "evidence": [
+      {
+        "tool": "inspect_device",
+        "args": {
+          "device_id": "CX-104",
+          "aspects": "profile,defect",
+          "group_by": "station"
+        },
+        "result": {
+          "device_id": "CX-104",
+          "state": "found",
+          "aspects": [
+            "profile",
+            "defect"
+          ],
+          "profile": {
+            "device_id": "CX-104",
+            "state": "found",
+            "line": "4号线",
+            "station": "1-2号工位",
+            "camera_model": "CV-X450 + CA-H200CX",
+            "lens_model": "16mm",
+            "light_model": "CA-DC21E",
+            "install_date": "2024-08-15 00:00:00",
+            "maintenance_cycle_days": 90,
+            "log_count": 200,
+            "latest_log_at": "2026-11-14 23:14:56",
+            "fact_refs": [
+              {
+                "fact_key": "line",
+                "fact_id": 286,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": "4号线"
+              },
+              {
+                "fact_key": "station",
+                "fact_id": 288,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": "1-2号工位"
+              },
+              {
+                "fact_key": "camera_model",
+                "fact_id": 282,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": "CV-X450 + CA-H200CX"
+              },
+              {
+                "fact_key": "lens_model",
+                "fact_id": 284,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": "16mm"
+              },
+              {
+                "fact_key": "light_model",
+                "fact_id": 285,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": "CA-DC21E"
+              },
+              {
+                "fact_key": "install_date",
+                "fact_id": 283,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": "2024-08-15"
+              },
+              {
+                "fact_key": "maintenance_cycle_days",
+                "fact_id": 287,
+                "valid_from": "2026-11-26 14:15:35",
+                "valid_to": null,
+                "value": 90
+              }
+            ],
+            "fact_missing": []
+          },
+          "defect": {
+            "device_id": "CX-104",
+            "state": "found",
+            "time_from": "2026-11-07 23:14:56",
+            "time_to": "2026-11-14 23:14:56",
+            "group_by": "station",
+            "total": 107,
+            "false_positive_count": 56,
+            "false_positive_rate": 0.5234,
+            "groups": [
+              {
+                "key": "1号工位",
+                "count": 62,
+                "false_positive": 29,
+                "rate": 0.4677
+              },
+              {
+                "key": "2号工位",
+                "count": 45,
+                "false_positive": 27,
+                "rate": 0.6
+              }
+            ],
+            "samples": [
+              {
+                "ts": "2026-11-12 20:39:51",
+                "station": "2号工位",
+                "defect_type": "尺寸超差",
+                "confidence": 0.936,
+                "batch": "B20261102"
+              },
+              {
+                "ts": "2026-11-14 18:13:25",
+                "station": "1号工位",
+                "defect_type": "污渍",
+                "confidence": 0.931,
+                "batch": "B20261103"
+              },
+              {
+                "ts": "2026-11-12 20:28:54",
+                "station": "1号工位",
+                "defect_type": "尺寸超差",
+                "confidence": 0.926,
+                "batch": "B20261102"
+              },
+              {
+                "ts": "2026-11-08 10:49:29",
+                "station": "1号工位",
+                "defect_type": "划痕",
+                "confidence": 0.926,
+                "batch": "B20261104"
+              },
+              {
+                "ts": "2026-11-13 06:29:24",
+                "station": "2号工位",
+                "defect_type": "污渍",
+                "confidence": 0.925,
+                "batch": "B20261109"
+              }
+            ]
+          },
+          "unavailable": []
+        },
+        "turn": 1,
+        "ev_no": 1
+      },
+      {
+        "tool": "work_order",
+        "args": {
+          "action": "query",
+          "device_id": "CX-104"
+        },
+        "result": {
+          "device_id": "CX-104",
+          "scope": "device:CX-104",
+          "count": 0,
+          "orders": [],
+          "state": "no_order",
+          "note": "设备 CX-104没有任何工单记录。这是查询结果，不是建单记录缺失。",
+          "hint": "这台设备确实没有工单，属于结论而非故障。不要重复查询，也不要编造工单号或按别的设备推断。"
+        },
+        "turn": 1,
+        "ev_no": 2
+      },
+      {
+        "tool": "search_manual",
+        "args": {
+          "query": "cx-104 标定漂移是什么意思"
+        },
+        "result": {
+          "query": "cx-104 标定漂移是什么意思",
+          "chunks": [
+            {
+              "text": "2026-09-15 夜班误判处置\n3 号线 CX-101 夜班误判率由 18% 升至 31%。为快速压制，将光源亮度由 85 下调至 80，误判率短期回落至 22%，一周后再次上升。",
+              "source_doc": "现场调试记录 2026-09",
+              "doc_type": "调试记录",
+              "section": "2026-09-15 夜班误判处置",
+              "score": 0.6978
+            },
+            {
+              "text": "2026-10-20 光源二次调整\nCX-101 误判持续，光源亮度再次由 80 下调至 65。现场判断为光源老化，但未核查累计点亮时长。",
+              "source_doc": "现场调试记录 2026-09",
+              "doc_type": "调试记录",
+              "section": "2026-10-20 光源二次调整",
+              "score": 0.6907
+            },
+            {
+              "text": "E-102 触发信号超时\n告警码 E-102，等级 warning。含义：触发信号超时。常见原因：PLC 触发回路异常、编码器信号丢失。处置：检查 PLC 触发输出与编码器线缆，核对触发延迟设定是否与产线节拍匹配；表现为偶发漏拍，即产品未被完整成像。",
+              "source_doc": "告警码对照表 ALM-2026",
+              "doc_type": "告警码表",
+              "section": "E-102 触发信号超时",
+              "score": 0.6248
+            },
+            {
+              "text": "E-301 标定数据无效或过期\n告警码 E-301，等级 warning。含义：标定数据无效或过期。常见原因：标定后未保存、标定板偏移。处置：重新标定并保存，标定板须在有效检定期内；更换镜头、相机、光源或调整安装位置后必须重新标定。尺寸类检测对漂移最敏感。",
+              "source_doc": "告警码对照表 ALM-2026",
+              "doc_type": "告警码表",
+              "section": "E-301 标定数据无效或过期",
+              "score": 0.6155
+            },
+            {
+              "text": "E-201 光源亮度低于设定值\n告警码 E-201，等级 warning。含义：光源亮度低于设定值。常见原因：光源老化、驱动电流不足。处置：先测量实际亮度与设定值偏差，再检查光源驱动电流；若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换，不要仅靠上调亮度设定压住告警。",
+              "source_doc": "告警码对照表 ALM-2026",
+              "doc_type": "告警码表",
+              "section": "E-201 光源亮度低于设定值",
+              "score": 0.607
+            }
+          ]
+        },
+        "turn": 2,
+        "ev_no": 3
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "device_id": "CX-104",
+          "aspects": "profile,defect,calibration,light",
+          "group_by": "day,station,defect_type",
+          "time_from": "2025-10-01"
+        },
+        "sig": "aspects=profile,defect,calibration,light,device_id=CX-104,group_by=day,station,…",
+        "result": "[inspect_device{aspects=profile,defect,calibration,light,device_id=CX-104,group_by=day,station,…}] {\"_payload_overflow\": true, \"note\": \"返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数\", \"top_keys\": [\"device_id\", \"state\", \"aspects\", \"profile\", \"defect\", \"calibration\", \"light\", \"unavailable\"], \"preview\": \"{\\\"device_id\\\": \\\"CX-104\\\", \\\"state\\\": \\\"found\\\", \\\"aspects\\\": [\\\"profile\\\", \\\"defect\\\", \\\"calibration\\\", \\\"light\\\"], \\\"profile\\\": {\\\"device_id\\\": \\\"CX-104\\\", \\\"state\\\": \\\"found\\\", \\\"line\\\": \\\"4号线\\\", \\\"station\\\": \\\"1-2号工位\\\", \\\"camera_model\\\": \\\"CV-X450 + CA-H200CX\\\", \\\"lens_model\\\": \\\"16mm\\\", \\\"light_model\\\": \\\"CA-DC21E\\\", \\\"install_date\\\": \\\"2024-08-15 00:00:00\\\", \\\"maintenance_cycle_days\\\": 90, \\\"log_count\\\": 200, \\\"latest_log_at\\\": \\\"2026-11-14 23:14:56\\\", \\\"fact_refs\\\": [{\\\"fact_key\\\": \\\"line\\\", \\\"fact_id\\\": 286, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"4号线\\\"}, {\\\"fact_key\\\": \\\"station\\\", \\\"fact_id\\\": 288, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"1-2号工位\\\"}, {\\\"fact_key\\\": \\\"camera_model\\\", \\\"fact_id\\\": 282, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CV-X450 + CA-H200CX\\\"}, {\\\"fact_key\\\": \\\"lens_model\\\", \\\"fact_id\\\": 284, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"16mm\\\"}, {\\\"fact_key\\\": \\\"light_model\\\", \\\"fact_id\\\": 285, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CA-DC21E\\\"}, {\\\"fact_key\\\": \\\"install_da\"}",
+        "truncated": true,
+        "ev_no": 4,
+        "turn": 3
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "defect",
+          "device_id": "CX-104",
+          "group_by": "day",
+          "time_from": "2025-10-01"
+        },
+        "sig": "aspects=defect,device_id=CX-104,group_by=day,time_from=2025-10-01",
+        "result": "[inspect_device{aspects=defect,device_id=CX-104,group_by=day,time_from=2025-10-01}] {\"device_id\": \"CX-104\", \"state\": \"found\", \"aspects\": [\"defect\"], \"profile\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"line\": \"4号线\", \"station\": \"1-2号工位\", \"camera_model\": \"CV-X450 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-08-15 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 23:14:56\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 286, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"4号线\"}, {\"fact_key\": \"station\", \"fact_id\": 288, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-2号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"time_from\": \"2025-10-01 00:00:00\", \"time_to\": \"2026-11-14 23:14:56\", \"group_by\": \"day\", \"total\": 200, \"false_positive_count\": 60, \"false_positive_rate\": 0.3, \"groups\": [{\"key\": \"2026-11-08 00:00:00\", \"count\": 19, \"false_positive\": 12, \"rate\": 0.6316}, {\"key\": \"2026-11-14 00:00:00\", \"count\": 19, \"false_positive\": 10, \"rate\": 0.5263}, \"...共 14 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-12 20:39:51\", \"station\": \"2号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.936, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-14 18:13:25\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.931, \"batch\": \"B20261103\"}, \"...共 5 项，仅送前 2 项\"]}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 5,
+        "turn": 3
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "calibration",
+          "device_id": "CX-104",
+          "limit": 10
+        },
+        "sig": "aspects=calibration,device_id=CX-104,limit=10",
+        "result": "[inspect_device{aspects=calibration,device_id=CX-104,limit=10}] {\"device_id\": \"CX-104\", \"state\": \"found\", \"aspects\": [\"calibration\"], \"profile\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"line\": \"4号线\", \"station\": \"1-2号工位\", \"camera_model\": \"CV-X450 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-08-15 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 23:14:56\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 286, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"4号线\"}, {\"fact_key\": \"station\", \"fact_id\": 288, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-2号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 282, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CV-X450 + CA-H200CX\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 284, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, \"...共 7 项，仅送前 4 项\"], \"fact_missing\": []}, \"calibration\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-11-07 08:30:00\", \"drift_px\": 2.25, \"drift_mm\": 0.42, \"result\": \"告警\", \"operator\": \"张伟\"}, {\"ts\": \"2026-10-26 09:30:00\", \"drift_px\": 0.7, \"drift_mm\": 0.11, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-09-20 14:00:00\", \"drift_px\": 0.55, \"drift_mm\": 0.08, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-08-12 10:00:00\", \"drift_px\": 0.4, \"drift_mm\": 0.05, \"result\": \"通过\", \"operator\": \"李强\"}], \"last_calibration_at\": \"2026-11-07 08:30:00\", \"days_since_last\": 7, \"drift_trend\": \"明显上升\", \"window\": {\"time_from\": null, \"time_to\": null}}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 6,
+        "turn": 3
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "defect",
+          "device_id": "CX-104",
+          "group_by": "station,defect_type,batch",
+          "time_from": "2026-11-01"
+        },
+        "sig": "aspects=defect,device_id=CX-104,group_by=station,defect_type,batch,time_from=20…",
+        "result": "[inspect_device{aspects=defect,device_id=CX-104,group_by=station,defect_type,batch,time_from=20…}] {\"_payload_overflow\": true, \"note\": \"返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数\", \"top_keys\": [\"device_id\", \"state\", \"aspects\", \"profile\", \"defect\", \"unavailable\"], \"preview\": \"{\\\"device_id\\\": \\\"CX-104\\\", \\\"state\\\": \\\"found\\\", \\\"aspects\\\": [\\\"defect\\\"], \\\"profile\\\": {\\\"device_id\\\": \\\"CX-104\\\", \\\"state\\\": \\\"found\\\", \\\"line\\\": \\\"4号线\\\", \\\"station\\\": \\\"1-2号工位\\\", \\\"camera_model\\\": \\\"CV-X450 + CA-H200CX\\\", \\\"lens_model\\\": \\\"16mm\\\", \\\"light_model\\\": \\\"CA-DC21E\\\", \\\"install_date\\\": \\\"2024-08-15 00:00:00\\\", \\\"maintenance_cycle_days\\\": 90, \\\"log_count\\\": 200, \\\"latest_log_at\\\": \\\"2026-11-14 23:14:56\\\", \\\"fact_refs\\\": [{\\\"fact_key\\\": \\\"line\\\", \\\"fact_id\\\": 286, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"4号线\\\"}, {\\\"fact_key\\\": \\\"station\\\", \\\"fact_id\\\": 288, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"1-2号工位\\\"}, {\\\"fact_key\\\": \\\"camera_model\\\", \\\"fact_id\\\": 282, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CV-X450 + CA-H200CX\\\"}, {\\\"fact_key\\\": \\\"lens_model\\\", \\\"fact_id\\\": 284, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"16mm\\\"}, {\\\"fact_key\\\": \\\"light_model\\\", \\\"fact_id\\\": 285, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\\\", \\\"valid_to\\\": null, \\\"value\\\": \\\"CA-DC21E\\\"}, {\\\"fact_key\\\": \\\"install_date\\\", \\\"fact_id\\\": 283, \\\"valid_from\\\": \\\"2026-11-26 14:15:35\"}",
+        "truncated": true,
+        "ev_no": 7,
+        "turn": 3
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "light",
+          "device_id": "CX-104"
+        },
+        "sig": "aspects=light,device_id=CX-104",
+        "result": "[inspect_device{aspects=light,device_id=CX-104}] {\"device_id\": \"CX-104\", \"state\": \"found\", \"aspects\": [\"light\"], \"profile\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"line\": \"4号线\", \"station\": \"1-2号工位\", \"camera_model\": \"CV-X450 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-08-15 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 23:14:56\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 286, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"4号线\"}, {\"fact_key\": \"station\", \"fact_id\": 288, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-2号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 282, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CV-X450 + CA-H200CX\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 284, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, \"...共 7 项，仅送前 4 项\"], \"fact_missing\": []}, \"light\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 4380, \"rated_life_hours\": 8000, \"over_life_hours\": 0, \"remaining_hours\": 3620, \"brightness_set\": 82, \"last_replaced_at\": \"2024-08-15 00:00:00\", \"brightness_history\": [{\"ts\": \"2024-08-15 09:00:00\", \"value\": 82}], \"degradation_estimate\": \"寿命正常\"}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 8,
+        "turn": 3
+      },
+      {
+        "tool": "inspect_device",
+        "args": {
+          "aspects": "defect",
+          "device_id": "CX-104",
+          "group_by": "station",
+          "time_from": "2026-11-01"
+        },
+        "sig": "aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01",
+        "result": "[inspect_device{aspects=defect,device_id=CX-104,group_by=station,time_from=2026-11-01}] {\"device_id\": \"CX-104\", \"state\": \"found\", \"aspects\": [\"defect\"], \"profile\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"line\": \"4号线\", \"station\": \"1-2号工位\", \"camera_model\": \"CV-X450 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-08-15 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 23:14:56\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 286, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"4号线\"}, {\"fact_key\": \"station\", \"fact_id\": 288, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-2号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"time_from\": \"2026-11-01 00:00:00\", \"time_to\": \"2026-11-14 23:14:56\", \"group_by\": \"station\", \"total\": 200, \"false_positive_count\": 60, \"false_positive_rate\": 0.3, \"groups\": [{\"key\": \"1号工位\", \"count\": 104, \"false_positive\": 33, \"rate\": 0.3173}, {\"key\": \"2号工位\", \"count\": 96, \"false_positive\": 27, \"rate\": 0.2812}], \"samples\": [{\"ts\": \"2026-11-12 20:39:51\", \"station\": \"2号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.936, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-14 18:13:25\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.931, \"batch\": \"B20261103\"}, \"...共 5 项，仅送前 2 项\"]}, \"unavailable\": []}",
+        "truncated": false,
+        "ev_no": 9,
+        "turn": 3
+      },
+      {
+        "tool": "search_manual",
+        "args": {
+          "query": "标定漂移告警阈值 像素 判定标准",
+          "top_k": 4
+        },
+        "sig": "query=标定漂移告警阈值 像素 判定标准,top_k=4",
+        "result": "[search_manual{query=标定漂移告警阈值 像素 判定标准,top_k=4}] {\"query\": \"标定漂移告警阈值 像素 判定标准\", \"chunks\": [{\"text\": \"4.1 标定周期\\n设备标定周期为 90 天。更换镜头、相机、光源或调整安装位置后必须重新标定。标定使用标准标定板，标定板需在有效检定期内。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"score\": 0.8344}, {\"text\": \"3.2 标定周期\\n标定周期为 30 天一次。每次换型、换料、调整工装后须重新标定并留存记录。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"score\": 0.7837}, {\"text\": \"E-301 标定数据无效或过期\\n告警码 E-301，等级 warning。含义：标定数据无效或过期。常见原因：标定后未保存、标定板偏移。处置：重新标定并保存，标定板须在有效检定期内；更换镜头、相机、光源或调整安装位置后必须重新标定。尺寸类检测对漂移最敏感。\", \"source_doc\": \"告警码对照表 ALM-2026\", \"doc_type\": \"告警码表\", \"section\": \"E-301 标定数据无效或过期\", \"score\": 0.767}, {\"text\": \"3.5 标定允许漂移\\n标定漂移允许 ≤0.5 mm。超过 0.5 mm 判定标定失败，需查明原因后重标。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.5 标定允许漂移\", \"score\": 0.7489}]}",
+        "truncated": false,
+        "ev_no": 10,
+        "turn": 3
+      },
+      {
+        "tool": "check_doc_conflict",
+        "args": {
+          "param_name": "标定周期(天),标定允许漂移(mm)"
+        },
+        "sig": "param_name=标定周期(天),标定允许漂移(mm)",
+        "result": "[check_doc_conflict{param_name=标定周期(天),标定允许漂移(mm)}] {\"param_name\": \"标定周期(天),标定允许漂移(mm)\", \"has_conflict\": true, \"checked\": [\"标定周期(天)\", \"标定允许漂移(mm)\"], \"conflict_params\": [\"标定周期(天)\", \"标定允许漂移(mm)\"], \"by_param\": {\"标定周期(天)\": {\"param_name\": \"标定周期(天)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"value\": 90}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"value\": 30}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——90（厂商手册）；30（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"标定允许漂移(mm)\": {\"param_name\": \"标定允许漂移(mm)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.3 标定允许漂移\", \"value\": 0.3}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.5 标定允许漂移\", \"value\": 0.5}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——0.3（厂商手册）；0.5（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}}, \"note\": \"共查 2 个参数，其中 2 个存在冲突：标定周期(天)、标定允许漂移(mm)。取证时不要自行挑选，须说明冲突并请人工确认以哪份为准。\"}",
+        "truncated": false,
+        "ev_no": 11,
+        "turn": 3
+      }
+    ],
+    "intent": "diagnose",
+    "intent_conf": 0.95,
+    "route_by": "model",
+    "model_intent": "diagnose",
+    "fact_refs": [
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "line",
+        "fact_id": 286,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "4号线",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "station",
+        "fact_id": 288,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-2号工位",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "camera_model",
+        "fact_id": 282,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CV-X450 + CA-H200CX",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "lens_model",
+        "fact_id": 284,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "light_model",
+        "fact_id": 285,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "install_date",
+        "fact_id": 283,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2024-08-15",
+        "turn": 3
+      },
+      {
+        "entity_id": "CX-104",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 287,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 3
+      }
+    ]
+  },
+  "meta": {
+    "commit": "80af674",
+    "code_hash": "824eb94a3ba1",
+    "cases_hash": "1184688142ce"
+  }
+}

@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.ds import get_row_source, get_source  # noqa: E402
-from app.tools.diagnosis import query_device_profile  # noqa: E402
+from app.tools.inspect import inspect_device  # noqa: E402
 
 TABLE = "devices"
 KEY_COLUMN = "device_id"
@@ -40,7 +40,7 @@ SHARED_COLUMNS = [
 CURSOR_ONLY_COLUMNS = ["log_count", "latest_log_at"]
 
 # 日期字段按「是不是同一天」比，不按字符串比。
-# 实测差异：pg 侧 query_device_profile 的 _fmt 把 date 也补成
+# 实测差异：pg 侧 inspect_device 的档案 _fmt 把 date 也补成
 # "2025-03-12 00:00:00"（既有行为，改它要动 BEHAVIOR_FILES 内的 diagnosis.py），
 # csv 侧给的是 "2025-03-12"。这不是数据不一致，是表示层差异。
 # 让 CSV 去补 "00:00:00" 是错的——那等于让数据源迁就上层的显示格式；
@@ -93,7 +93,7 @@ def main() -> int:
     bad = []
     checked = 0
     for key in keys:
-        pg = query_device_profile(key)
+        pg = inspect_device(key, aspects="profile").get("profile")
         if pg.get("state") != "found":
             bad.append((key, "存在性", "游标源查无", "行源列了这台"))
             continue

@@ -19,17 +19,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from app.graph.nodes import _verify_claims          # noqa: E402
-from app.tools import diagnosis, manual              # noqa: E402
+from app.tools import inspect as devtools, manual     # noqa: E402
 
 GOLDEN_DIR = os.path.join(ROOT, "eval", "golden")
 
 # 每条用例需要哪些证据。扩展新用例时在这里补一行即可。
-# 参数必须具名传：query_defect_log 的第三位是 time_to，不是 group_by。
+# 一次调用按 aspects 取多面：合并后误判与光源是同一次返回里的两块。
 EVIDENCE = {
     "H1": [
-        ("query_device_profile", lambda: diagnosis.query_device_profile("CX-101")),
-        ("query_defect_log", lambda: diagnosis.query_defect_log(device_id="CX-101", group_by="station")),
-        ("query_light_usage", lambda: diagnosis.query_light_usage("CX-101")),
+        ("inspect_device", lambda: devtools.inspect_device(
+            "CX-101", aspects="defect,light", group_by="station")),
     ],
     "T1": [
         ("check_doc_conflict", lambda: manual.check_doc_conflict("光源亮度设定")),

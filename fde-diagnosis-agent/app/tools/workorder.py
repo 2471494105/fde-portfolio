@@ -1,4 +1,9 @@
-"""工具 7：建单（幂等），走 mock QMS 的 HTTP 接口。
+"""工具 4：`work_order` —— 工单这一个意图，查和建用 `action` 区分。
+
+原来是一个 `query_work_order` 加一个 `create_work_order`：同一张业务表、同一套三态口径、
+同一批参数（device_id / status / limit），却拆成两个 schema，模型要先判断"这是读还是写"
+再多花一次往返。合起来之后 `action="query"` 只读、`action="create"` 建单，
+写类闸（幂等键、参数校验、证据必填）仍然只对 create 生效。
 
 为什么不直接写库：真实企业系统里建单要走 QMS/MES 的接口，
 而这类接口最常见的坑是——业务失败时 HTTP 仍然返回 200，错误码藏在响应体的 code 字段。
@@ -84,7 +89,7 @@ def _device_exists(did):
         return None, f"设备存在性校验失败（数据库不可用）：{exc}"
 
 
-def create_work_order(device_id: str, root_cause: str, root_cause_code: str, severity: str,
+def _create_work_order(device_id: str, root_cause: str, root_cause_code: str, severity: str,
                       actions: list, evidence_refs: list) -> dict:
     fields, problems, problem_codes = _check_order_args(device_id, root_cause, root_cause_code,
                                                         severity, actions, evidence_refs)
@@ -162,7 +167,7 @@ def create_work_order(device_id: str, root_cause: str, root_cause_code: str, sev
     }
 
 
-def query_work_order(device_id: str = "", status: str = "", limit: int = 10) -> dict:
+def _query_work_order(device_id: str = "", status: str = "", limit: int = 10) -> dict:
     """工具 8：查历史工单（只读）。
 
     为什么必须有这个工具：之前只有 create_work_order（写），没有读。
@@ -281,3 +286,33 @@ def query_work_order(device_id: str = "", status: str = "", limit: int = 10) -> 
         "state": "found",
         "note": "按建单时间倒序，最多返回 limit 条。",
     }
+
+
+ACTIONS = ("query", "create")
+
+
+def work_order(action: str, device_id: str = "", status: str = "", limit: int = 10,
+               root_cause: str = "", root_cause_code: str = "", severity: str = "",
+               actions: list | None = None, evidence_refs: list | None = None) -> dict:
+    """工单：action=query 查历史，action=create 建单并分派。
+
+    为什么合成一个：查和建是同一张业务表的两个方向，"上次那个单处理了吗"和
+    "给我建个单"在用户嘴里是同一个连续话题。拆成两个工具时模型得先判读写，
+    判错就是一次白跑（实测 H1 有一轮把建单意图当成了查询）。
+    合成后 action 是显式声明，口径写在参数上而不是靠模型猜。
+
+    create 侧的闸一条没少：参数校验 → 设备在台账 → HTTP 200 且 body.code==0 →
+    order_id 必须存在。query 侧的范围闸也保留：device 与 status 不能同时为空。
+    """
+    act = str(action or "").strip().lower()
+    if act == "query":
+        return _query_work_order(device_id=device_id, status=status, limit=limit)
+    if act == "create":
+        return _create_work_order(device_id=device_id, root_cause=root_cause,
+                                  root_cause_code=root_cause_code, severity=severity,
+                                  actions=list(actions or []),
+                                  evidence_refs=list(evidence_refs or []))
+    return {"state": "bad_args",
+            "error": f"action 只支持 {', '.join(ACTIONS)}；收到的是 {act!r}",
+            "hint": "查历史工单用 query；建单用 create（root_cause 等字段按 schema 必填）",
+            "allowed_actions": list(ACTIONS)}

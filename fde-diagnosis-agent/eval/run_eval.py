@@ -187,6 +187,36 @@ FORBID_REGEX_MAX = 12
 REQUIRED_AXES = ("model", "code_hash", "cases_hash", "seed_hash")
 
 
+_ALL_ASPECTS = ("profile", "defect", "calibration", "light")
+
+
+def _tool_hit(token, state):
+    """工具名匹配，支持 `tool:子面` / `tool:动作` 这种二段写法。
+
+    8 个工具合成 4 个之后，只写工具名会把"查了档案"和"查了标定"判成同一件事：
+    H3/H5 要的是标定，H1/H4 要的是光源，用同一个 inspect_device 都算命中，
+    tool 轴就退化成"只要调了设备状态就算过"。
+    所以期望写 inspect_device:calibration，命中要求那次调用的 aspects 里
+    真的包含 calibration；模型没写 aspects 时按工具默认（四面全取）算命中。
+    """
+    tool, _, sub = token.partition(":")
+    ev = state.get("evidence") or []
+    if not sub:
+        return tool in (state.get("tool_names") or [])
+    for e in ev:
+        if not isinstance(e, dict) or e.get("tool") != tool:
+            continue
+        args = e.get("args") or {}
+        if tool == "inspect_device":
+            faces = [x.strip() for x in str(args.get("aspects") or "").split(",") if x.strip()]
+            if sub in (faces or _ALL_ASPECTS):
+                return True
+        elif tool == "work_order":
+            if str(args.get("action") or "query") == sub:
+                return True
+    return False
+
+
 FACT_FIELDS = ("line", "station", "camera_model", "lens_model", "light_model",
                "install_date", "maintenance_cycle_days")
 
@@ -258,7 +288,12 @@ def _fact_audit(state):
         field = field.strip()
         # 只判设备档案的字段。误判率、工单号、手册条款不归事实层管，
         # 把它们算进来等于用 L4 的判据去判 L3/L2 的事，红得不明不白。
-        if not head.strip().startswith("query_device_profile") or field not in FACT_FIELDS:
+        # 合并后档案字段的路径多一层 profile.
+        if not head.strip().startswith("inspect_device"):
+            continue
+        if field.startswith("profile."):
+            field = field[len("profile."):]
+        if field not in FACT_FIELDS:
             continue
         checked += 1
         entity = ""
@@ -545,10 +580,10 @@ def judge(traj, state):
     check_rounds = int(state.get("check_retry") or 0)
 
     expect = traj["expect_tools"]
-    hit = [t for t in expect if t in tools]
+    hit = [t for t in expect if _tool_hit(t, state)]
     tool_rate = (len(hit) / len(expect)) if expect else 1.0
 
-    forbid_hit = [t for t in traj.get("forbid_tools") or [] if t in tools]
+    forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_hit(t, state)]
 
     gb_expect = traj.get("expect_group_by") or []
     gb_used = _used_group_by(state)
@@ -724,7 +759,9 @@ def judge(traj, state):
     qms_ok_n = 0
     qms_errs = []
     for e in state.get("evidence") or []:
-        if not isinstance(e, dict) or e.get("tool") != "create_work_order":
+        if not isinstance(e, dict) or e.get("tool") != "work_order":
+            continue
+        if str((e.get("args") or {}).get("action") or "") != "create":
             continue
         d = _result_dict(e.get("result")) or {}
         if d.get("error"):
@@ -740,7 +777,8 @@ def judge(traj, state):
     # 只对"这条用例本来就要求建单"生效。别的用例模型自己多调一次建单失败，
     # 不该顺手把它整条豁免掉——那会变成"只要调过建单，落点漏了也不判"。
     qms_waive = bool(qms_env) and not qms_fake \
-        and ("create_work_order" in expect or any("WO-" in w for w in req))
+        and (any(str(t).startswith("work_order:create") for t in expect)
+             or any("WO-" in w for w in req))
     # 豁免只针对 QMS 造成的两处：结论落点（没有 WO- 可写）与 WO- 这个必含项。
     # 别的落点（比如"必须提到某台设备"）不跟着一起放。
     req_miss_waived = [w for w in req_miss if qms_waive and "WO-" in w]
@@ -980,7 +1018,7 @@ def judge(traj, state):
     # 只算**查到了**的那几次：CX-106 这类「查无此设备」的调用本来就没有行可回指，
     # 把它算成「工具侧没接上」是假报（第一次全量里就这么误报了一条）。
     prof_ok = [e for e in (state.get("evidence") or [])
-               if isinstance(e, dict) and e.get("tool") == "query_device_profile"
+               if isinstance(e, dict) and e.get("tool") == "inspect_device"
                and "device_not_found" not in str(e.get("result") or "")]
     fact_refs_missing = bool(prof_ok and not (state.get("fact_refs") or []))
     if parse_fail_n:

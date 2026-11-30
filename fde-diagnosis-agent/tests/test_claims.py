@@ -6,6 +6,7 @@
 """
 
 import json
+import re
 import unittest
 
 from app.graph import claims
@@ -17,8 +18,69 @@ def ev(tool, obj, sig=""):
     return {"tool": tool, "result": tag + json.dumps(obj, ensure_ascii=False), "sig": sig}
 
 
+
+_OLD_TOOL = {
+    "query_device_profile": ("inspect_device", "profile"),
+    "query_defect_log": ("inspect_device", "defect"),
+    "query_calibration": ("inspect_device", "calibration"),
+    "query_light_usage": ("inspect_device", "light"),
+    "query_work_order": ("work_order", None),
+    "create_work_order": ("work_order", None),
+}
+_REF_RE = re.compile(r"^(query_[a-z_]+|create_work_order)(\{[^}]*\})?(#.+)?$")
+
+
+def _new_ref(ref):
+    if not isinstance(ref, str):
+        return ref
+    m = _REF_RE.match(ref)
+    if not m or m.group(1) not in _OLD_TOOL:
+        return ref
+    name, aspect = _OLD_TOOL[m.group(1)]
+    sig, tail = m.group(2) or "", m.group(3) or ""
+    if aspect and tail.startswith("#"):
+        tail = "#" + aspect + "." + tail[1:]
+    return name + sig + tail
+
+
+def _new_doc(doc):
+    if isinstance(doc, str):
+        try:
+            obj = json.loads(doc)
+        except ValueError:
+            return doc          # 纯文本结论（含空串）原样过，判定在 verify_final 里
+    else:
+        obj = doc
+    if not isinstance(obj, dict):
+        return obj if isinstance(doc, dict) else doc
+    for c in obj.get("claims") or []:
+        if isinstance(c, dict) and "ref" in c:
+            c["ref"] = _new_ref(c["ref"])
+    return obj
+
+
+def _new_ev(evs):
+    out = []
+    for e in evs or []:
+        e2 = dict(e)
+        tool = e.get("tool")
+        if tool in _OLD_TOOL:
+            name, aspect = _OLD_TOOL[tool]
+            obj = claims._load_obj(e)
+            if aspect and isinstance(obj, dict) and aspect not in obj:
+                e2["result"] = f"[{name}] " + json.dumps({aspect: obj}, ensure_ascii=False)
+            e2["tool"] = name
+        out.append(e2)
+    return out
+
+
+
 def run(doc, evs, **kw):
     """跑一次完整判定：doc 既是 final_raw 也是字符串形态。"""
+    # 8 个工具合成 4 个之后，这些用例的 ref 仍写着旧工具名与扁平路径。
+    # 它们测的是规则本身（值比对、路径缺失、oob 分类），所以在门口转一次。
+    doc = _new_doc(doc)
+    evs = _new_ev(evs)
     text = doc if isinstance(doc, str) else json.dumps(doc, ensure_ascii=False)
     return claims.verify_final(doc, text, evs, **kw)
 
@@ -128,8 +190,8 @@ class ParseTest(unittest.TestCase):
 
 class VerifyFinalTest(unittest.TestCase):
     def test_empty_final_falls_back_with_tool_names(self):
-        out = run("", [], tool_names=["query_device_profile"])
-        self.assertIn("query_device_profile", out["final_text"])
+        out = run("", [], tool_names=["inspect_device"])
+        self.assertIn("inspect_device", out["final_text"])
         self.assertEqual(out["blocked"], [])
         self.assertEqual(out["final_len"], len(out["final_text"]))
 

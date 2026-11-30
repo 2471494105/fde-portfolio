@@ -92,6 +92,8 @@ def _sig_matches(model_sig, cand_sig):
     return True
 # 取不到值的哨兵。用独立对象而不是 None：字段值本身可能就是 null，
 # 两者必须能分开——"字段不存在"和"字段就是空"是两件事。
+_ASPECTS = ("profile", "defect", "calibration", "light")
+
 _MISS = object()
 
 
@@ -182,7 +184,7 @@ def _get_path(obj, path):
 def _unresolvable_refs(refs, state):
     """建单前核对每一条证据引用是否真的指得到东西。返回问题列表，空 = 全部可解析。
 
-    为什么放在 act 层而不是 create_work_order 里：工具实现拿不到 state，
+    为什么放在 act 层而不是 work_order(action=create) 里：工具实现拿不到 state，
     只看得到参数。而"这条 ref 指向的字段到底存不存在"必须对着本轮 evidence 才算得出来。
     放在工具里最多校验格式——格式写对、内容是编的，照样通过，工单就带着假证据发出去。
     那是唯一一个会离开本系统的产物，不能只验格式。
@@ -206,7 +208,7 @@ def _unresolvable_refs(refs, state):
         if not m:
             problems.append(
                 f"证据引用「{s}」格式不对：应写「工具名#字段路径」"
-                f"（例如 query_defect_log#groups[0].rate），不要写自然语言复述")
+                f"（例如 inspect_device#defect.groups[0].rate），不要写自然语言复述")
             continue
         tool, sig_g, path = m.group(1), (m.group(2) or ""), m.group(3)
         sig = sig_g[1:-1] if sig_g else ""
@@ -665,7 +667,7 @@ def _render_claims(doc):
             continue
         # 出处标记要跟着这句话走。只记在报告里，用户看到的就是一个没有出处的数字——
         # 而"看得到出处"才是这套契约对用户的全部意义。
-        # 标的是工具名不是编号：用户看到 [query_device_profile] 能直接对上是哪次查询，
+        # 标的是工具名不是编号：用户看到 [inspect_device] 能直接对上是哪次查询，
         # 看到 [7] 还得自己去数第七次调了哪个工具。
         ref = str(c.get("ref") or "")
         m = _REF_PAT.match(ref)
@@ -1012,7 +1014,7 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
         if not m:
             stats["ref_bad"] += 1
             _fail("ref_format",
-                  f"{text}（出处格式错:{ref}，应写 工具名#字段路径，如 query_device_profile#maintenance_cycle_days）")
+                  f"{text}（出处格式错:{ref}，应写 工具名#字段路径，如 inspect_device#profile.maintenance_cycle_days）")
             continue
         tool, sig_g, path = m.group(1), (m.group(2) or ""), m.group(3)
         sig = sig_g[1:-1] if sig_g else ""
@@ -1032,7 +1034,18 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                 _fail("tool_unknown", f"{text}（出处写了不存在的工具名 {tool}）")
             continue
 
-        # 参数指纹优先：模型写了 `query_defect_log{group_by=defect}#...`，
+        # 合并成一个工具之后，"这一面本轮没查"与"字段名写错"必须分开：
+        # 只查了 profile、claim 却引 light.brightness_history，那是本轮视野里
+        # 根本没有这块返回（标灰放行），不是模型编了字段（判死）。
+        aspect = path.split(".", 1)[0] if "." in path else ""
+        if aspect in _ASPECTS and not any(
+                isinstance(_load_obj(x), dict) and aspect in _load_obj(x)
+                for x in cands):
+            stats["cite_oob"] += 1
+            blocked.append(f"{text}（{tool} 本轮没查 {aspect} 这一面）")
+            continue
+
+        # 参数指纹优先：模型写了 `inspect_device{group_by=defect}#defect...`，
         # 就只在"按缺陷分组那次"的返回里找，不再和"按工位那次"混着比。
         #
         # 注意这里**只收窄、不排除**：指纹匹配不上时退回全部候选，按值继续判。

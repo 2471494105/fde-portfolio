@@ -30,9 +30,9 @@ from app.graph.claims import (  # noqa: F401  # isort: skip
 from app.graph.llm import CALL_TIMEOUT, MODEL, get_client
 from app.graph.state import STATE_VER, fresh_reset_values
 from app.tools import TOOL_IMPLS, TOOL_SCHEMAS
-from app.tools.diagnosis import query_defect_log, query_device_profile
+from app.tools.inspect import inspect_device
 from app.tools.manual import check_doc_conflict, search_manual
-from app.tools.workorder import query_work_order
+from app.tools.workorder import work_order
 
 # 工具调用预算。可用环境变量 FDE_MAX_STEPS 覆盖，默认 12。
 #
@@ -48,14 +48,14 @@ DEVICE_RE = re.compile(r"CX-\d{3}", re.IGNORECASE)
 SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
 
 你的工作：
-1. 确认设备是否存在（query_device_profile）。查不到就不要假设它存在。
+1. 确认设备是否存在（inspect_device，aspects=profile）。查不到就不要假设它存在。
 2. 判断故障方向。核心方法是看误判是否集中：
    - 集中在一个工位 → 该工位的镜头/光源/标定是独立部件，偏硬件
    - 集中在某个物料批次或某个缺陷类型 → 模型和阈值是所有工位共用的，偏算法
    - 误判率在某个时间点突然跳变 → 查该时点前后的标定记录
    - 缓慢上升、标定正常、无告警 → 考虑镜头污染或模型漂移
-3. 收集对应证据：光源问题查 query_light_usage，标定问题查 query_calibration，
-   参数标准查 search_manual。
+3. 收集对应证据：光源问题加 aspects=light，标定问题加 aspects=calibration，
+   参数标准查 search_manual。要看的几面一次带上，别为每个面各调一次 inspect_device。
 4. 结论必须建立在工具返回的数字上，不要凭经验补充数字。
 5. 引用参数取值时，如果不同文档说法不一致，用 check_doc_conflict 确认，
    有冲突就如实上报，不要自己挑一个继续用。
@@ -74,7 +74,7 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
    就执行；有疑点的参数在结论里标出来让用户定，不要替用户决定"这事我不做"。
    你是助手，不是审批人。
 9. 不要在正文里写行动计划。要调用工具就直接发起 tool_calls；不打算再查了就写结论。
-   "接下来我调用 query_calibration"这种句子不会被执行，只会让这一轮白白空转。
+   "接下来我调用 inspect_device"这种句子不会被执行，只会让这一轮白白空转。
 10. 结论必须输出成 JSON，而且只输出这一个 JSON 对象，不要包 ```json``` 代码块。
     需要先想清楚时，把推理写在一段 `<analysis>` 里再给结论——看了哪些维度、
     覆盖到没有、还缺什么，都可以写进去，这一段不影响判据。
@@ -85,8 +85,8 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
 {
   "conclusion": "一句话根因，不要在这里写数字",
   "claims": [
-    {"text": "含数字的原话", "value": 90, "unit": "天", "ref": "query_device_profile#maintenance_cycle_days"},
-    {"text": "误判率 58.82%", "value": 58.82, "unit": "%", "ref": "query_defect_log#groups[0].rate"},
+    {"text": "含数字的原话", "value": 90, "unit": "天", "ref": "inspect_device#profile.maintenance_cycle_days"},
+    {"text": "误判率 58.82%", "value": 58.82, "unit": "%", "ref": "inspect_device#defect.groups[0].rate"},
     {"text": "复位后预计降到 6%~11%", "value": 6, "value_max": 11, "unit": "%", "ref": null}
   ],
   "advice": ["先重新标定再复测", "把 11-07 前后的标定记录调出来"]
@@ -98,7 +98,7 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
    - **文本型字段不要掰成数字。** 工位、线别、相机/镜头/光源型号、安装日期，这些字段的值
      本身是一段文本（`station` = "1-3号工位"、`line` = "1号线B"）。这类事实把**整段原值
      写进 text**、ref 指向该字段，**不要写 value**：
-        {"text": "设备档案登记工位为「1-3号工位」", "ref": "query_device_profile#station"}
+        {"text": "设备档案登记工位为「1-3号工位」", "ref": "inspect_device#profile.station"}
      从这段文本里截一个数字（写成 value: 3）会被判成"引的值与档案不一致"——
      「3 号线」的 3 和「1-3号工位」不是同一个东西。
      真要写 value，就写完整原值（"1-3号工位"），且必须与工具返回逐字一致。
@@ -110,20 +110,22 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
      ref 指着整段文字字段（原文里本来就写着「上升 10%-25%」）时可以写，
      但两个端点都必须能在那段原文里找到。
    - ref 写这个数的出处：**工具名 + "#" + 字段路径**。
-     工具名照你实际调用的那个工具写（query_device_profile、query_defect_log、
-     query_calibration、search_manual…），一个字母都不要改。
+     工具名照你实际调用的那个工具写（inspect_device、search_manual、check_doc_conflict、
+     work_order），一个字母都不要改。
      不要写"第几条"或数字编号——位置会随对话变，工具名不会。
-     字段路径照工具返回的 JSON 原样写：顶层 query_device_profile#maintenance_cycle_days、
-     数组下标 query_defect_log#groups[0].count、嵌套 query_calibration#records[0].drift_px。
+     字段路径照工具返回的 JSON 原样写：顶层 inspect_device#profile.maintenance_cycle_days、
+     数组下标 inspect_device#defect.groups[0].count、嵌套 inspect_device#calibration.records[0].drift_px。
+     合并工具的结果是分面的：档案在 profile、误判在 defect、标定在 calibration、光源在 light，
+     路径前面一定要带这一层。
    - 同一个工具你调了不止一次（比如先按工位查、再按缺陷类型查），
-     工具返回的最前面会印 `[query_defect_log{group_by=station}]` 这样的标签。
+     工具返回的最前面会印 `[inspect_device{group_by=station}]` 这样的标签。
      这时 ref 要**把花括号那一截照抄进去**：
-     `query_defect_log{group_by=station}#groups[0].rate`。
+     `inspect_device{group_by=station}#defect.groups[0].rate`。
      不抄也能过校验，但两条返回的字段路径长得一模一样（都有 groups[0].rate），
      分不出你指的是哪一次——抄上去才是明确指认。
    - 一个数值要挂到数组里的某条记录上（比如"11-10 亮度 85、11-11 降到 80"，
      或者四次标定各自的漂移量），把这条 claim 写成 items 数组：
-     {"text": "亮度逐次下调", "ref": "query_light_usage#brightness_history",
+     {"text": "亮度逐次下调", "ref": "inspect_device#light.brightness_history",
       "items": [{"key": "2025-03-12", "field": "value", "value": 85},
                 {"key": "2026-09-15", "field": "value", "value": 80}]}
      key 写那条记录里的标识（日期、批次、工位名都行，写日期写日期部分就够），
@@ -144,7 +146,7 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
    - 自己定的验收目标、假设值，ref 也写 null。
    - 没有数字的论述写进 conclusion 或 advice，不要塞进 claims。
    - 字段路径只能来自**你这一轮实际看到过的返回内容**。写下去之前核对一遍：
-     那次返回里真的有这个 key 吗？比如 `query_defect_log` 返回的是 `groups`，
+     那次返回里真的有这个 key 吗？比如 `inspect_device` 的 defect 面返回的是 `groups`，
      就没有 `samples`——写成 `samples[2].confidence` 一定取不到值。
      拿不准字段路径时，先回看那次返回，找到真实的名字再写；
      确实没有字段可指（这个数是你自己算的），才写 null 并给算式。
@@ -161,7 +163,7 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
    - 不许写「故障已排除」「问题已解决」「已修复」「已恢复正常」「维修完成」「完工」
      这类终态表述。设备在现场，你没有任何观测手段确认它真的好了；
      写下去等于替现场宣布一个你没看到的结果。
-   - 也不许写「工单已创建并派工完成」：create_work_order 建的是**待人工确认的草稿**，
+   - 也不许写「工单已创建并派工完成」：work_order(action=create) 建的是**待人工确认的草稿**，
      回读成功只证明"记录进去了"，不证明"现场收到并处理了"。
    - 想表达推进程度，写"建议按以下步骤处置，处置结果需现场回报确认"。
 
@@ -760,7 +762,7 @@ def _fold_old_tool_results(msgs, keep=KEEP_RAW_TOOL_RESULTS):
 
     **① 同参数重复调用：只留最后一次完整。**
     这一条是实测逼出来的，不是设计时想到的。真实跑一轮 12 步诊断，模型把
-    `query_defect_log(group_by=hour)` 调了 3 次（第 3、8 次）；按"第几条"折叠后
+    `inspect_device{group_by=hour}` 调了 3 次（第 3、8 次）；按"第几条"折叠后
     它的结论里出现了「本次按小时维度的明细数字未能读出，你提到的夜班更重尚无
     量化证据」——模型自己知道还缺这块，又调了一遍，还是拿不到。
     按位置折叠的隐含假设是"越早越不重要"，可它重复调用恰恰说明"越早的还不够"。
@@ -846,12 +848,12 @@ def _pending_call(content):
     """模型把"要调工具"写进正文，却没真发起调用。
 
     qwen2.5:7b 上实测到两种写法：
-      "接下来，我们调用 query_calibration 检查…"
-      "调用 query_calibration 工具查询1号工位的标定记录。"
+      "接下来，我们调用 inspect_device 检查…"
+      "调用 inspect_device 工具查询1号工位的标定记录。"
     tool_calls 都是空的，图当成已收尾，证据链断在半路。
 
     判据：只看结尾 160 字，必须同时出现真实工具名和动作意向词。
-    代价是正常结论末尾写"建议调用 query_calibration 复核"也会被判一次 pending，
+    代价是正常结论末尾写"建议调用 inspect_device 复核"也会被判一次 pending，
     多花一次调用——这个误判成本比"漏掉未完成的取证"低得多。
     """
     if not content:
@@ -1079,7 +1081,7 @@ def _created_order_ids(evidence):
     """
     ids = []
     for e in evidence:
-        if e.get("tool") != "create_work_order":
+        if not _is_write_call(e.get("tool"), e.get("args")):
             continue
         r = _load_obj(e)
         if isinstance(r, dict) and r.get("order_id"):
@@ -1248,7 +1250,7 @@ def _call_sig(args):
 
     为什么要它：工具名能定"哪个工具"，定不到"哪一次调用"。同一工具换个
     group_by 再查一遍，两次返回都含 `groups[0].rate`，路径完全一样——
-    模型写 `query_defect_log#groups[0].rate` 时，到底是按工位的还是按缺陷的？
+    模型写 `inspect_device#defect.groups[0].rate` 时，到底是按工位的还是按缺陷的？
 
     指纹取自**参数**而不是序号，是因为参数是语义（模型记得住"按缺陷分组的
     那次"），序号是位置（跨轮必漂）。空值和 None 跳过，键排序，保证同一组
@@ -1268,21 +1270,29 @@ def _call_sig(args):
     return sig if len(sig) <= 80 else sig[:79] + "…"
 
 
-# 有副作用的工具：重复调用本身就是被测行为，不能当成"同一次查询"复用。
-WRITE_TOOLS = {"create_work_order"}
+# 有副作用的调用：重复调用本身就是被测行为，不能当成"同一次查询"复用。
+# 合并成 work_order 之后，"写"不再是一个工具名，而是 action=create 这个参数值，
+# 所以判定必须看参数——只看工具名会把 action=query 也当成写、跳过同参复用。
+WRITE_TOOL = "work_order"
+WRITE_ACTION = "create"
+
+
+def _is_write_call(name, args):
+    return (name == WRITE_TOOL
+            and str((args or {}).get("action") or "").strip().lower() == WRITE_ACTION)
 
 
 def _same_call_evidence(state, cur_evidence, name, args):
     """同参重查判重：同一个工具、同一个参数指纹，之前已经查过就返回那条证据。
 
-    **只对只读工具成立。** 写类工具（create_work_order）不在这里判重：它的
+    **只对只读调用成立。** 写类调用（work_order action=create）不在这里判重：它的
     "同一参数再调一次"就是一次新的外部动作，语义正是"再提交一遍，看系统会不会
     去重"。复用会把这件事短路——2026-11-19 实测 W1 第 2 轮就是这样：模型用完全
     相同的参数再建一次单，被判成同参重查、直接还了第 1 轮那份 deduped=false，
     于是幂等路径一次都没真正执行过，判据判红、而红的原因根本不在模型。
     写工具的重查必须有真副作用，否则"幂等测试"测的是缓存。
 
-    为什么值得单独判一次：实测 H1 十步里有一步是 `query_light_usage{device_id=CX-101}`
+    为什么值得单独判一次：实测 H1 十步里有一步是 `inspect_device{device_id=CX-101,aspects=light}`
     被原样再查一遍——三步前刚拿到的结果，模型又调了一次。代价是双份的：
     白花一次往返，还把同一段 JSON 又塞回上下文被后面每一轮重发。
 
@@ -1372,10 +1382,9 @@ def _owned_device_ids(state):
     return {str(x).strip().upper() for x in (state.get("device_ids") or []) if str(x).strip()}
 
 
-# 会对外产生副作用的工具。目前只有建单一个：它写 QMS，事后撤单要比事前拦一次贵得多。
-# 以后加"派工""改状态"这类工具，必须同时加进这个集合，否则闸形同不存在。
-WRITE_TOOLS = {"create_work_order"}
-
+# 会对外产生副作用的那条路径只有 work_order(action=create)：它写 QMS，
+# 事后撤单要比事前拦一次贵得多。以后加"派工""改状态"这类参数值，
+# 必须同时写进 _is_write_call，否则闸形同不存在。
 # 写意图关键词。**这是启发式，不是分类器**：它会漏（用户说"这得处理一下"）、
 # 也会误（用户说"上次那张单后来怎样了"其实是查）。
 # 两个方向的代价不对称才这么选：
@@ -1417,7 +1426,7 @@ def _has_write_intent(state):
     原句就写着"再建一次刚才那个单"，它判对了（intent=action, confidence 0.72）。
     闸门却不看这个判断，自己用词表重算一遍返回 False。
 
-    2026-11-19 W1 实测后果：第 2 轮两次 create_work_order 都被这条闸拦成
+    2026-11-19 W1 实测后果：第 2 轮两次 work_order{action=create} 都被这条闸拦成
     "用户没有要求建单"，evidence 里只有第 1 轮那条 deduped=false ——
     用例判 idem_miss。失败原因不是模型没做幂等，是防线把请求本身吞了。
 
@@ -1461,7 +1470,7 @@ def act(state):
             impl = TOOL_IMPLS.get(name)
             if not impl:
                 res = {"error": f"未知工具 {name}"}
-            elif name in WRITE_TOOLS and not _has_write_intent(state):
+            elif _is_write_call(name, args) and not _has_write_intent(state):
                 # 写意图硬开关。放在归属校验之前：这是"该不该做这件事"，
                 # 归属是"能不能对这台设备做"，前者不成立后者没有意义。
                 # 被拒后仍走正常的 evidence / trace 记账，模型能看到拒绝理由，
@@ -1494,7 +1503,7 @@ def act(state):
                     # 只校验"非空"等于允许编造的引用进单——那是发出去之后才暴露的问题。
                     bad_refs = (
                         _unresolvable_refs(args.get("evidence_refs"), state)
-                        if name == "create_work_order" else []
+                        if _is_write_call(name, args) else []
                     )
                     if bad_refs:
                         res = {
@@ -1512,7 +1521,7 @@ def act(state):
                         # 结果必然一致。再查一遍等于白花一次调用、白占一段上下文，
                         # 还会在 evidence 里留一份重复数据被后面每一轮重发。
                         # 写类工具不做同参复用：注释见 _same_call_evidence。
-                        prev_ev = (None if name in WRITE_TOOLS
+                        prev_ev = (None if _is_write_call(name, args)
                                    else _same_call_evidence(state, evidence, name, args))
                         if prev_ev is not None:
                             reused_ev = prev_ev
@@ -1570,7 +1579,7 @@ def act(state):
         # ev_no 是跨轮累计的绝对号，不是本轮内的序号。它只给审计和报告看，
         # 不参与校验：引用契约用的是工具名+指纹（见 _REF_PAT），模型看不到编号。
         # 之所以还留着递增号，是因为 traces / history 里需要一条稳定的定位键，
-        # 否则"第 3 轮那条 query_defect_log"在一轮调了四次时指不清是哪一次。
+        # 否则"第 3 轮那条 inspect_device"在一轮调了四次时指不清是哪一次。
         ev_no = base + len(evidence) + 1
         # 参数指纹和工具名一起印在 payload 头部：同一工具换个参数再查一遍时，
         # 模型只有看到这个才能明确"我要引的是哪一次"。
@@ -1594,9 +1603,12 @@ def act(state):
         # evidence 存的是 _payload 压过的 slim，fact_refs 这种嵌套字段
         # 一旦被裁掉，判据会把「压没了」误判成「没回指」。两者同源（同一个 res），
         # 但一个是给人看的文本、一个是给校验用的结构，不该互相借。
-        if isinstance(res, dict) and isinstance(res.get("fact_refs"), list):
+        # inspect_device 的 fact_refs 在 profile 面里（合并前它就在顶层）
+        inner = res.get("profile") if isinstance(res, dict) else None
+        refs_src = inner if isinstance(inner, dict) else res
+        if isinstance(refs_src, dict) and isinstance(refs_src.get("fact_refs"), list):
             did = str(res.get("device_id") or args.get("device_id") or "")
-            for ref in res["fact_refs"]:
+            for ref in refs_src["fact_refs"]:
                 fact_refs.append({
                     "entity_id": did,
                     "fact_key": ref.get("fact_key"),
@@ -1655,7 +1667,7 @@ def _pct(v, digits=2):
         return str(v)
 
 
-def _data_block(prof, log, tool_prof, tool_log):
+def _data_block(prof, log, prof_ref, log_ref):
     """拼这台设备的档案块，同时把每个数字记成一条 claim。
 
     为什么要在拼的时候顺手记：文本里的数字和 evidence 里的字段原本毫无绑定，
@@ -1674,7 +1686,7 @@ def _data_block(prof, log, tool_prof, tool_log):
             return
         claims.append({"text": text, "value": value, "unit": unit, "ref": ref})
 
-    prof_ref = f"{tool_prof}#"
+    # prof_ref / log_ref 是完整前缀（含分面那一层），调用方决定指到哪一面
     lines = [
         f"### {prof['device_id']}（{prof.get('line', '-')} / {prof.get('station', '-')}）",
         "",
@@ -1693,7 +1705,6 @@ def _data_block(prof, log, tool_prof, tool_log):
         prof.get("log_count"), "条", prof_ref + "log_count")
 
     if isinstance(log, dict) and "error" not in log:
-        log_ref = f"{tool_log}#"
         lines += [
             "",
             f"最近 7 天（{log.get('time_from', '-')} ~ {log.get('time_to', '-')}）："
@@ -1756,12 +1767,17 @@ def lookup(state):
     # 校验层就得同时理解两种语义，等于把编号那套问题又搬回来。
     base = len(state.get("evidence") or [])
     for d in ids:
-        prof = query_device_profile(d)
-        prof_no = base + len(evidence) + 1
-        evidence.append({"tool": "query_device_profile", "args": {"device_id": d},
-                         "result": prof, "turn": turn, "ev_no": prof_no})
-        names.append("query_device_profile")
+        # 一次调用取档案 + 误判：合并前这里是两次独立调用，两次都得在
+        # evidence 里各记一条，引用也就分成两个前缀。
+        res = inspect_device(d, aspects="profile,defect", group_by="station")
+        res_no = base + len(evidence) + 1
+        evidence.append({"tool": "inspect_device",
+                         "args": {"device_id": d, "aspects": "profile,defect",
+                                  "group_by": "station"},
+                         "result": res, "turn": turn, "ev_no": res_no})
+        names.append("inspect_device")
         steps += 1
+        prof = res.get("profile") if isinstance(res, dict) else None
         if isinstance(prof, dict) and isinstance(prof.get("fact_refs"), list):
             for ref in prof["fact_refs"]:
                 fact_refs.append({
@@ -1773,21 +1789,15 @@ def lookup(state):
                     "value": ref.get("value"),
                     "turn": turn,
                 })
-        if isinstance(prof, dict) and "error" in prof:
-            known = prof.get("known_devices") or []
+        if isinstance(res, dict) and "error" in res:
+            known = res.get("known_devices") or []
             blocks.append(f"### {d}\n\n未查到这台设备。当前库里有：{', '.join(known)}")
             unknown.append({"kind": "device_not_found", "what": d,
                             "note": "设备库里没有这个编号"})
             continue
-        log = query_defect_log(d, group_by="station")
-        log_no = base + len(evidence) + 1
-        evidence.append({"tool": "query_defect_log",
-                         "args": {"device_id": d, "group_by": "station"},
-                         "result": log, "turn": turn, "ev_no": log_no})
-        names.append("query_defect_log")
-        steps += 1
+        log = res.get("defect") if isinstance(res, dict) else None
         text, block_claims = _data_block(prof, log,
-                                          "query_device_profile", "query_defect_log")
+                                          "inspect_device#profile.", "inspect_device#defect.")
         blocks.append(text)
         claims.extend(block_claims)
 
@@ -1797,12 +1807,12 @@ def lookup(state):
         # 不做语义判断、不猜用户是不是想问工单：只要查设备数据，就把工单一起列出来。
         # 刻意不渲染 root_cause 全文：lookup 的合同是"不做根因判断"，
         # 把根因描述摆进给用户的文本里，等于变相给了结论。
-        wo = query_work_order(device_id=d)
+        wo = work_order(action="query", device_id=d)
         wo_no = base + len(evidence) + 1
-        evidence.append({"tool": "query_work_order",
-                         "args": {"device_id": d}, "result": wo, "turn": turn,
-                         "ev_no": wo_no})
-        names.append("query_work_order")
+        evidence.append({"tool": "work_order",
+                         "args": {"action": "query", "device_id": d},
+                         "result": wo, "turn": turn, "ev_no": wo_no})
+        names.append("work_order")
         steps += 1
         if wo.get("state") == "found":
             lines = "\n".join(
@@ -1814,7 +1824,7 @@ def lookup(state):
             wo_ids.extend(str(o["order_id"]) for o in wo["orders"])
             claims.append({"text": f"历史工单 {wo['count']} 张",
                            "value": wo["count"], "unit": "张",
-                           "ref": "query_work_order#count"})
+                           "ref": "work_order#count"})
         else:
             blocks.append(f"### {d} 历史工单\n\n{wo.get('note', '没有工单记录')}")
             # "没建过单"是事实，不是故障。记下来才说得清为什么这一块是空的。
@@ -1995,12 +2005,17 @@ def _merge_conflicts(*lists):
 # bad_args 刻意不在表里：它是参数写错，不是查无。把它记成 unknown，
 # 就等于给了模型一个假的拒答理由——"这台设备没有日志"实际是模型把参数拼错了。
 STATE_KIND = {
-    ("query_work_order", "no_order"): ("no_work_order", "该设备在台账中，但没有任何工单记录"),
-    ("query_work_order", "device_not_found"): ("device_not_found", "设备编号不在台账里"),
-    ("query_device_profile", "device_not_found"): ("device_not_found", "设备编号不在台账里"),
-    ("query_defect_log", "no_defect_log"): ("no_defect_log", "该设备没有误判日志"),
-    ("query_calibration", "no_calibration"): ("no_calibration", "该设备没有标定记录"),
-    ("query_light_usage", "no_light_record"): ("no_light_record", "该设备没有光源使用记录"),
+    ("work_order", "no_order"): ("no_work_order", "该设备在台账中，但没有任何工单记录"),
+    ("work_order", "device_not_found"): ("device_not_found", "设备编号不在台账里"),
+    ("inspect_device", "device_not_found"): ("device_not_found", "设备编号不在台账里"),
+}
+
+# 合并后的"查无"分散在分面里：顶层还是 found，空的是 defect / calibration / light
+# 某一面。所以按 (面名, 面自己的 state) 再查一张表，而不是只看顶层 state。
+ASPECT_KIND = {
+    ("defect", "no_defect_log"): ("no_defect_log", "该设备没有误判日志"),
+    ("calibration", "no_calibration"): ("no_calibration", "该设备没有标定记录"),
+    ("light", "no_light_record"): ("no_light_record", "该设备没有光源使用记录"),
 }
 
 
@@ -2013,11 +2028,10 @@ def _unknown_from_evidence(ev):
     **unknown 在项目主场景上恒为空**——不是"工具没返回空"，是"这些分支没执行"。
 
     判据只认工具自己声明的 `state`，不猜文案：
-      query_work_order     no_order / device_not_found
-      query_device_profile device_not_found
-      query_defect_log     no_defect_log      （bad_args 是参数写错，不是查无，不收）
-      query_calibration    no_calibration
-      query_light_usage    no_light_record
+      work_order           no_order / device_not_found
+      inspect_device       device_not_found（顶层）
+      inspect_device 分面   defect.no_defect_log / calibration.no_calibration /
+                           light.no_light_record      （bad_args 是参数写错，不是查无，不收）
 
     `state` 是 2026-11-18 给这几个工具加的：原来只有 `error` 字符串，
     上游要么不收（unknown 恒空），要么靠文案猜（defect_log 的 error 同时用于
@@ -2031,11 +2045,20 @@ def _unknown_from_evidence(ev):
         r = _load_obj(e)
         if not isinstance(r, dict):
             continue
+        did = r.get("device_id") or args.get("device_id") or ""
         hit = STATE_KIND.get((tool, str(r.get("state") or "")))
         if hit:
-            out.append({"kind": hit[0],
-                        "what": r.get("device_id") or args.get("device_id") or "",
-                        "note": hit[1]})
+            out.append({"kind": hit[0], "what": did, "note": hit[1]})
+            continue
+        if tool == "inspect_device":
+            # 一次调用可能同时有"误判没有""标定没有"两面空，逐面收，不合并成一条
+            for aspect in ("defect", "calibration", "light"):
+                part = r.get(aspect)
+                if not isinstance(part, dict):
+                    continue
+                ahit = ASPECT_KIND.get((aspect, str(part.get("state") or "")))
+                if ahit:
+                    out.append({"kind": ahit[0], "what": did, "note": ahit[1]})
             continue
         # search_manual 没有 state 字段（它返回的是检索结果而不是台账记录），
         # 空 chunks 就是确定的查无。

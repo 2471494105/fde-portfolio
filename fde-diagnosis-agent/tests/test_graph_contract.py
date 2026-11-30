@@ -145,23 +145,42 @@ class _ToolStub:
 
     def install(self):
         impls = {
-            "query_device_profile": lambda *a, **kw: (self.calls.append(("query_device_profile", kw)) or dict(PROF)),
-            "query_defect_log": lambda *a, **kw: (self.calls.append(("query_defect_log", kw)) or dict(LOG)),
-            "search_manual": lambda *a, **kw: (self.calls.append(("search_manual", kw)) or
-                                           {"chunks": [{"source_doc": "视觉检测作业指导书 v2",
-                                                        "section": "3.2 标定", "text": CHUNK_TEXT}]}),
-            "check_doc_conflict": lambda *a, **kw: (self.calls.append(("check_doc_conflict", kw)) or
-                                                {"param_name": kw.get("param_name"), "has_conflict": False, "conflicts": []}),
-            "query_work_order": lambda *a, **kw: (self.calls.append(("query_work_order", kw)) or
-                                              {"orders": [], "total": 0}),
-            "query_calibration": lambda *a, **kw: (self.calls.append(("query_calibration", kw)) or
-                                               {"records": [], "total": 0}),
-            "query_light_usage": lambda *a, **kw: (self.calls.append(("query_light_usage", kw)) or
-                                               {"hours": 0, "records": []}),
-            "create_work_order": lambda *a, **kw: (self.calls.append(("create_work_order", kw)) or
-                                               {"ok": True, "work_order_id": "WO-TEST-1"}),
+            "inspect_device": self.inspect,
+            "search_manual": self.search,
+            "check_doc_conflict": self.conflict,
+            "work_order": self.work_order,
         }
         return mock.patch.dict(nodes.TOOL_IMPLS, impls, clear=False)
+
+    def inspect(self, device_id, aspects="", group_by="station", **kw):
+        """合并后的设备状态：按 aspects 只返回被点名的那几面。"""
+        self.calls.append(("inspect_device", kw))
+        want = {a.strip() for a in str(aspects or "").split(",") if a.strip()} or {"profile", "defect"}
+        res = {"device_id": device_id, "state": "found", "aspects": sorted(want)}
+        if "profile" in want:
+            res["profile"] = dict(PROF)
+        if "defect" in want:
+            res["defect"] = dict(LOG)
+        if "calibration" in want:
+            res["calibration"] = {"state": "no_calibration", "records": []}
+        if "light" in want:
+            res["light"] = {"state": "no_light_record", "records": []}
+        return res
+
+    def search(self, *a, **kw):
+        self.calls.append(("search_manual", kw))
+        return {"chunks": [{"source_doc": "视觉检测作业指导书 v2",
+                            "section": "3.2 标定", "text": CHUNK_TEXT}]}
+
+    def conflict(self, *a, **kw):
+        self.calls.append(("check_doc_conflict", kw))
+        return {"param_name": kw.get("param_name"), "has_conflict": False, "conflicts": []}
+
+    def work_order(self, action="query", device_id="", **kw):
+        self.calls.append(("work_order", dict(kw, action=action)))
+        if action == "create":
+            return {"ok": True, "order_id": "WO-TEST-1"}
+        return {"state": "no_order", "count": 0, "orders": [], "note": "没有工单记录"}
 
 
 class GraphContractTest(unittest.TestCase):
@@ -174,8 +193,8 @@ class GraphContractTest(unittest.TestCase):
         tool_patch = self.stub.install()
         with tool_patch, \
              mock.patch.object(nodes, "get_client", return_value=llm), \
-             mock.patch.object(nodes, "query_device_profile", lambda d: dict(PROF)), \
-             mock.patch.object(nodes, "query_defect_log", lambda d, **kw: dict(LOG)), \
+             mock.patch.object(nodes, "inspect_device", self.stub.inspect), \
+             mock.patch.object(nodes, "work_order", self.stub.work_order), \
              mock.patch.object(nodes, "search_manual", lambda *a, **kw: {
                  "chunks": [{"source_doc": "视觉检测作业指导书 v2",
                              "section": "3.2 标定", "text": CHUNK_TEXT}]}), \
@@ -189,18 +208,21 @@ class GraphContractTest(unittest.TestCase):
         understand = json.dumps({"intent": "diagnose", "confidence": 0.92,
                                  "device_ids": ["CX-104"], "phenomenon": "误判率变高"})
         claim = {"text": "整体误判率 12.34%", "value": 12.34, "unit": "%",
-                 "ref": "query_defect_log#false_positive_rate"}
+                 # 合并后误判那一面在 inspect_device 的返回里，路径多一层
+                 "ref": "inspect_device#defect.false_positive_rate"}
         final = json.dumps({"conclusion": "CX-104 整体误判率 12.34%，集中在 1号工位，先查该工位光源。",
                             "claims": [claim]}, ensure_ascii=False)
         llm = FakeLLM(understand, plans=[
-            {"calls": [{"name": "query_device_profile", "args": {"device_id": "CX-104"}}]},
-            {"calls": [{"name": "query_defect_log", "args": {"device_id": "CX-104", "group_by": "station"}}]},
+            # 一次调用取档案 + 误判，这就是合并后模型该有的动作
+            {"calls": [{"name": "inspect_device",
+                        "args": {"device_id": "CX-104", "aspects": "profile,defect",
+                                 "group_by": "station"}}]},
             {"content": final},
         ])
         st = self._invoke("CX-104 误判率突然变高了", llm)
 
         self.assertEqual(st["intent"], "diagnose")
-        self.assertEqual(st["tool_names"], ["query_device_profile", "query_defect_log"])
+        self.assertEqual(st["tool_names"], ["inspect_device"])
         self.assertEqual(st["cite_stats"]["path_ok"], 1)
         self.assertEqual(st["blocked"], [])
         self.assertEqual(st["misquoted"], [])
@@ -217,8 +239,7 @@ class GraphContractTest(unittest.TestCase):
 
         self.assertEqual(st["intent"], "lookup")
         # 档案 + 统计 + 工单：查表会把这三样都摆出来，少一样就是"用户问的没答"
-        self.assertEqual(st["tool_names"],
-                         ["query_device_profile", "query_defect_log", "query_work_order"])
+        self.assertEqual(st["tool_names"], ["inspect_device", "work_order"])
         self.assertIn("保养周期", st["final_text"])
         self.assertIn("180", st["final_text"])
         # 模板自己攒的 claim 必须能通过校验：这条是"程序自产 claims 也用同一套 ref"的契约
@@ -289,10 +310,12 @@ class GraphContractTest(unittest.TestCase):
                                  "device_ids": ["CX-104"], "phenomenon": "误判率变高"})
         final = json.dumps({"conclusion": "整体误判率 12.34%。",
                             "claims": [{"text": "整体误判率 12.34%", "value": 12.34, "unit": "%",
-                                        "ref": "query_defect_log#false_positive_rate"}]},
+                                        "ref": "inspect_device#defect.false_positive_rate"}]},
                            ensure_ascii=False)
         llm = FakeLLM(understand, plans=[
-            {"calls": [{"name": "query_defect_log", "args": {"device_id": "CX-104", "group_by": "station"}}]},
+            {"calls": [{"name": "inspect_device",
+                        "args": {"device_id": "CX-104", "aspects": "defect",
+                                 "group_by": "station"}}]},
             {"content": final},
         ])
 

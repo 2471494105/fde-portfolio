@@ -1,4 +1,9 @@
-"""工具 1-4：设备档案 / 误判日志 / 标定记录 / 光源使用。
+"""工具 1：`inspect_device` —— 这台设备现在什么情况。
+
+四张表（档案 / 误判日志 / 标定记录 / 光源使用）原来各是一个工具，模型要连调三次
+再自己把结果拼起来。这里合成一个意图：「看这台机器」，用 `aspects` 选要看哪几面，
+一次调用把选中的面全部返回。下面的 `_profile` / `_defect_log` / `_calibration` /
+`_light_usage` 是内部实现，不再出现在 schema 里。
 
 设计要点：
 - 时间窗缺省时以"数据最新时间"为基准倒推 7 天，而不是用 now()。
@@ -57,7 +62,7 @@ def _fmt(v):
     return v.strftime("%Y-%m-%d %H:%M:%S") if hasattr(v, "strftime") else v
 
 
-def query_device_profile(device_id: str) -> dict:
+def _device_profile(device_id: str) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT * FROM devices WHERE device_id = %s", (device_id,))
         row = cur.fetchone()
@@ -65,7 +70,7 @@ def query_device_profile(device_id: str) -> dict:
             cur.execute("SELECT device_id FROM devices ORDER BY device_id")
             known = [r["device_id"] for r in cur.fetchall()]
             # state 是给调用方判「这是查无，还是服务挂了」用的。
-            # 只给 error 字符串时，上游只能靠文案猜——而 query_defect_log 的 error
+            # 只给 error 字符串时，上游只能靠文案猜——而 `_defect_log` 的 error
             # 同时用于参数校验失败，猜错就会把「参数写错」记成「库里没有」，
             # 于是拒答依据本身是假的。工具自己声明状态，调用方就不用猜。
             return {"error": f"设备 {device_id} 不存在", "state": "device_not_found",
@@ -119,7 +124,7 @@ def query_device_profile(device_id: str) -> dict:
     }
 
 
-def query_defect_log(device_id: str, time_from: str = "", time_to: str = "",
+def _defect_log(device_id: str, time_from: str = "", time_to: str = "",
                      group_by: str = "hour") -> dict:
     """误判日志按维度聚合。
 
@@ -218,7 +223,7 @@ def query_defect_log(device_id: str, time_from: str = "", time_to: str = "",
     return out
 
 
-def query_calibration(device_id: str, limit: int = 5,
+def _calibration(device_id: str, limit: int = 5,
                       time_from: str = "", time_to: str = "") -> dict:
     limit = max(1, min(int(limit), 20))
 
@@ -334,7 +339,7 @@ def _life_fields(cumulative: int, rated: int):
     return over_hours, remaining, estimate
 
 
-def query_light_usage(device_id: str) -> dict:
+def _light_usage(device_id: str) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT * FROM light_usage WHERE device_id = %s", (device_id,))
         row = cur.fetchone()
@@ -361,3 +366,81 @@ def query_light_usage(device_id: str) -> dict:
         "brightness_history": [{"ts": _fmt(h["ts"]), "value": h["value"]} for h in hist],
         "degradation_estimate": estimate,
     }
+
+
+# ── 对外唯一的面 ────────────────────────────────────────────────────────────
+
+ASPECTS = ("profile", "defect", "calibration", "light")
+
+_ASPECT_NOTE = {
+    "profile": "档案：产线/工位/相机镜头光源型号/安装日期/保养周期/误判条数",
+    "defect": "误判日志：按 group_by 聚合的误判率、样本与整体口径",
+    "calibration": "标定记录：最近几次的时间/漂移量/结果/操作人",
+    "light": "光源：累计点亮时长/额定寿命/超出或剩余/亮度历史",
+}
+
+
+def _parse_aspects(aspects):
+    """解析 aspects；逗号分隔，空 = 全查。返回 (列表, 错误信息)。"""
+    raw = str(aspects or "").strip()
+    if not raw:
+        return list(ASPECTS), None
+    items = [a.strip() for a in raw.split(",") if a.strip()]
+    bad = [a for a in items if a not in ASPECTS]
+    if bad:
+        return None, (f"aspects 只支持 {', '.join(ASPECTS)}；"
+                      f"不认识的：{', '.join(bad)}")
+    return list(dict.fromkeys(items)), None
+
+
+def inspect_device(device_id: str, aspects: str = "", time_from: str = "",
+                   time_to: str = "", group_by: str = "station",
+                   limit: int = 5) -> dict:
+    """看一台设备的当前状态：按 aspects 取选中的几面，一次返回。
+
+    为什么合成一个工具而不是四个（Anthropic《Writing effective tools for agents》，
+    2025-09-11）：
+
+    - 原来模型问「CX-104 误判率为什么变高」要连调 profile→defect→（可能）
+      calibration→（可能）light，每调一次就多一轮往返，还要由模型自己把四份 JSON
+      拼成一个判断。判断方向全靠它记得上一条返回里有什么。
+    - 四张表本来就是「同一台机器」的四个面，不是四个独立意图。按意图分组之后，
+      一次调用就够，拼装发生在程序里而不是模型的上下文里。
+    - `aspects` 让模型显式声明"我要看哪几面"，比"没调那个工具"更容易在 trace 里
+      看出来：漏了标定，是它没选 aspect，不是它选了别的工具。
+
+    参数各自复用原来的函数（SQL、时间窗缺省、三态口径都没改），这里只做编排。
+    """
+    did = str(device_id or "").strip().upper()
+    if not did:
+        return {"state": "bad_args", "error": "device_id 为空，不知道要看哪台",
+                "hint": HINT["bad_args"], "allowed_aspects": list(ASPECTS)}
+
+    wanted, err = _parse_aspects(aspects)
+    if err:
+        return {"state": "bad_args", "device_id": did, "error": err,
+                "hint": HINT["bad_args"], "allowed_aspects": list(ASPECTS)}
+
+    prof = _device_profile(did)
+    if prof.get("state") != "found":
+        # 设备不在台账：另外三面查了也是空，直接把这一条事实交回去
+        out = dict(prof)
+        out["aspects"] = wanted
+        return out
+
+    out = {"device_id": did, "state": "found", "aspects": wanted, "profile": prof}
+    if "defect" in wanted:
+        out["defect"] = _defect_log(did, time_from=time_from, time_to=time_to,
+                                    group_by=group_by)
+    if "calibration" in wanted:
+        out["calibration"] = _calibration(did, limit=limit,
+                                          time_from=time_from, time_to=time_to)
+    if "light" in wanted:
+        out["light"] = _light_usage(did)
+    # 取到了但没有数据的那几面（no_defect_log / no_calibration …）列出来，
+    # 让调用方一眼看到"哪一面是空的"，而不是靠翻四段 JSON 自己找。
+    out["unavailable"] = sorted(
+        k for k in wanted
+        if isinstance(out.get(k), dict) and out[k].get("state") not in (None, "found")
+    )
+    return out

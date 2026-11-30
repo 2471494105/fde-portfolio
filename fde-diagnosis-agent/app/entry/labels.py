@@ -102,18 +102,19 @@ def intent_cn(v) -> str:
     return INTENT_CN.get((v or "").strip(), "")
 
 
-# 工具名也要说人话：query_device_profile 对现场是天书。
+# 工具名也要说人话：inspect_device 对现场是天书。
 # 认不出的原样返回，审计时仍能对上原始工具名（前端 title 里也保留原名）。
 TOOL_CN = {
-    "query_device_profile": "查设备档案",
-    "query_defect_log": "查误判记录",
-    "query_calibration": "查标定记录",
-    "query_light_usage": "查光源使用",
+    "inspect_device": "查设备状态",
     "search_manual": "查手册",
     "check_doc_conflict": "查文档冲突",
-    "query_work_order": "查工单",
-    "create_work_order": "建工单",
+    "work_order": "工单",
 }
+
+# inspect_device 的返回分面：档案 / 误判 / 标定 / 光源。
+# 合并工具之后如果整体当一个 dict 跳过，页面就只剩 device_id 和 state 两行——
+# 所以这一层要在这里拆开，每面按自己的字段名翻译。
+ASPECT_CN = {"profile": "档案", "defect": "误判", "calibration": "标定", "light": "光源"}
 
 
 def tool_cn(name) -> str:
@@ -140,6 +141,8 @@ FIELD_CN = {
     "root_cause_code": "根因归类", "severity": "严重度", "status": "状态",
     "assignee_group": "派给", "created_at": "建单时间", "actions": "处置动作",
     "evidence_refs": "依据引用", "note": "说明",
+    "aspects": "查询面", "unavailable": "没有数据的面",
+    "profile": "档案", "defect": "误判", "calibration": "标定", "light": "光源",
     "query": "检索词", "chunks": "命中片段", "text": "正文", "source_doc": "来源文档",
     "doc_type": "文档类型", "section": "章节", "score": "相似度",
     "param_name": "参数名", "has_conflict": "是否存在冲突", "value_count": "取值种类",
@@ -150,23 +153,20 @@ FIELD_CN = {
 
 # 同名不同义的字段：count 在分组表里是"条数"，在工单查询里是"工单数"
 FIELD_OVERRIDE = {
-    "query_work_order": {"count": "工单数"},
+    "work_order": {"count": "工单数"},
     # 113 是区间内记录总数，27 才是其中被判误判的——两个都叫"误判"会看不明白
-    "query_defect_log": {"total": "记录总数", "false_positive_count": "其中误判"},
+    "inspect_device": {"total": "记录总数", "false_positive_count": "其中误判"},
     # 冲突明细里的 value 是"这份文档给的取值"，不是亮度值
     "check_doc_conflict": {"value": "取值"},
 }
 
 # 每条工具的主列表：不按"哪个最长"选，否则 defect_log 的 5 条抽样会盖掉 3 条分组
+# 值可以写成 ("面名", "键名")，表示"这一面里的这张列表"。
 PREFERRED_LIST = {
-    "query_device_profile": None,
-    "query_defect_log": "groups",
-    "query_calibration": "records",
-    "query_light_usage": "brightness_history",
+    "inspect_device": ("defect", "groups"),
     "search_manual": "chunks",
     "check_doc_conflict": "conflicts",
-    "query_work_order": "orders",
-    "create_work_order": None,
+    "work_order": "orders",
 }
 
 # 这几句是给现场的操作指引，截断就把结论截没了（"不要自行挑选"就在后半句）
@@ -247,7 +247,13 @@ def _cite_args(tool: str, inner: str) -> str:
             pairs[-1][1].append(seg)
     out = []
     for k, vs in pairs:
-        out.append(f"{_label(tool, k)}={'、'.join(_val(k, v) for v in vs)}")
+        # aspects=profile,defect 是合并后的新参数，值是分面名：
+        # 现场看到 "查询面=light" 等于没翻，这里按 ASPECT_CN 再走一层。
+        if k == "aspects":
+            shown = "、".join(ASPECT_CN.get(v, v) for v in vs)
+        else:
+            shown = "、".join(_val(k, v) for v in vs)
+        out.append(f"{_label(tool, k)}={shown}")
     return "，".join(out)
 
 
@@ -302,8 +308,19 @@ def _view(tool: str, res) -> dict:
     fields = []
     lists = []
     for k, v in res.items():
+        if isinstance(v, dict) and k in ASPECT_CN:
+            # 分面折叠一层：标签带上"档案·/误判·"，键名仍按子字段翻译
+            for k2, v2 in v.items():
+                lab = f"{ASPECT_CN[k]}·{_label(tool, k2)}"
+                if isinstance(v2, (list, tuple)):
+                    lists.append({"aspect": k, "key": k2, "label": lab, "items": v2})
+                elif isinstance(v2, dict):
+                    continue
+                elif len(fields) < 12:
+                    fields.append({"label": lab, "value": _val(k2, v2)})
+            continue
         if isinstance(v, (list, tuple)):
-            lists.append((k, v))
+            lists.append({"aspect": None, "key": k, "label": _label(tool, k), "items": v})
         elif isinstance(v, dict):
             continue
         elif len(fields) < 12:
@@ -312,12 +329,17 @@ def _view(tool: str, res) -> dict:
     out = {"fields": fields, "list": None}
     if lists:
         pref = PREFERRED_LIST.get(tool)
-        picked = next((kv for kv in lists if kv[0] == pref), None) if pref else None
+        if isinstance(pref, tuple):
+            picked = next((x for x in lists
+                           if x["aspect"] == pref[0] and x["key"] == pref[1]), None)
+        elif pref:
+            picked = next((x for x in lists if x["key"] == pref), None)
+        else:
+            picked = None
         if picked is None:
-            picked = max(lists, key=lambda kv: len(kv[1]))
-        k, v = picked
-        out["list"] = {"label": _label(tool, k), "count": len(v),
-                       "items": [_row_text(tool, r) for r in v[:3]]}
+            picked = max(lists, key=lambda x: len(x["items"]))
+        out["list"] = {"label": picked["label"], "count": len(picked["items"]),
+                       "items": [_row_text(tool, r) for r in picked["items"][:3]]}
     return out
 
 

@@ -7,7 +7,7 @@
 
 只给 `state` 不给 `hint`，模型只知道"这一类没查到"，不知道"所以别再查"。
 实测证据（`scripts/probe_unknown_multiturn.py`）：把 `state` 拆出来之后，
-模型在「设备不存在」之后仍然去查了 `query_device_profile`，白烧一次调用。
+模型在「设备不存在」之后仍然去查了 `inspect_device`，白烧一次调用。
 `state` 是给程序和测试用的，`hint` 是给模型用的——两者不能互相替代。
 
 集中成一张表的理由：

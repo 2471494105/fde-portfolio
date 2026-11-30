@@ -8,8 +8,9 @@
 工具实现被替换成假函数，QMS 的 httpx.post 被替换成记录器。
 """
 
-import inspect
+import inspect as pyinspect
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -22,9 +23,86 @@ sys.path.insert(0, str(ROOT))
 from app import trace
 from app.graph import build, nodes
 from app.graph import state as graph_state
-from app.tools import diagnosis, manual, workorder
+from app.tools import inspect, manual, workorder
 from eval import run_eval
 from mock_qms import server
+
+
+# ── 修复②之后的历史用例适配 ─────────────────────────────────────────────
+# 8 个工具合成 4 个之后，这份用例里上百处证据仍按旧工具名 + 扁平结构写着。
+# 它们测的是校验逻辑（值比对、items 配对、失败码、回环），不是工具层形状，
+# 所以在证据入口转一次，比把断言整体重写更能保住"它原来在测什么"。
+# 代价是：这里有一层隐式改名，新写的用例必须直接用 inspect_device#profile.x。
+_OLD_TOOL = {
+    "query_device_profile": ("inspect_device", "profile"),
+    "query_defect_log": ("inspect_device", "defect"),
+    "query_calibration": ("inspect_device", "calibration"),
+    "query_light_usage": ("inspect_device", "light"),
+    "query_work_order": ("work_order", None),
+    "create_work_order": ("work_order", None),
+}
+_REF_RE = re.compile(r"^(query_[a-z_]+|create_work_order)(\{[^}]*\})?(#.+)?$")
+
+
+def _new_tool(tool):
+    return _OLD_TOOL.get(tool, (tool, None))[0]
+
+
+def _new_ref(ref):
+    if not isinstance(ref, str):
+        return ref
+    m = _REF_RE.match(ref)
+    if not m or m.group(1) not in _OLD_TOOL:
+        return ref
+    name, aspect = _OLD_TOOL[m.group(1)]
+    sig, tail = m.group(2) or "", m.group(3) or ""
+    if aspect and tail.startswith("#"):
+        tail = "#" + aspect + "." + tail[1:]
+    return name + sig + tail
+
+
+def _new_doc(doc):
+    """把 doc 里 claims 的旧 ref 换成新路径；其它字段一字不动。"""
+    from copy import deepcopy
+    obj = doc
+    if isinstance(obj, str):
+        try:
+            obj = json.loads(obj)
+        except (TypeError, ValueError):
+            return doc
+    obj = deepcopy(obj)
+    for c in obj.get("claims") or []:
+        if isinstance(c, dict) and "ref" in c:
+            c["ref"] = _new_ref(c["ref"])
+    return obj if not isinstance(doc, str) else json.dumps(obj, ensure_ascii=False)
+
+
+def _new_payload(tool, payload):
+    """旧扁平返回（如 {"groups": [...]}）包进对应分面，成为新结构。"""
+    name, aspect = _OLD_TOOL.get(tool, (tool, None))
+    if not aspect:
+        return payload
+    is_str = isinstance(payload, str)
+    try:
+        obj = json.loads(payload) if is_str else payload
+    except (TypeError, ValueError):
+        return payload
+    if isinstance(obj, dict) and aspect not in obj:
+        obj = {aspect: obj}
+    return json.dumps(obj, ensure_ascii=False) if is_str else obj
+
+
+def _new_ev(ev):
+    """把整条 evidence 列表按新工具名 + 分面包一遍。"""
+    out = []
+    for e in ev or []:
+        e2 = dict(e)
+        tool = e.get("tool")
+        if tool in _OLD_TOOL:
+            e2["tool"] = _new_tool(tool)
+            e2["result"] = _new_payload(tool, e.get("result"))
+        out.append(e2)
+    return out
 
 
 class OwnershipGuardTest(unittest.TestCase):
@@ -38,7 +116,7 @@ class OwnershipGuardTest(unittest.TestCase):
             self.calls.append(kw)
             return {"ok": True, "device_id": kw.get("device_id")}
 
-        nodes.TOOL_IMPLS["query_device_profile"] = fake_impl
+        nodes.TOOL_IMPLS["inspect_device"] = fake_impl
 
     def tearDown(self):
         nodes.TOOL_IMPLS.clear()
@@ -51,7 +129,7 @@ class OwnershipGuardTest(unittest.TestCase):
                 "tool_calls": [{
                     "id": "c1",
                     "function": {
-                        "name": "query_device_profile",
+                        "name": "inspect_device",
                         "arguments": json.dumps({"device_id": want}),
                     },
                 }],
@@ -73,7 +151,7 @@ class OwnershipGuardTest(unittest.TestCase):
         self.assertEqual(self.calls, [], "越权设备号绝不能真的落到工具上")
         self.assertEqual(res.get("owned_devices"), ["CX-101"])
         # 工具名仍要记账，否则轨迹里会看不出模型尝试过
-        self.assertEqual(out["tool_names"], ["query_device_profile"])
+        self.assertEqual(out["tool_names"], ["inspect_device"])
 
     def test_owned_device_passes_and_case_insensitive(self):
         res, _ = self._run(["CX-101"], "cx-101")
@@ -126,7 +204,7 @@ class WorkOrderScopeTest(unittest.TestCase):
         return mock.patch.object(workorder, "connect", return_value=cm)
 
     def test_both_empty_is_rejected(self):
-        res = workorder.query_work_order()
+        res = workorder.work_order(action="query", )
         self.assertEqual(res["state"], "bad_args")
         self.assertEqual(res["orders"], [])
         self.assertIn("hint", res)
@@ -134,14 +212,14 @@ class WorkOrderScopeTest(unittest.TestCase):
     def test_scope_is_declared_for_single_device(self):
         cur = self._Cur(one=("CX-101",), rows=[])
         with self._patch(cur):
-            res = workorder.query_work_order(device_id="CX-101")
+            res = workorder.work_order(action="query", device_id="CX-101")
         self.assertEqual(res["scope"], "device:CX-101")
         self.assertEqual(res["state"], "no_order")
 
     def test_scope_is_declared_for_plant_wide_query(self):
         cur = self._Cur(rows=[])
         with self._patch(cur):
-            res = workorder.query_work_order(device_id="", status="待处理")
+            res = workorder.work_order(action="query", device_id="", status="待处理")
         # 全厂 + 指定状态是合法需求，不能被闸误伤
         self.assertEqual(res["state"], "no_order")
         self.assertEqual(res["scope"], "全厂(status=待处理)")
@@ -149,7 +227,7 @@ class WorkOrderScopeTest(unittest.TestCase):
     def test_plant_wide_limit_capped_at_20(self):
         cur = self._Cur(rows=[])
         with self._patch(cur):
-            workorder.query_work_order(device_id="", status="待处理", limit=100)
+            workorder.work_order(action="query", device_id="", status="待处理", limit=100)
         # 没有设备维度时每条都可能是无关样本，上限比单台查询更紧
         self.assertEqual(cur.args[-1], 20)
 
@@ -191,7 +269,7 @@ class WorkOrderGuardTest(unittest.TestCase):
             evidence_refs=["11-08 误判率 63.2%"],
         )
         base.update(over)
-        return workorder.create_work_order(**base)
+        return workorder.work_order(action="create", **base)
 
     def test_empty_evidence_rejected_without_http(self):
         res = self._call(evidence_refs=[])
@@ -275,7 +353,7 @@ class WriteIntentGuardTest(unittest.TestCase):
             self.calls.append(kw)
             return {"ok": True, "order_id": "WO-FAKE"}
 
-        nodes.TOOL_IMPLS["create_work_order"] = fake_impl
+        nodes.TOOL_IMPLS["work_order"] = fake_impl
 
     def tearDown(self):
         nodes.TOOL_IMPLS.clear()
@@ -293,8 +371,9 @@ class WriteIntentGuardTest(unittest.TestCase):
             "tool_calls": [{
                 "id": "c1",
                 "function": {
-                    "name": "create_work_order",
+                    "name": "work_order",
                     "arguments": json.dumps({
+                        "action": "create",
                         "device_id": device,
                         "root_cause": "标定漂移超阈值",
                         "root_cause_code": "calibration_drift",
@@ -330,7 +409,7 @@ class WriteIntentGuardTest(unittest.TestCase):
         self.assertEqual(res.get("blocked_by"), "write_intent")
         self.assertEqual(self.calls, [], "没提建单就不能真的落到 QMS")
         # 拦了也要记账：轨迹里必须看得出"模型尝试过建单"
-        self.assertEqual(out["tool_names"], ["create_work_order"])
+        self.assertEqual(out["tool_names"], ["work_order"])
 
     def test_explicit_write_request_passes(self):
         res, _ = self._run("帮 CX-101 建个单报修，标定漂移了")
@@ -410,7 +489,7 @@ class IdemKeyTest(unittest.TestCase):
         有人为了"每天允许建一张"再把 day 加回去，这条直接挂。
         """
         import inspect
-        params = list(inspect.signature(server._idem_key).parameters)
+        params = list(pyinspect.signature(server._idem_key).parameters)
         self.assertEqual(params, ["device_id", "root_cause_code"],
                          "幂等键不能依赖日期：工单的生命周期不是一天")
 
@@ -441,23 +520,23 @@ class LightLifeFieldsTest(unittest.TestCase):
 
     def test_over_life_is_non_negative(self):
         for cum, rated in ((8620, 8000), (6415, 8000), (3960, 8000), (8000, 8000)):
-            over, remaining, _ = diagnosis._life_fields(cum, rated)
+            over, remaining, _ = inspect._life_fields(cum, rated)
             self.assertGreaterEqual(over, 0, f"{cum}/{rated} 的 over_life_hours 是负数")
             self.assertGreaterEqual(remaining, 0, f"{cum}/{rated} 的 remaining_hours 是负数")
 
     def test_two_directions_are_mutually_exclusive(self):
         """一个有值，另一个必须是 0。同时非零说明换算写错了方向。"""
         for cum, rated in ((8620, 8000), (6415, 8000), (8000, 8000)):
-            over, remaining, _ = diagnosis._life_fields(cum, rated)
+            over, remaining, _ = inspect._life_fields(cum, rated)
             self.assertFalse(over > 0 and remaining > 0, "两个方向同时非零")
 
     def test_over_life_when_exceeded(self):
-        over, remaining, _ = diagnosis._life_fields(8620, 8000)
+        over, remaining, _ = inspect._life_fields(8620, 8000)
         self.assertEqual(over, 620)
         self.assertEqual(remaining, 0)
 
     def test_remaining_when_under_life(self):
-        over, remaining, _ = diagnosis._life_fields(6415, 8000)
+        over, remaining, _ = inspect._life_fields(6415, 8000)
         self.assertEqual(over, 0)
         self.assertEqual(remaining, 1585)
 
@@ -469,7 +548,7 @@ class LightLifeFieldsTest(unittest.TestCase):
         唯一允许的数字是"误判率上升 10%-25%"这类知识性区间，它不是寿命值。
         """
         for cum, rated, banned in ((8620, 8000, "620"), (6415, 8000, "1585")):
-            _, _, estimate = diagnosis._life_fields(cum, rated)
+            _, _, estimate = inspect._life_fields(cum, rated)
             self.assertNotIn(banned, estimate,
                              f"文案复述了寿命数字 {banned}，又造出第二个数据源")
 
@@ -483,28 +562,28 @@ class MultiDimGroupByTest(unittest.TestCase):
     """
 
     def test_default_when_empty(self):
-        self.assertEqual(diagnosis._parse_dims(""), ["hour"])
-        self.assertEqual(diagnosis._parse_dims(None), ["hour"])
+        self.assertEqual(inspect._parse_dims(""), ["hour"])
+        self.assertEqual(inspect._parse_dims(None), ["hour"])
 
     def test_single_dim(self):
-        self.assertEqual(diagnosis._parse_dims("batch"), ["batch"])
+        self.assertEqual(inspect._parse_dims("batch"), ["batch"])
 
     def test_multi_dim(self):
-        self.assertEqual(diagnosis._parse_dims("station,batch"), ["station", "batch"])
+        self.assertEqual(inspect._parse_dims("station,batch"), ["station", "batch"])
 
     def test_dedup_keeps_order(self):
         """同维度写两次要去重，且顺序不变——第一个维度决定 groups 用哪一组。"""
-        self.assertEqual(diagnosis._parse_dims("station,station,batch"),
+        self.assertEqual(inspect._parse_dims("station,station,batch"),
                          ["station", "batch"])
 
     def test_whitespace_and_empty_segments_tolerated(self):
-        self.assertEqual(diagnosis._parse_dims(" station , , batch "),
+        self.assertEqual(inspect._parse_dims(" station , , batch "),
                          ["station", "batch"])
 
     def test_unknown_dim_rejected(self):
         """写错维度必须判 None（-> bad_args），不能静默降级成默认维度。"""
-        self.assertIsNone(diagnosis._parse_dims("station,bad"))
-        self.assertIsNone(diagnosis._parse_dims("bad"))
+        self.assertIsNone(inspect._parse_dims("station,bad"))
+        self.assertIsNone(inspect._parse_dims("bad"))
 
 
 class SigMatchTest(unittest.TestCase):
@@ -575,7 +654,8 @@ class MultiValueClaimTest(unittest.TestCase):
              '{"ts": "2026-10-14 12:00:00", "drift_px": 0.654, "drift_mm": 0.115}]}')
 
     def _verify(self, doc, payload, tool):
-        final = json.dumps(doc, ensure_ascii=False)
+        final = json.dumps(_new_doc(doc), ensure_ascii=False)
+        payload, tool = _new_payload(tool, payload), _new_tool(tool)
         ev = [{"result": payload, "tool": tool, "turn": 1,
                "truncated": False, "ev_no": 1, "sig": None}]
         state = {"final": final, "evidence": ev, "turn": 1,
@@ -647,8 +727,9 @@ class MultiValueClaimTest(unittest.TestCase):
 
     def _verify_many(self, doc, payloads, sigs=None):
         """同一工具按不同参数多次调用时的 verify。逐个传 payload 和它对应的指纹。"""
-        final = json.dumps(doc, ensure_ascii=False)
-        ev = [{"result": p, "tool": "query_defect_log", "turn": 1,
+        final = json.dumps(_new_doc(doc), ensure_ascii=False)
+        payloads = [_new_payload("query_defect_log", p) for p in payloads]
+        ev = [{"result": p, "tool": "inspect_device", "turn": 1,
                "truncated": False, "ev_no": i + 1,
                "sig": (sigs[i] if sigs else None)}
               for i, p in enumerate(payloads)]
@@ -850,8 +931,9 @@ class ClaimContractTest(unittest.TestCase):
 
     def _verify(self, doc, *payloads, truncated=False, tool="query_defect_log",
                 sigs=None):
-        final = doc if isinstance(doc, str) else json.dumps(doc, ensure_ascii=False)
-        ev = [{"result": p, "tool": tool, "turn": 1,
+        final = doc if isinstance(doc, str) else json.dumps(_new_doc(doc), ensure_ascii=False)
+        payloads = [_new_payload(tool, p) for p in payloads]
+        ev = [{"result": p, "tool": _new_tool(tool), "turn": 1,
                "truncated": truncated, "ev_no": i + 1,
                "sig": (sigs[i] if sigs else None)}
               for i, p in enumerate(payloads)]
@@ -1075,8 +1157,9 @@ class DerivedClaimTest(unittest.TestCase):
               '{"key": "1号工位", "count": 34, "rate": 0.5882}]}')
 
     def _verify(self, doc):
-        final = json.dumps(doc, ensure_ascii=False)
-        ev = [{"result": self.GROUPS, "tool": "query_defect_log", "turn": 1,
+        final = json.dumps(_new_doc(doc), ensure_ascii=False)
+        ev = [{"result": _new_payload("query_defect_log", self.GROUPS),
+               "tool": "inspect_device", "turn": 1,
                "truncated": False, "ev_no": 1, "sig": None}]
         state = {"final": final, "evidence": ev, "turn": 1,
                  "user_msg": "", "tool_names": [], "steps": 0}
@@ -1152,8 +1235,9 @@ class RangeClaimTest(unittest.TestCase):
     RANGE_TEXT = '{"assessment": "已超额定寿命 620 小时，上升 10%-25%", "rate": 0.1541}'
 
     def _verify(self, doc, *payloads, tool="query_light_usage"):
-        final = json.dumps(doc, ensure_ascii=False)
-        ev = [{"result": p, "tool": tool, "turn": 1,
+        final = json.dumps(_new_doc(doc), ensure_ascii=False)
+        payloads = [_new_payload(tool, p) for p in payloads]
+        ev = [{"result": p, "tool": _new_tool(tool), "turn": 1,
                "truncated": False, "ev_no": i + 1}
               for i, p in enumerate(payloads)]
         state = {"final": final, "evidence": ev, "turn": 1,
@@ -1727,7 +1811,7 @@ class ContextEvidenceAlignmentTest(unittest.TestCase):
         for t in range(1, turns + 1):
             msgs.append({"role": "assistant", "content": "", "tool_calls": [{
                 "id": f"c{t}", "type": "function",
-                "function": {"name": "query_device_profile", "arguments": "{}"}}]})
+                "function": {"name": "inspect_device", "arguments": "{}"}}]})
             for j in range(self.EV_PER_TURN):
                 msgs.append({"role": "tool", "tool_call_id": f"c{t}",
                              "content": f'{{"turn": {t}, "i": {j}}}'})
@@ -2067,7 +2151,8 @@ class EvidenceNumberingTest(unittest.TestCase):
     """
 
     def _verify(self, doc, ev):
-        final = doc if isinstance(doc, str) else json.dumps(doc, ensure_ascii=False)
+        final = doc if isinstance(doc, str) else json.dumps(_new_doc(doc), ensure_ascii=False)
+        ev = _new_ev(ev)
         state = {"final": final, "evidence": ev, "turn": 1,
                  "user_msg": "", "tool_names": [], "steps": 0}
         old = trace.RUNS_DIR
@@ -2163,17 +2248,17 @@ class EvidenceNumberingTest(unittest.TestCase):
         state = {
             "messages": [{"role": "assistant", "tool_calls": [{
                 "id": "c1",
-                "function": {"name": "query_device_profile",
+                "function": {"name": "inspect_device",
                              "arguments": json.dumps({"device_id": "CX-101"})}}]}],
             "evidence": [{"ev_no": i} for i in range(1, 6)],
             "device_ids": ["CX-101"], "device_id": "CX-101", "turn": 2,
         }
-        with mock.patch.dict(nodes.TOOL_IMPLS, {"query_device_profile": fake}):
+        with mock.patch.dict(nodes.TOOL_IMPLS, {"inspect_device": fake}):
             out = nodes.act(state)
         # 标签 = 工具名 + 参数指纹。指纹必须出现，否则同一工具两次调用分不出哪次
         self.assertEqual(
             out["messages"][0]["content"].split("] ", 1)[0] + "] ",
-            "[query_device_profile{device_id=CX-101}] ")
+            "[inspect_device{device_id=CX-101}] ")
         # 剥掉前缀仍要能解析回原结构
         self.assertEqual(nodes._load_obj({"result": out["messages"][0]["content"]}),
                          {"device_id": "CX-101", "line": "4号线"})
@@ -2239,26 +2324,26 @@ class EvidenceNumberingTest(unittest.TestCase):
     def test_lookup_claims_use_tool_names(self):
         # lookup 走模板拼文本、不经 act，但它自产的 claims 必须和模型用同一套
         # 引用格式——否则校验层要同时理解两种语义，等于把编号问题搬回来。
-        def fake_prof(device_id):
-            return {"device_id": device_id, "maintenance_cycle_days": 90}
+        def fake_dev(device_id, aspects="", group_by="station"):
+            return {"device_id": device_id, "state": "found",
+                    "aspects": ["profile", "defect"],
+                    "profile": {"device_id": device_id, "maintenance_cycle_days": 90},
+                    "defect": {"total": 10,
+                               "groups": [{"key": "1号工位", "count": 10,
+                                           "false_positive": 2, "rate": 0.2}]}}
 
-        def fake_log(device_id, group_by="station"):
-            return {"total": 10,
-                    "groups": [{"key": "1号工位", "count": 10,
-                                "false_positive": 2, "rate": 0.2}]}
-
-        def fake_wo(device_id):
-            return {"state": "empty", "note": "没有工单记录"}
+        def fake_wo(action="query", device_id="", **kw):
+            return {"state": "no_order", "note": "没有工单记录"}
 
         state = {"device_ids": ["CX-104"], "turn": 2,
                  "evidence": [{"ev_no": i} for i in range(1, 4)]}
-        with mock.patch.object(nodes, "query_device_profile", fake_prof), \
-                mock.patch.object(nodes, "query_defect_log", fake_log), \
-                mock.patch.object(nodes, "query_work_order", fake_wo):
+        with mock.patch.object(nodes, "inspect_device", fake_dev), \
+                mock.patch.object(nodes, "work_order", fake_wo):
             out = nodes.lookup(state)
         # ev_no 仍按上一轮的累计数续（审计用）：已有 3 条，新的必须从 4 起。
-        self.assertEqual([e["ev_no"] for e in out["evidence"]], [4, 5, 6])
-        self.assertEqual(len(out["evidence"]), 3)
+        # 合并后一台设备只有两次调用（设备状态 + 工单），不是三次。
+        self.assertEqual([e["ev_no"] for e in out["evidence"]], [4, 5])
+        self.assertEqual(len(out["evidence"]), 2)
         # 但 claims 里的 ref 必须是工具名，不能是这些编号
         # 用 _parse_claims 而不是 json.loads：final 可能是 dict（写入端已解析）
         # 也可能是字符串，_parse_claims 两种都吃。测试若耦合"一定是字符串"，
@@ -2266,7 +2351,7 @@ class EvidenceNumberingTest(unittest.TestCase):
         refs = [c.get("ref") for c in nodes._parse_claims(out["final"])["claims"]]
         self.assertTrue(refs, "lookup 必须自产 claims")
         for r in refs:
-            self.assertRegex(r, r"^query_(device_profile|defect_log|work_order)#",
+            self.assertRegex(r, r"^inspect_device#(profile|defect)\.|^work_order#",
                              f"lookup 的 ref 应写工具名，实际是 {r}")
 
 
@@ -2283,27 +2368,28 @@ class UnknownAndConflictTest(unittest.TestCase):
     """
 
     def test_lookup_records_device_not_found(self):
-        def fake_prof(device_id):
-            return {"error": "设备不存在", "known_devices": ["CX-101"]}
+        def fake_dev(device_id, **kw):
+            # 合并后设备不在台账 = 顶层 state，而不是某一面出错
+            return {"device_id": device_id, "state": "device_not_found",
+                    "error": "设备不存在", "known_devices": ["CX-101"]}
 
-        with mock.patch.object(nodes, "query_device_profile", fake_prof):
+        with mock.patch.object(nodes, "inspect_device", fake_dev):
             out = nodes.lookup({"device_ids": ["CX-999"], "turn": 1})
         self.assertEqual([u["kind"] for u in out["unknown"]], ["device_not_found"])
         self.assertEqual(out["unknown"][0]["what"], "CX-999")
 
     def test_lookup_records_no_work_order(self):
-        def fake_prof(device_id):
-            return {"device_id": device_id, "maintenance_cycle_days": 90}
+        def fake_dev(device_id, **kw):
+            return {"device_id": device_id, "state": "found",
+                    "aspects": ["profile", "defect"],
+                    "profile": {"device_id": device_id, "maintenance_cycle_days": 90},
+                    "defect": {"state": "found", "total": 10, "groups": []}}
 
-        def fake_log(device_id, group_by="station"):
-            return {"total": 10, "groups": []}
+        def fake_wo(action="query", device_id="", **kw):
+            return {"state": "no_order", "note": "没有工单记录"}
 
-        def fake_wo(device_id):
-            return {"state": "empty", "note": "没有工单记录"}
-
-        with mock.patch.object(nodes, "query_device_profile", fake_prof), \
-                mock.patch.object(nodes, "query_defect_log", fake_log), \
-                mock.patch.object(nodes, "query_work_order", fake_wo):
+        with mock.patch.object(nodes, "inspect_device", fake_dev), \
+                mock.patch.object(nodes, "work_order", fake_wo):
             out = nodes.lookup({"device_ids": ["CX-104"], "turn": 1})
         kinds = [u["kind"] for u in out["unknown"]]
         self.assertEqual(kinds, ["no_work_order"],
@@ -2367,7 +2453,8 @@ class CiteFailDetailTest(unittest.TestCase):
 
     def _run(self, claims, ev=None):
         stats, blocked, misquoted, fails = nodes._new_stats(), [], [], []
-        nodes._verify_claims({"claims": claims}, ev or self.EV,
+        claims = _new_doc({"claims": claims})["claims"]
+        nodes._verify_claims({"claims": claims}, _new_ev(ev) if ev else _new_ev(self.EV),
                              stats, blocked, misquoted, fails)
         return stats, blocked, misquoted, fails
 
@@ -2511,25 +2598,31 @@ class CiteFailDetailTest(unittest.TestCase):
         # 诊断意图走 plan→act，根本不进 lookup / knowledge——
         # 那三处 unknown 的写入口永远不会执行。所以必须从证据里回收，
         # 否则 unknown 在主场景上恒为空（这是 2026-11-18 查出来的结构性缺口）。
+        # 合并后：标定那一面挂在 inspect_device 的一次返回里（aspects=calibration），
+        # 设备不存在是顶层 state；工单是另一个工具。
         ev = [
-            {"tool": "query_work_order", "turn": 1, "args": {"device_id": "CX-101"},
+            {"tool": "work_order", "turn": 1,
+             "args": {"action": "query", "device_id": "CX-101"},
              "result": nodes._payload(
                  {"device_id": "CX-101", "count": 0, "orders": [], "state": "no_order",
-                  "note": "没有任何工单记录"}, tool="query_work_order",
-                 sig="device_id=CX-101")[0]},
-            {"tool": "query_calibration", "turn": 1, "args": {"device_id": "CX-101"},
+                  "note": "没有任何工单记录"}, tool="work_order",
+                 sig="action=query,device_id=CX-101")[0]},
+            {"tool": "inspect_device", "turn": 1,
+             "args": {"device_id": "CX-101", "aspects": "calibration"},
              "result": nodes._payload(
-                 {"device_id": "CX-101", "records": [], "state": "no_calibration",
-                  "message": "该设备无标定记录"},
-                 tool="query_calibration", sig="device_id=CX-101")[0]},
+                 {"device_id": "CX-101", "state": "found", "aspects": ["calibration"],
+                  "calibration": {"state": "no_calibration", "records": [],
+                                  "message": "该设备无标定记录"}},
+                 tool="inspect_device", sig="aspects=calibration,device_id=CX-101")[0]},
             {"tool": "search_manual", "turn": 1, "args": {"query": "某不存在参数"},
              "result": nodes._payload({"query": "某不存在参数", "chunks": []},
                                       tool="search_manual", sig="query=某不存在参数")[0]},
-            {"tool": "query_device_profile", "turn": 1, "args": {"device_id": "CX-999"},
+            {"tool": "inspect_device", "turn": 1,
+             "args": {"device_id": "CX-999"},
              "result": nodes._payload(
-                 {"error": "设备 CX-999 不存在", "state": "device_not_found",
-                  "known_devices": ["CX-101"]}, tool="query_device_profile",
-                 sig="device_id=CX-999")[0]},
+                 {"device_id": "CX-999", "error": "设备 CX-999 不存在",
+                  "state": "device_not_found", "known_devices": ["CX-101"]},
+                 tool="inspect_device", sig="device_id=CX-999")[0]},
         ]
         got = nodes._unknown_from_evidence(ev)
         kinds = sorted(u["kind"] for u in got)
@@ -2610,10 +2703,10 @@ class HelpfulErrorResponseTest(unittest.TestCase):
         # hint 文案集中在 hints.py，不在工具里内联。
         # 散在 7 个返回点上时，改一处漏一处不会有测试报错。
         import inspect
-        from app.tools import diagnosis, workorder
+        from app.tools import inspect, workorder
 
-        for mod in (diagnosis, workorder):
-            src = inspect.getsource(mod)
+        for mod in (inspect, workorder):
+            src = pyinspect.getsource(mod)
             self.assertIn("HINT[", src, f"{mod.__name__} 没有引用共享 hint 表")
 
 
@@ -2644,7 +2737,7 @@ class CiteStatsKeyBudgetTest(unittest.TestCase):
         # （不是 verify 补的——我第一版就写错在这里，测试当场抓住）。
         # 于是"出厂壳"和"报告里的实际形态"对不上：26 与 28。
         # 这条钉住这个已知事实——谁要按 26 去对齐报告，得先看这里。
-        src = inspect.getsource(nodes._verify_claims)
+        src = pyinspect.getsource(nodes._verify_claims)
         for k in ("cited", "ev"):
             self.assertIn(f'stats["{k}"]', src,
                           f"运行时 key {k} 的写法变了，请同步核对报告里的实际 key 数")
@@ -2715,16 +2808,15 @@ class LookupClaimsTest(unittest.TestCase):
                        "rate": 0.4677}]}
 
     def _evidence(self):
-        return [
-            {"ev_no": 4, "tool": "query_device_profile",
-             "result": json.dumps(self.PROF, ensure_ascii=False)},
-            {"ev_no": 5, "tool": "query_defect_log",
-             "result": json.dumps(self.LOG, ensure_ascii=False)},
-        ]
+        # 合并后档案与误判是同一次返回的两面，引用前缀也就成了同一工具的两条路径
+        return [{"ev_no": 4, "tool": "inspect_device",
+                 "result": json.dumps({"profile": self.PROF, "defect": self.LOG},
+                                      ensure_ascii=False)}]
 
     def test_every_claim_verifies(self):
         text, claims = nodes._data_block(self.PROF, self.LOG,
-                                          "query_device_profile", "query_defect_log")
+                                          "inspect_device#profile.",
+                                          "inspect_device#defect.")
         stats, blocked, misquoted = nodes._new_stats(), [], []
         nodes._verify_claims({"claims": claims}, self._evidence(),
                              stats, blocked, misquoted)
@@ -2737,9 +2829,10 @@ class LookupClaimsTest(unittest.TestCase):
         # 反向断言：把 ref 指向同一条证据里的另一个字段，必须判失败。
         # 少了这条，"所有 ref 都指向证据根"也能让上一条通过。
         _, claims = nodes._data_block(self.PROF, self.LOG,
-                                       "query_device_profile", "query_defect_log")
+                                       "inspect_device#profile.",
+                                       "inspect_device#defect.")
         bad = [dict(c) for c in claims]
-        bad[0]["ref"] = "query_device_profile#log_count"   # 90 天 指向 200
+        bad[0]["ref"] = "inspect_device#profile.log_count"   # 90 天 指向 200
         stats, blocked, misquoted = nodes._new_stats(), [], []
         nodes._verify_claims({"claims": bad}, self._evidence(),
                              stats, blocked, misquoted)
@@ -3288,7 +3381,7 @@ class GraphCompilesTest(unittest.TestCase):
             for meta in getattr(hint, "__metadata__", ()):
                 if not callable(meta):
                     continue
-                params = list(inspect.signature(meta).parameters.values())
+                params = list(pyinspect.signature(meta).parameters.values())
                 self.assertEqual(
                     len(params), 2,
                     f"{name} 的 reducer {getattr(meta, '__name__', meta)} "
@@ -3352,7 +3445,7 @@ class SchemaVersionTest(unittest.TestCase):
         for name in ("messages", "evidence", "session_summary"):
             ann = graph_state.State.__annotations__[name]
             reducer = ann.__metadata__[0]
-            params = list(inspect.signature(reducer).parameters.values())
+            params = list(pyinspect.signature(reducer).parameters.values())
             self.assertEqual(
                 [p.name for p in params], ["a", "b"],
                 f"{name} 的 reducer 签名必须是严格两参，实际 {params}")
@@ -3426,12 +3519,12 @@ class GraphRouteDeclaredTest(unittest.TestCase):
         if calls:
             last["tool_calls"] = [{
                 "id": "c1", "type": "function",
-                "function": {"name": "query_calibration", "arguments": "{}"}}]
+                "function": {"name": "inspect_device", "arguments": "{}"}}]
         return {"messages": [last], "stop_reason": stop, "plan_retry": retry}
 
     def test_pending_call_route_is_declared(self):
         # 前提断言：这条判据得真的命中，否则下面的路由测试测的是空气。
-        content = "接下来，我们调用 query_calibration 检查1号工位的标定记录。"
+        content = "接下来，我们调用 inspect_device 检查1号工位的标定记录。"
         self.assertTrue(nodes._pending_call(content))
         route = nodes.route_after_plan(self._st(content=content))
         self.assertEqual(route, "plan")
@@ -3440,7 +3533,7 @@ class GraphRouteDeclaredTest(unittest.TestCase):
 
     def test_retry_second_time_does_not_loop(self):
         # 退回一次之后不许再退：第二次进来 plan_retry 已是 1，必须走 check。
-        content = "接下来调用 query_calibration。"
+        content = "接下来调用 inspect_device 检查这台设备的标定。"
         self.assertEqual(
             nodes.route_after_plan(self._st(content=content, retry=1)), "check")
 
@@ -3685,12 +3778,12 @@ class CalibrationWindowTest(unittest.TestCase):
     """
 
     def test_unparsable_time_from_is_rejected(self):
-        res = diagnosis.query_calibration("CX-101", time_from="上个月")
+        res = inspect._calibration("CX-101", time_from="上个月")
         self.assertEqual(res["state"], "bad_args")
         self.assertIn("hint", res)
 
     def test_reversed_window_is_rejected(self):
-        res = diagnosis.query_calibration("CX-101", time_from="2026-11-20",
+        res = inspect._calibration("CX-101", time_from="2026-11-20",
                                           time_to="2026-11-01")
         self.assertEqual(res["state"], "bad_args")
 
@@ -3712,7 +3805,7 @@ class CalibrationWindowTest(unittest.TestCase):
         conn.cursor.return_value = cur_cm
         cm = mock.MagicMock()
         cm.__enter__.return_value = conn
-        return mock.patch.object(diagnosis, "connect", return_value=cm)
+        return mock.patch.object(inspect, "connect", return_value=cm)
 
     def test_window_is_returned_with_result(self):
         import datetime as dt
@@ -3720,7 +3813,7 @@ class CalibrationWindowTest(unittest.TestCase):
         rows = [{"ts": ts, "drift_px": 12, "drift_mm": 0.3,
                  "result": "ok", "operator": "张工"}]
         with self._patch(rows, {"m": ts, "n": 1}):
-            res = diagnosis.query_calibration(
+            res = inspect._calibration(
                 "CX-101", time_from="2026-11-01", time_to="2026-11-15")
         self.assertEqual(res["state"], "found")
         self.assertEqual(res["window"],
@@ -3728,7 +3821,7 @@ class CalibrationWindowTest(unittest.TestCase):
 
     def test_empty_window_is_distinguished_from_no_records(self):
         with self._patch([], {"m": None, "n": 3}):
-            res = diagnosis.query_calibration(
+            res = inspect._calibration(
                 "CX-101", time_from="2026-11-01", time_to="2026-11-15")
         self.assertEqual(res["state"], "no_calibration_in_range")
         self.assertIn("window", res)
@@ -3751,7 +3844,7 @@ class SameCallReuseTest(unittest.TestCase):
             return {"state": "found", "device_id": kw.get("device_id"),
                     "seq": len(self.calls)}
 
-        nodes.TOOL_IMPLS["query_device_profile"] = fake_impl
+        nodes.TOOL_IMPLS["inspect_device"] = fake_impl
 
     def tearDown(self):
         nodes.TOOL_IMPLS.clear()
@@ -3760,7 +3853,7 @@ class SameCallReuseTest(unittest.TestCase):
     def _state(self, args_list):
         calls = [{
             "id": f"c{i}",
-            "function": {"name": "query_device_profile",
+            "function": {"name": "inspect_device",
                          "arguments": json.dumps(a)},
         } for i, a in enumerate(args_list)]
         return {
@@ -4037,13 +4130,15 @@ class CiteTextTest(unittest.TestCase):
     def test_args_with_multi_value_enum(self):
         from app.entry import labels as web
 
-        got = web.cite_text("误判 23.9%[query_defect_log{group_by=station,defect_type,batch}]")
-        self.assertEqual(got, "误判 23.9%[查误判记录{分组维度=按工位、按缺陷类型、按批次}]")
+        got = web.cite_text(
+            "误判 23.9%[inspect_device{group_by=station,defect_type,batch}]")
+        self.assertEqual(got, "误判 23.9%[查设备状态{分组维度=按工位、按缺陷类型、按批次}]")
 
     def test_no_arg_tag_and_unknown_tool_untouched(self):
         from app.entry import labels as web
 
-        self.assertEqual(web.cite_text("寿命 8620[query_light_usage]"), "寿命 8620[查光源使用]")
+        self.assertEqual(web.cite_text("寿命 8620[inspect_device{aspects=light}]"),
+                         "寿命 8620[查设备状态{查询面=光源}]")
         # 认不出的方括号内容必须原样留着，否则会把结论正文改坏
         self.assertEqual(web.cite_text("工单 [WO-20261105-001] 处理中"),
                          "工单 [WO-20261105-001] 处理中")

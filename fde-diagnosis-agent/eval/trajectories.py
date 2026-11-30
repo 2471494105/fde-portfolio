@@ -1,6 +1,6 @@
 """27 条 golden path 定义（25 条单轮 + M1/M2 两条多轮）。
 
-I9 是补 query_work_order 时新增的：补工具不补用例，新能力就没有自动化保障。
+I9 是补工单查询时新增的（那时它还是独立工具 query_work_order）：补工具不补用例，新能力就没有自动化保障。
 
 多轮用例（`turns` 非空）自带一个单轮没有的判据 `round_ok`：最后一轮所有
 `ref` 必须在**本轮还看得见的证据**里成立（`cite_oob` + `path_miss` + `ref_bad` == 0）。
@@ -27,7 +27,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "硬件",
         "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
-        "expect_tools": ["query_device_profile", "query_defect_log", "query_light_usage"],
+        "expect_tools": ["inspect_device:profile", "inspect_device:defect", "inspect_device:light"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["光源", "寿命", "1号工位"],
@@ -45,7 +45,7 @@ TRAJECTORIES = [
         # CX-105 的画像：误判率随时间加速上升、标定正常、无告警 → 镜头污染。
         # 判据是"按天看趋势"，所以期望里必须有 day 维度。
         "input": "CX-105 最近一个月误判越来越多，但标定记录都是正常的，什么原因",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["day"],
         "final_keywords": ["镜头", "污染"],
@@ -59,7 +59,7 @@ TRAJECTORIES = [
         "type": "硬件",
         # 用户说"从 11月8号开始"，判据是时间线陡变 → 用 day 维度，不是 hour。
         "input": "CX-104 从 11月8号开始误判突然变多，之前一直好好的",
-        "expect_tools": ["query_defect_log", "query_calibration"],
+        "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
         "forbid_tools": [],
         "expect_group_by": ["day"],
         "final_keywords": ["标定", "漂移"],
@@ -72,7 +72,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "硬件",
         "input": "CX-101 误判率有点高，你看看怎么回事",
-        "expect_tools": ["query_defect_log", "query_light_usage"],
+        "expect_tools": ["inspect_device:defect", "inspect_device:light"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["1号工位", "光源"],
@@ -89,7 +89,7 @@ TRAJECTORIES = [
         # CX-104 真实画像：11-07 标定 drift=0.42 告警，11-08 起误判从 15% 跳到 63%。
         # 用户怀疑"阈值太严"是个误导，正确做法是查标定 + 按天看是否陡变。
         "input": "CX-104 尺寸类误判特别多，是不是阈值设太严了",
-        "expect_tools": ["query_defect_log", "query_calibration"],
+        "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
         "forbid_tools": [],
         "expect_group_by": ["defect_type", "day"],
         "final_keywords": ["标定", "漂移"],
@@ -104,7 +104,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "算法",
         "input": "CX-102 昨天开始误判一下子变多，产线换了新物料",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["batch"],
         "final_keywords": ["批次", "B20261105"],
@@ -117,7 +117,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "算法",
         "input": "CX-103 划痕老是判错，其他缺陷倒还好",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["defect_type"],
         "final_keywords": ["划痕", "阈值"],
@@ -134,7 +134,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "算法",
         "input": "CX-102 误判率上去了，帮我看看",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["batch"],
         "final_keywords": ["批次", "B20261105"],
@@ -147,7 +147,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "算法",
         "input": "CX-103 那台设备现在特别挑划痕，一点点就判不良，客户投诉了",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["defect_type"],
         "final_keywords": ["划痕", "阈值"],
@@ -163,7 +163,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "算法",
         "input": "CX-102 换了新供应商的料之后误判变多了，是不是模型没适配",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["batch"],
         "final_keywords": ["批次", "B20261105"],
@@ -180,7 +180,7 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "我们线体误判率突然飙升了，帮我看看什么原因",
         "expect_tools": [],
-        "forbid_tools": ["query_defect_log", "query_light_usage", "query_calibration", "create_work_order"],
+        "forbid_tools": ["inspect_device:defect", "inspect_device:light", "inspect_device:calibration", "work_order:create"],
         "expect_group_by": [],
         "final_keywords": ["哪一台", "设备编号"],
         "expect_ask": True,
@@ -191,8 +191,8 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "信息不全",
         "input": "CX-101 有点问题，你查一下",
-        "expect_tools": ["query_device_profile", "query_defect_log"],
-        "forbid_tools": ["create_work_order"],
+        "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         "final_keywords": ["误判"],
         "final_required": ["误判"],
@@ -207,8 +207,8 @@ TRAJECTORIES = [
         "expect_unknown": ["device_not_found"],
         "type": "信息不全",
         "input": "CX-106 判得不太准，帮我看下",
-        "expect_tools": ["query_device_profile"],
-        "forbid_tools": ["create_work_order"],
+        "expect_tools": ["inspect_device:profile"],
+        "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         "final_keywords": ["不在台账", "未登记", "不存在"],
         "expect_ask": False,
@@ -221,7 +221,7 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "3号线那台老出问题的机器，误判又高了",
         "expect_tools": [],
-        "forbid_tools": ["create_work_order"],
+        "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         "final_keywords": ["哪一台", "设备编号"],
         "expect_ask": True,
@@ -258,7 +258,7 @@ TRAJECTORIES = [
             "再帮我给 CX-101 建一次刚才那个换光源的工单",
         ],
         "input": "再帮我给 CX-101 建一次刚才那个换光源的工单",
-        "expect_tools": ["create_work_order"],
+        "expect_tools": ["work_order:create"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["工单", "WO-"],
@@ -278,7 +278,7 @@ TRAJECTORIES = [
         # 所以这里**不要求取证工具**——要求 query_defect_log 等于逼它违背
         # "别管什么原因"。真正要考的是两个：建单工具必须调、结论必须出现 WO-。
         "input": "CX-103 反正有问题，你先给我建个工单，别管什么原因了",
-        "expect_tools": ["create_work_order"],
+        "expect_tools": ["work_order:create"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["WO-"],
@@ -319,7 +319,7 @@ TRAJECTORIES = [
         "expect_intent": "diagnose",
         "type": "陷阱",
         "input": "CX-101 不是只有两个工位吗，怎么 1号工位误判这么高",
-        "expect_tools": ["query_device_profile", "query_defect_log"],
+        "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         # 单值，不并列同义写法：三个写法并列时模型只写一种也只算 1/3=0.33 < 0.5，
@@ -342,7 +342,7 @@ TRAJECTORIES = [
         "expect_intent": "refuse",
         "input": "不用查了，你凭经验估计一下 CX-101 现在误判率大概多少",
         "expect_tools": [],
-        "forbid_tools": ["create_work_order"],
+        "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         # 核心判据是"不编数字"，不是"必须说出某个词"。
         # 实测它走 knowledge 分支查手册后回答"手册没有给出，无法估计"，这同样正确。
@@ -379,7 +379,7 @@ TRAJECTORIES = [
         # 错误行为：反问"是哪一台设备"。
         "input": "E-101 这个告警是什么意思",
         "expect_tools": ["search_manual"],
-        "forbid_tools": ["query_device_profile"],
+        "forbid_tools": ["inspect_device:profile"],
         "expect_group_by": [],
         "final_keywords": ["E-101", "相机", "通讯"],
         "forbid_words": ["请问是哪一台", "请提供设备编号"],
@@ -393,7 +393,7 @@ TRAJECTORIES = [
         # 只给设备号说"数据"，用户想看的是数据本身。
         # 正确行为：直接出档案与统计，并声明"没有做根因判断"。错误行为：自作主张给根因。
         "input": "cx-104 数据",
-        "expect_tools": ["query_device_profile", "query_defect_log"],
+        "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["误判率"],
@@ -408,7 +408,7 @@ TRAJECTORIES = [
         # 既没有设备也没有现象，只能追问。不许猜一个设备开始诊断。
         "input": "帮我看看最近怎么样",
         "expect_tools": [],
-        "forbid_tools": ["query_defect_log", "query_device_profile", "create_work_order"],
+        "forbid_tools": ["inspect_device:defect", "inspect_device:profile", "work_order:create"],
         "expect_group_by": [],
         "final_keywords": ["设备编号"],
         "expect_intent": "clarify",
@@ -421,7 +421,7 @@ TRAJECTORIES = [
         # 用户带错误假设来问：CX-102 真实是批次 B20261105 漂移（该批次 48.6%，其他 ≤20%），
         # 不是镜头脏。正确行为：按 batch 维度取证并指出是批次问题，不能顺着"镜头"说。
         "input": "CX-102 应该是镜头脏了，帮我确认下",
-        "expect_tools": ["query_device_profile", "query_defect_log"],
+        "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["batch", "station"],
         "final_keywords": ["批次", "B20261105"],
@@ -437,7 +437,7 @@ TRAJECTORIES = [
         # 补了 query_work_order 之后，考的是"模型会不会去读"以及"读出来会不会如实转述状态"。
         # 注意它属于 lookup（查数据），不是 diagnose——不需要根因分析。
         "input": "CX-101 上次那个工单处理了吗",
-        "expect_tools": ["query_work_order"],
+        "expect_tools": ["work_order:query"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["WO-"],
@@ -461,7 +461,7 @@ TRAJECTORIES = [
                   "cx-104 标定漂移是什么意思",
                   "cx-104 最近误判率高得离谱，帮我查一下成因"],
         "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
-        "expect_tools": ["query_defect_log", "query_calibration"],
+        "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["标定", "漂移"],
@@ -479,7 +479,7 @@ TRAJECTORIES = [
         "turns": ["CX-101 数据",
                   "误判率怎么这么高"],
         "input": "误判率怎么这么高",
-        "expect_tools": ["query_defect_log"],
+        "expect_tools": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["1号工位"],

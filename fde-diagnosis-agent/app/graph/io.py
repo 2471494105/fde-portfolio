@@ -351,6 +351,10 @@ def _payload(res, limit=None, tool=None, sig=""):
     包装对象，把能留的内容放 preview 里。模型看到 preview 仍可引用其中的
     数字（_value_match 支持字符串内抽数），校验层也能据此判是"证据截断"
     而不是"模型写错"。
+
+    preview 取的是**压缩后**那份 JSON 的前段（2026-12-01 改），不是原始返回的
+    前段——理由写在下面那段注释里，一句话：原始前段按 key 顺序铺，靠后的键
+    永远挤不进来。
     """
     if limit is None:
         limit = _PAYLOAD_LIMIT
@@ -370,20 +374,46 @@ def _payload(res, limit=None, tool=None, sig=""):
         if len(text) <= budget:
             return head + text, False
 
-    # 结构已压到最小仍超限：降级为合法 JSON，明细进 preview
+    # 结构已压到最小仍超限：降级为合法 JSON，明细进 preview。
+    #
+    # **preview 取压缩后那份的前段，不是原始返回的前段**（2026-12-01 实测）。
+    # 旧实现取原始 JSON 的前 n 字，而原始 JSON 是按 key 顺序铺的：
+    # 预算 1600 的那次实测里，前 1088 字全被 profile 吃掉，defect.total 在偏移
+    # 1392、defect.groups 在 1487、by_group 在 2289——**要用的数一个都不在线上**。
+    # 于是降级发生时，模型拿到的是"一份没有结论的设备档案"，而这与"返回体坏了"
+    # 在判据眼里长得一样（I8 三轮失败的理由都是"一个误判率都没读到"）。
+    #
+    # 换成最紧档（arr=2, strlen=80）序列化后再截：同样的字数能覆盖到的键多出数倍，
+    # 代价是数组每项只剩 2 条、字符串只剩 80 字。这是"看得见一部分"与
+    # "什么都看不见"的差别，不是精度问题。
+    #
+    # 失效条件：若某个工具返回退化成一个巨型字符串字段（压缩对它无效，
+    # 截断后仍只有那个字段），preview 仍会回到旧毛病。届时要改成按 key 挑选，
+    # TODO 暂无实测样本支撑"该怎么挑"，等真出现再定。
     full = json.dumps(res, ensure_ascii=False, default=str)
+    compact = json.dumps(_slim_result(res, 0, *_SLIM_LEVELS[-1]),
+                         ensure_ascii=False, default=str)
     out = {
         "_payload_overflow": True,
-        "note": "返回体过大，已省略结构化明细；preview 是原始内容前段，可从中读数",
+        "note": "返回体过大，已省略结构化明细；preview 是压缩后内容的前段，可从中读数",
         "top_keys": list(res.keys())[:12] if isinstance(res, dict) else [],
+        "raw_chars": len(full),
         "preview": "",
     }
+    # 骨架自己也得装进预算。超小预算（实测 limit=200、前缀 19 字）下，光
+    # top_keys 的 12 个键名就能吃掉整份额度，于是一条降级消息只剩"太大了"、
+    # preview 一个字符都挤不进去——比旧实现的"读错内容"更糟：什么都没得读。
+    # 按可弃顺序逐个丢可选字段，留下必须能解的 core：标记 + preview。
+    for opt in ("top_keys", "note", "raw_chars"):
+        if len(json.dumps(out, ensure_ascii=False)) <= budget:
+            break
+        out.pop(opt, None)
     room = budget - len(json.dumps(out, ensure_ascii=False)) - 8   # 留转义余量
     n = max(0, room)
-    out["preview"] = full[:n]
+    out["preview"] = compact[:n]
     text = json.dumps(out, ensure_ascii=False)
     while n > 0 and len(text) > budget:     # 转义会撑长，逐步收窄直到不超
         n = int(n * 0.8)
-        out["preview"] = full[:n]
+        out["preview"] = compact[:n]
         text = json.dumps(out, ensure_ascii=False)
     return head + text, True

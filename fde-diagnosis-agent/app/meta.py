@@ -84,6 +84,33 @@ GRADER_FILES = (
 SEED_FILES = ("data/seed/002_data.sql",)
 
 
+# 指纹方案版本（2026-12-01 起）。
+#
+# 旧方案直接对工作区字节取 hash，于是同一份代码在 `core.autocrlf=true` 的机器上
+# 会被 checkout 成 CRLF，指纹随之变成另一串——**尺子自己会漂，而漂了没人知道**：
+# 报告照出、四轴照记，两份"同一份代码"的报告只是恰好对不上，没有任何告警。
+#
+# v1 在取字节前把 CRLF 归一成 LF。代价是**一次性换值**：v1 之前记录的
+# code_hash / seed_hash / grader_hash 属于 bytes-v0 方案，与 v1 的数不可横比。
+# 报告 meta 里带 hash_scheme 就是为了让这件事可判，而不是靠人记着"那天换过"。
+#
+# 失效条件：归一化只处理 CRLF。若将来有人把源文件存成 CR 单行或混入 BOM，
+# 这套归一一概不管，仍会给出"同内容不同 hash"。届时要换成按文本解码再编码。
+HASH_SCHEME = "lf-v1"
+
+
+def _bytes_of(rel: str) -> bytes:
+    """指纹输入的字节：换行归一成 LF；读不到时退化成文件名本身。
+
+    退化成文件名这条沿用旧约定：宁可给出一个"肯定不等于别人"的值，
+    也不要让两个不同内容撞成同一个指纹。
+    """
+    try:
+        return (ROOT / rel).read_bytes().replace(b"\r\n", b"\n")
+    except Exception:
+        return rel.encode("utf-8")
+
+
 @functools.lru_cache(maxsize=1)
 def git_commit(short: int = 7) -> str:
     """取当前 commit 前短位。取不到返回空串。
@@ -128,10 +155,7 @@ def code_hash() -> str:
     """
     h = hashlib.sha256()
     for rel in BEHAVIOR_FILES:
-        try:
-            h.update((ROOT / rel).read_bytes())
-        except Exception:
-            h.update(rel.encode("utf-8"))
+        h.update(_bytes_of(rel))
     return h.hexdigest()[:12]
 
 
@@ -150,10 +174,7 @@ def seed_hash() -> str:
     """
     h = hashlib.sha256()
     for rel in SEED_FILES:
-        try:
-            h.update((ROOT / rel).read_bytes())
-        except Exception:
-            h.update(rel.encode("utf-8"))
+        h.update(_bytes_of(rel))
     return h.hexdigest()[:12]
 
 
@@ -171,10 +192,7 @@ def grader_hash() -> str:
     """
     h = hashlib.sha256()
     for rel in GRADER_FILES:
-        try:
-            h.update((ROOT / rel).read_bytes())
-        except Exception:
-            h.update(rel.encode("utf-8"))
+        h.update(_bytes_of(rel))
     return h.hexdigest()[:12]
 
 
@@ -183,7 +201,9 @@ def stamp() -> dict:
 
     四根轴：代码（commit + code_hash）、数据（seed_hash）、判据（grader_hash）、
     夹具（cases_hash 在 run_eval 里单独算，因为夹具在 eval/ 下、不随代码走）。
+    `hash_scheme` 不是轴，是"这三根轴的数按哪套算法算的"——换方案会一次性
+    改掉所有指纹值，没有这个字段就无法区分"代码真变了"和"算法换了"。
     """
     commit = git_commit()
     return {"commit": commit, "code_hash": code_hash(), "seed_hash": seed_hash(),
-            "grader_hash": grader_hash()}
+            "grader_hash": grader_hash(), "hash_scheme": HASH_SCHEME}

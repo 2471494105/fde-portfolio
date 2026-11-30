@@ -25,12 +25,12 @@ class SeedStateTest(unittest.TestCase):
     """库态 vs 种子态。"""
 
     def test_clean_seed_passes(self):
-        self.assertEqual(preflight.seed_problems(SEED_OK, "9caa1322fbfc"), [])
+        self.assertEqual(preflight.seed_problems(SEED_OK, preflight.EXPECTED_SEED_HASH), [])
 
     def test_leftover_work_orders_is_caught(self):
         """提交前实测到的那种：work_orders=4，文档却写着"已复位"。"""
         bad = dict(SEED_OK, work_orders=4)
-        msgs = preflight.seed_problems(bad, "9caa1322fbfc")
+        msgs = preflight.seed_problems(bad, preflight.EXPECTED_SEED_HASH)
         self.assertEqual(len(msgs), 1)
         self.assertIn("work_orders=4", msgs[0])
         self.assertIn("002_data.sql", msgs[0])
@@ -45,7 +45,7 @@ class SeedStateTest(unittest.TestCase):
     def test_counts_mismatch_reports_every_field(self):
         """不是"报第一条就停"：一次把四张表都清点出来，省得改一条再来一次。"""
         bad = {"devices": 5, "work_orders": 4, "defect_logs": 9, "alarms": 3}
-        msgs = preflight.seed_problems(bad, "9caa1322fbfc")
+        msgs = preflight.seed_problems(bad, preflight.EXPECTED_SEED_HASH)
         self.assertEqual(len(msgs), 3)
 
 

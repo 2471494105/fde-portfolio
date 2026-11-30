@@ -423,11 +423,15 @@ def main(argv):
     ap.add_argument("--only", default=None, help="透传给 run_eval 的用例 id 列表")
     ap.add_argument("--no-reset", action="store_true",
                     help="已知库是种子态时跳过复位（会打印 !! 留痕）")
+    ap.add_argument("--save-reference", action="store_true",
+                    help="把本轮通过的用例写成参考解（默认不写：会覆盖已知好答案）")
     args, rest = ap.parse_known_args(argv)
 
     pass_args = list(rest)
     if args.only:
         pass_args.append(f"--only={args.only}")
+    if args.save_reference:
+        pass_args.append("--save-reference")
 
     stamp = time.strftime("%Y%m%d_%H%M%S")
     label = f"{stamp}" + ("_only" if args.only else "")

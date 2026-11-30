@@ -36,7 +36,8 @@ from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 手抄一次就多一份可以各自漂移的副本——这正是"同一份事实存两份"最常见的起手式。
 from app.graph.nodes import CONF_OK, STOP_BUDGET_EXHAUSTED  # noqa: E402
 from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
-                      grader_hash as _grader_hash, git_commit as _git_commit)  # noqa: E402
+                      grader_hash as _grader_hash, git_commit as _git_commit,
+                      HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
 from eval.conclusion_rules import judge_conclusion, norm as _norm  # noqa: E402
 from eval.trajectories import TRAJECTORIES  # noqa: E402
 
@@ -1221,6 +1222,14 @@ def main():
         return 2
     print(f"待评测 {len(targets)} 条，并发 {workers}\n")
 
+    # 参考解默认**不落盘**（2026-12-01 改）。理由见 `record()` 里那段注释：
+    # 落盘会把"已知的好答案"换成"这次刚好过的答案"，而 verify 看不出来。
+    # 沉默不能当默认，所以两种状态都打一行。
+    save_ref = "--save-reference" in sys.argv[1:]
+    print("参考解：本轮会落盘（--save-reference）——已存的已知好答案将被覆盖\n"
+          if save_ref else
+          "参考解：本轮不落盘（要生成参考解加 --save-reference）\n")
+
     # 判据自检必须在这里拦，不能放到跑完之后——判据坏了，后面每个数字都是废的。
     # --no-fixture-check 是逃生口，但绕过要留痕：输出里那行 !! 会一起进报告。
     if "--no-fixture-check" in sys.argv[1:]:
@@ -1271,6 +1280,9 @@ def main():
         # 第五根轴：尺子。只有 cases_hash + code_hash 时，"只改判据"会把整份报告
         # 一并宣告不可比，说不出"行为同轴、判定口径变了"。2026-11-30 实测。
         "grader_hash": _grader_hash(),
+        # 上面三根轴按哪套算法算的。换方案（bytes-v0 → lf-v1）会一次改掉全部值，
+        # 没有这个字段就分不清"代码真变了"和"算法换了"，见 app/meta.py 的 HASH_SCHEME。
+        "hash_scheme": _HASH_SCHEME,
         "cases_total": len(TRAJECTORIES),
         "evaluated": len(targets),
         "workers": workers,
@@ -1297,6 +1309,28 @@ def main():
         print(f"数据健康 {dh['status']}  契约 {dh['contract']}  "
               f"矩阵一致 {dh['matrix_b_consistent']}  "
               f"增量重复 {dh['incremental_duplicated']}  （{age}的检查）{flag}\n")
+
+    # G6 闸（2026-12-01 补）：体检红灯就不许跑。
+    #
+    # 原来只打一行 "!!" 然后照跑满一轮，报告照出、数字照印——「这轮数据干不干净」
+    # 退化成了打印层的装饰。实测后果：eval/data_health.json 从 2026-11-30 11:16
+    # 起就是 status=fail（矩阵四种形态 B 类不一致、stg_devices 缺 equip_no 映射），
+    # 而它没拦下任何一次评测；报告 meta 里那行 !! 也没人看。
+    # 判据和缺轴拒跑（G4）同一个立场：一份"数据没验过"的报告比没有报告更误导。
+    #
+    # 逃生口 --allow-unhealthy-data 只放行"跑"，不放行"声称数据干净"：
+    # 放行会写进 meta.data_health.overridden，报告里带着它一起走。
+    if dh["status"] != "ok":
+        if "--allow-unhealthy-data" not in sys.argv[1:]:
+            print(f"!! 拒跑：数据健康 {dh['status']}"
+                  + (f"，问题：{'; '.join(dh['issues'][:3])}" if dh["issues"] else "")
+                  + (f"，时效 {age}" if dh.get("stale_minutes") is not None else ""))
+            print("   先跑 python -X utf8 scripts/data_health.py 让证据是新的。")
+            print("   明知数据有问题仍要跑（例如只调判据）：加 --allow-unhealthy-data，"
+                  "该轮报告不得声称「数据是干净的」。")
+            return 2
+        meta["data_health"]["overridden"] = True
+        print("!! 已用 --allow-unhealthy-data 放行：本轮报告不得声称「数据是干净的」\n")
 
     # G4：四轴齐全才允许声称"这份报告能和别的报告横比"。
     # 加轴是一次性动作，校验才是让它不再退化的东西：下次再引入一个 data/ 之外的
@@ -1417,7 +1451,15 @@ def main():
                 # 依据：Anthropic《Demystifying evals》Step 2 的 reference solution。
                 # 前提是"结论真被判过"：没设结论判据的用例本来就判不出好坏，
                 # 存下来只会让"未判定"混进已知好答案，参考解的可信度就没了。
-                if r.get("semantic_ok") and r.get("conclusion_judged"):
+                #
+                # **2026-12-01 起默认不写，必须显式 --save-reference。** 原因是一次实测事故：
+                # 为了修 I8 跑了 `--only I8 --n 3`，这条路径顺手改写了
+                # eval/reference/I8.json（saved_at 00:26:24），于是"26 份 6bd1e4d 旧录
+                # + 1 份新录"混成一套；而 verify 只比 traj_fp 与 STATE_KEYS 形状，
+                # 照样报 27/0/0/0——**校验通过，但这一套已经不是同一批快照了**。
+                # 根子在于：测量工具不该在测量过程中改它自己用来校准的那把尺子。
+                # 现在只有显式要求才写，且开场就打印本轮落不落盘（沉默不当默认）。
+                if save_ref and r.get("semantic_ok") and r.get("conclusion_judged"):
                     from eval import reference as _ref
                     _ref.save_reference(traj, state, meta)
             except Exception:

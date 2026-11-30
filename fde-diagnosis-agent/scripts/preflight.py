@@ -47,7 +47,13 @@ SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
 # 变成一句永远为假的告警，下面同时比对 seed_hash：种子一变就拒跑并要求一起改数，
 # 而不是拿旧期望去审新库。
 SEED_COUNTS = {"devices": 5, "work_orders": 1, "defect_logs": 1000, "alarms": 8}
-EXPECTED_SEED_HASH = "9caa1322fbfc"
+
+# 这个值随指纹方案走：2026-12-01 从 bytes-v0 换成 lf-v1（取字节前把 CRLF 归一成 LF），
+# 于是 9caa1322fbfc → d64648786219。**这不是"种子变了"，是算法换了**——
+# 旧值还留在历史报告里，与 v1 的数不可横比（见 app/meta.py 的 HASH_SCHEME）。
+# 失效条件：002_data.sql 的字节一变这里立刻红。红了先分清是"种子真改"还是
+# "方案又换了"，再改这个数——别把它当成可以顺手抹掉的噪音。
+EXPECTED_SEED_HASH = "d64648786219"
 
 # 事实层覆盖：client_a 是评测用的生产租户，7 个属性 × 设备数。
 FACT_TENANT = "client_a"

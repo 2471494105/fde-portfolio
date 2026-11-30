@@ -1765,6 +1765,32 @@ class PayloadBudgetTest(unittest.TestCase):
         self.assertFalse(cut)
         self.assertEqual(text, raw, "预算充足时压缩不该发生")
 
+    def test_overflow_preview_is_compacted(self):
+        # 降级时 preview 取"压缩后"那份的前段，靠后的键必须还能进来。
+        #
+        # 旧实现取原始 JSON 的前 n 字，而原始 JSON 是按 key 顺序铺的：
+        # 1600 预算那次实测里前 1088 字全被 profile 吃掉，defect.total 在偏移 1392、
+        # by_group 在 2289——要用的数全在线外，模型拿到的是一份"没有结论的档案"。
+        # 这条把那个形状固化成最小样本：一个大字段在前，两个数值字段紧跟其后，
+        # 后面再堆一批长值把体积撑到"结构压到最紧也装不下"，逼出真正的降级。
+        res = {"profile": {"note": "说" * 3000},
+               "defect": {"total": 94, "false_positive_count": 20},
+               "by_group": [{"batch": "B20261105", "n": 37, "rate": 48.65}]}
+        res.update({f"k{i:02d}": "值" * 200 for i in range(30)})
+        head = "[inspect_device{aspects=profile,defect}] "
+        text, cut = nodes._payload(res, limit=600, tool="inspect_device",
+                                   sig="aspects=profile,defect")
+        self.assertTrue(cut)
+        self.assertLessEqual(len(text), 600)
+        obj = json.loads(text[len(head):])
+        self.assertTrue(obj["_payload_overflow"])
+        self.assertEqual(obj["raw_chars"],
+                         len(json.dumps(res, ensure_ascii=False, default=str)))
+        self.assertIn("94", obj["preview"], "靠后的键必须进得了 preview")
+        self.assertIn("B20261105", obj["preview"])
+        # 前段确实来自压缩后那份：巨型字符串被 strlen 截断，占不满 preview
+        self.assertLess(obj["preview"].count("说"), 120)
+
     def test_structure_shrink_beats_char_cut(self):
         # 多个聚合维度：应该靠逐档收紧结构救回来，而不是切字符串
         text, cut = nodes._payload(self._defect_log(extra_dims=True))

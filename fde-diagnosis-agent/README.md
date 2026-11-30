@@ -212,12 +212,17 @@ $env:PGPASSWORD='postgres'
 & venv\Scripts\python.exe eval\run_eval.py               # 全量 27 条（单跑一次 = pass@1）
 & venv\Scripts\python.exe eval\run_eval.py --workers=3   # 并发（建单类自动串行）
 & venv\Scripts\python.exe eval\run_eval.py --only=H5,H3  # 只跑指定 case
-& venv\Scripts\python.exe eval\trials.py --n=3           # 同一条跑 3 轮，报 pass^k（约 3 × 350 秒）
+& venv\Scripts\python.exe eval\trials.py --n=3           # 同一条跑 3 轮，报 pass^k + 分类型（约 3 × 350 秒）
 & venv\Scripts\python.exe eval\trials.py --n=2 --only=M2 # 小集合试口径
 ```
 
 `--only` 的跑法只落带 `_only` 的报告，不覆盖 `report_eval.json`；`trials.py` 每轮先复位库到种子态，
 再起一个独立子进程跑 `run_eval.py`，所以轮与轮之间不会靠共享状态串联。
+
+聚合除了三档总率，还按用例 `type` 给出四个交付大类：**拦截**（信息不全 / 陷阱，正确行为是追问或拒答）、
+**写操作**（建单）、**诊断**（硬件 / 算法 / 意图 / 多轮）、**其他**（类型不在映射里，会打 `!!` 提醒）。
+前两类的通过率是底线，不是越高越好，是**不许有红**；诊断类允许非 100%，因为它产出的是建议、有人复核。
+一张总表会把"该闭嘴"和"该判断"两种相反的能力平均成一个数，所以两者必须分开报。
 
 轨迹按 run 落盘在 `runs\<时间戳>_<id>.jsonl`，一行一个事件，
 记录到单次 LLM 调用（prompt/completion token）和单次工具调用（耗时、参数、返回摘要）。
@@ -228,7 +233,7 @@ $env:PGPASSWORD='postgres'
 
 | 命令 | 耗时 | 什么时候跑 | 判据 |
 |---|---|---|---|
-| `venv\Scripts\python.exe -m unittest discover -s tests` | 3 秒 | 任何改动 | **675 条全绿**；不连库、不发 HTTP |
+| `venv\Scripts\python.exe -m unittest discover -s tests` | 3 秒 | 任何改动 | **684 条全绿**；不连库、不发 HTTP |
 | `venv\Scripts\python.exe eval\check_golden.py` | 数秒 | 动了工具层或校验层 | 3/3 通过；**连真库**，证明新路径取得回、指得到字段 |
 | `venv\Scripts\python.exe scripts\smoke_tools.py` | 3 秒 | 动了工具层 | 4 个工具逐面调通、建单幂等命中同号；**连真库** |
 | `venv\Scripts\python.exe scripts\check_docs_index.py` | <1 秒 | 动了 `docs/` | 标题篇数 = 表格行数 = `docs/` 里 .md 数（CI 里也跑） |

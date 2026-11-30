@@ -18,9 +18,11 @@ META = {"model": "deepseek-chat", "code_hash": "c" * 12, "cases_hash": "d" * 12,
         "seed_hash": "9caa1322fbfc", "grader_hash": "e" * 12}
 
 
-def report(outcomes, meta=None):
+def report(outcomes, meta=None, types=None):
+    types = types or {}
     return {"meta": meta or dict(META),
-            "results": [{"id": k, "semantic_ok": v} for k, v in outcomes.items()]}
+            "results": [{"id": k, "type": types.get(k), "semantic_ok": v}
+                        for k, v in outcomes.items()]}
 
 
 class AggregateTest(unittest.TestCase):
@@ -109,6 +111,55 @@ class PickReportTest(unittest.TestCase):
                 self.assertEqual(trials._pick_report(200.0), [], "不比自己旧，就不算")
             finally:
                 trials.REPORT_DIR = real
+
+
+class ClassSplitTest(unittest.TestCase):
+    """分类型口径：一张总表会把"该闭嘴"和"该判断"平均成一个数。
+
+    拦截（信息不全/陷阱）与写操作的正确行为是**不动手**，
+    诊断类才考"敢下判断"。这两组混在一起算，谁也看不出问题在哪一组。
+    """
+
+    def test_intercept_and_write_are_reported_separately(self):
+        types = {"I4": "信息不全", "T3": "陷阱", "W3": "建单", "H1": "硬件"}
+        reps = [report({"I4": True, "T3": True, "W3": True, "H1": False}, types=types),
+                report({"I4": True, "T3": True, "W3": True, "H1": False}, types=types)]
+        agg = trials.aggregate(reps)
+        self.assertEqual(agg["by_class"]["拦截"]["n"], 2)
+        self.assertEqual(agg["by_class"]["拦截"]["pass_caret_k"], 1.0)
+        self.assertEqual(agg["by_class"]["写操作"]["pass_caret_k"], 1.0)
+        self.assertEqual(agg["by_class"]["诊断"]["pass_caret_k"], 0.0)
+        self.assertEqual(agg["by_class"]["诊断"]["red"], ["H1"])
+        # 总表仍然是 3/4：分类型不替代总表，只是把总表拆开看。
+        self.assertAlmostEqual(agg["pass_caret_k_rate"], 0.75)
+
+    def test_unknown_type_lands_in_other(self):
+        """类型不在映射里必须显形，不能静默丢进某一类。"""
+        agg = trials.aggregate([report({"X1": True}, types={"X1": "怪类型"})])
+        self.assertEqual(agg["cases"][0]["class"], "其他")
+        self.assertEqual(agg["by_class"]["其他"]["ids"], ["X1"])
+
+    def test_type_from_later_report_is_picked_up(self):
+        """第一份报告没带 type 时，后面的补上，别让它掉进"其他"。"""
+        reps = [report({"I4": True}),
+                report({"I4": True}, types={"I4": "信息不全"})]
+        agg = trials.aggregate(reps)
+        self.assertEqual(agg["cases"][0]["class"], "拦截")
+
+    def test_incomplete_case_stays_visible_but_unstable(self):
+        """缺轮的那条仍在分组里（看得见），但 pass^k 是 None（不能声称稳）。"""
+        types = {"I4": "信息不全"}
+        reps = [report({"I4": True}, types=types), report({}, types=types)]
+        g = trials.aggregate(reps)["by_class"]["拦截"]
+        self.assertEqual(g["n"], 1)
+        self.assertAlmostEqual(g["pass_at_1"], 1.0)
+        self.assertIsNone(g["pass_caret_k"])
+
+    def test_class_sizes_sum_to_total(self):
+        types = {"A": "硬件", "B": "建单", "C": "陷阱", "D": "怪类型"}
+        agg = trials.aggregate([report({k: True for k in types}, types=types)])
+        self.assertEqual(sum(g["n"] for g in agg["by_class"].values()),
+                         agg["n_cases"])
 
 
 if __name__ == "__main__":

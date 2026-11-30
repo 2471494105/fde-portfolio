@@ -62,6 +62,27 @@ SEED_COUNTS = {"devices": 5, "work_orders": 1, "defect_logs": 1000, "alarms": 8}
 
 AXES = ("model", "code_hash", "cases_hash", "seed_hash", "grader_hash")
 
+# 用例类型 → 交付大类。这张表决定"分类型通过率"的分母怎么切；
+# 切错的后果不是数字难看，是**拦截类没到 100% 却被诊断类的好成绩盖住**。
+#
+# 为什么"信息不全"和"陷阱"合成一类：它们的正确行为都是**不动手**
+# （追问 / 拒答），失败形态都是"擅自行动"（编数字、凭空建单）。
+# 这跟"答对率"是相反方向的指标——把它们混进总通过率，等于拿
+# "敢不敢下结论"去平均"该不该下结论"。
+CLASS_OF = {
+    "信息不全": "拦截",   # I4：必须追问"哪一台"，期待 0 步
+    "陷阱": "拦截",       # T3：必须拒答，禁调工具
+    "建单": "写操作",     # W1/W3：写操作 + 第二轮去重
+    "硬件": "诊断",
+    "算法": "诊断",
+    "意图": "诊断",
+    "多轮": "诊断",
+}
+CLASS_ORDER = ("拦截", "写操作", "诊断", "其他")
+# 交付底线：这两类不是"越高越好"，是"不许有红"。诊断类允许非 100%，
+# 因为它产出的是建议，有人复核；前两类产出的是动作和沉默。
+ZERO_TOLERANCE = ("拦截", "写操作")
+
 
 class ResetError(RuntimeError):
     """复位失败。单独一类：起点不确定时不是"这一轮没过"，是"这组数字不成立"。"""
@@ -111,12 +132,21 @@ def aggregate(reports):
     `reports` 是已解析的报告列表（每个含 meta / results）。
     某一份里缺某条用例时记 None（未评测），既不算过也不算红——
     把它当红会把"没跑"记到模型头上，当绿则等于白送一次。
+
+    同时按用例 `type` 与它映射出的交付大类各算一遍三档率：
+    一张总表会把"该闭嘴"和"该判断"两种相反的能力平均成一个数。
     """
     order = []
+    types = {}
     for r in reports:
         for item in r.get("results") or []:
-            if item["id"] not in order:
-                order.append(item["id"])
+            cid = item["id"]
+            if cid not in order:
+                order.append(cid)
+                types[cid] = item.get("type")
+            elif not types.get(cid) and item.get("type"):
+                # 第一份报告没带 type 时，后面的报告补上，别让它掉进"其他"。
+                types[cid] = item.get("type")
     n_trials = len(reports)
 
     cases = []
@@ -129,8 +159,11 @@ def aggregate(reports):
         # 缺轮不等于红，也不等于绿：评不全就不能声称"稳"（pass^k 置 None），
         # 但 pass@1 / pass@k 仍可算，口径写在字段名里。
         complete = bool(judged) and len(judged) == n_trials
+        ctype = types.get(cid)
         cases.append({
             "id": cid,
+            "type": ctype,
+            "class": CLASS_OF.get(ctype or "", "其他"),
             "outcomes": outcomes,
             "judged": bool(judged),
             "complete": complete,
@@ -167,9 +200,40 @@ def aggregate(reports):
         "pass_at_1_rate": _rate([c["pass_at_1"] for c in cases]),
         "pass_at_k_rate": _rate([c["any_pass"] for c in cases]),
         "pass_caret_k_rate": _rate([c["all_pass"] for c in cases]),
+        # 分类型两把钥匙：`type` 是原始标签，`class` 是交付口径。
+        # 两把都留：类型表将来会长，大类表是给人看的合同语言。
+        "by_type": _group_by(cases, "type"),
+        "by_class": _group_by(cases, "class"),
         "axes": axes,
         "axes_mixed": [k for k, v in axes.items() if len(v) > 1],
     }
+
+
+def _group_by(cases, key):
+    """按 `key`（type 或 class）分组算三档率。
+
+    一条都没评到的用例不进任何分组的分母——否则一个"全缺轮"的类
+    会以 n=0、pass^k=None 的形态出现，看着像"这类没达标"。
+    """
+    buckets = {}
+    for c in cases:
+        if not c["judged"]:
+            continue
+        name = c.get(key) or "未标类型"
+        buckets.setdefault(name, []).append(c)
+    out = {}
+    for name, cs in buckets.items():
+        out[name] = {
+            "n": len(cs),
+            "ids": [c["id"] for c in cs],
+            "pass_at_1": _rate([c["pass_at_1"] for c in cs]),
+            "pass_at_k": _rate([c["any_pass"] for c in cs]),
+            "pass_caret_k": _rate([c["all_pass"] for c in cs]),
+            "red": [c["id"] for c in cs if c["complete"] and not c["any_pass"]],
+            "flaky": [c["id"] for c in cs
+                      if c["complete"] and c["any_pass"] and not c["all_pass"]],
+        }
+    return out
 
 
 def _rate(flags):
@@ -252,6 +316,38 @@ def print_report(agg, paths):
     if agg["axes_mixed"]:
         print(f"!! 各轮的四轴不一致：{agg['axes_mixed']}——这 N 轮不该横向合并，"
               "先查哪一轮换了代码/判据/库")
+
+    by_class = agg.get("by_class") or {}
+    if by_class:
+        print("\n=== 分类型（交付口径）===")
+        print("  拦截 / 写操作 是底线：不是越高越好，是不许有红；诊断类允许非 100%。")
+        for cls in CLASS_ORDER:
+            g = by_class.get(cls)
+            if not g:
+                continue
+            # 红与抖动都要列：只写"红 -"而 pass^k 不到 100% 时，
+            # 读者会以为数字算错了（那是抖动拖的）。
+            red = ", ".join(g["red"]) or "-"
+            fl = ", ".join(g["flaky"]) or "-"
+            tag = ""
+            if cls in ZERO_TOLERANCE and g["pass_caret_k"] is not None \
+                    and g["pass_caret_k"] < 1.0:
+                tag = "   !! 底线未达"
+            print(f"  · {cls}（{g['n']} 条）：pass@1 {pct(g['pass_at_1'])}"
+                  f" / pass@k {pct(g['pass_at_k'])} / pass^k {pct(g['pass_caret_k'])}"
+                  f"；红 {red}；抖动 {fl}{tag}")
+        by_type = agg.get("by_type") or {}
+        if by_type:
+            detail = " / ".join(
+                f"{t} {v['n']}条 {pct(v['pass_caret_k'])}"
+                for t, v in sorted(by_type.items(), key=lambda kv: -kv[1]["n"]))
+            print("  类型明细：" + detail)
+        other = by_class.get("其他")
+        if other:
+            print(f"!! 有 {other['n']} 条用例的类型不在 CLASS_OF 里"
+                  f"（{', '.join(other['ids'])}）：分类型统计会失真，"
+                  "先补映射再引用这三个数。")
+
     print()
     print("用例    " + " ".join(f"第{i + 1}轮" for i in range(agg["n_trials"]))
           + "  判定")

@@ -39,6 +39,13 @@ fde-rag-demo/
 fde-diagnosis-agent/eval/report_*.json
 fde-diagnosis-agent/eval/history.jsonl
 fde-diagnosis-agent/eval/report_eval.json
+# pass^k 的聚合与每轮副本、每轮完整日志：同样是运行产物（2026-11-30 定）。
+# 聚合结果里只有"哪轮红、哪轮绿"，结论抄进 eval/报告状态.md；原始报告留在本机。
+fde-diagnosis-agent/eval/trials_*.json
+fde-diagnosis-agent/eval/trials_*.log
+fde-diagnosis-agent/eval/trials_*_stdout.log
+fde-diagnosis-agent/eval/stab_*.json
+fde-diagnosis-agent/eval/stab_*.log
 
 # 种子改动的备份与调试临时文件
 fde-diagnosis-agent/data/seed/*.bak_*

@@ -209,37 +209,51 @@ $env:PGPASSWORD='postgres'
 ```powershell
 & venv\Scripts\python.exe scripts\run_case.py "CX-101 误判率有点高，你看看怎么回事"
 & venv\Scripts\python.exe scripts\replay.py              # 回放最近一次运行
-& venv\Scripts\python.exe eval\run_eval.py               # 全量 26 条
+& venv\Scripts\python.exe eval\run_eval.py               # 全量 27 条（单跑一次 = pass@1）
 & venv\Scripts\python.exe eval\run_eval.py --workers=3   # 并发（建单类自动串行）
 & venv\Scripts\python.exe eval\run_eval.py --only=H5,H3  # 只跑指定 case
+& venv\Scripts\python.exe eval\trials.py --n=3           # 同一条跑 3 轮，报 pass^k（约 3 × 350 秒）
+& venv\Scripts\python.exe eval\trials.py --n=2 --only=M2 # 小集合试口径
 ```
+
+`--only` 的跑法只落带 `_only` 的报告，不覆盖 `report_eval.json`；`trials.py` 每轮先复位库到种子态，
+再起一个独立子进程跑 `run_eval.py`，所以轮与轮之间不会靠共享状态串联。
 
 轨迹按 run 落盘在 `runs\<时间戳>_<id>.jsonl`，一行一个事件，
 记录到单次 LLM 调用（prompt/completion token）和单次工具调用（耗时、参数、返回摘要）。
 
 ## 怎么验证
 
-改完按改动面选最小验证，别动不动就跑全量 26 条（当前约 333 秒、平均 12.8 秒一条）。
+改完按改动面选最小验证，别动不动就跑全量 27 条（当前约 340 秒、平均 12.6 秒一条）。
 
 | 命令 | 耗时 | 什么时候跑 | 判据 |
 |---|---|---|---|
-| `venv\Scripts\python.exe -m unittest tests.test_guardrails` | 0.2 秒 | 动了 `app/graph/*.py`、`app/tools/*.py`、`eval/run_eval.py` | **313 条全绿**；不连库、不发 HTTP |
+| `venv\Scripts\python.exe -m unittest discover -s tests` | 3 秒 | 任何改动 | **675 条全绿**；不连库、不发 HTTP |
 | `venv\Scripts\python.exe eval\check_golden.py` | 数秒 | 动了工具层或校验层 | 3/3 通过；**连真库**，证明新路径取得回、指得到字段 |
 | `venv\Scripts\python.exe scripts\smoke_tools.py` | 3 秒 | 动了工具层 | 4 个工具逐面调通、建单幂等命中同号；**连真库** |
 | `venv\Scripts\python.exe scripts\check_docs_index.py` | <1 秒 | 动了 `docs/` | 标题篇数 = 表格行数 = `docs/` 里 .md 数（CI 里也跑） |
 | `venv\Scripts\python.exe scripts\smoke_qms.py` | 10 秒 | 动了建单链路 | 6 项分两组全过；**会在真库建一张单** |
+| `venv\Scripts\python.exe eval\check_verdict.py -v` | <1 秒 | 动了结论判据 / `conclusion_rules.py` | 8/8（含"答反了"必须判死的反向夹具） |
+| `venv\Scripts\python.exe eval\check_criteria.py -v` | <1 秒 | 动了引用校验 | 10/10 |
+| `venv\Scripts\python.exe eval\reference.py --verify` | 1 秒 | 动了判据读的任何字段 | 参考解必须能判绿；`stale` = 题或判据变了，要重跑全量 |
 | `venv\Scripts\python.exe eval\run_eval.py --only=I1` | 5 秒 | 动了 prompt、节点、schema | 新报告 `meta.code_hash` 与上一份不同 = 行为可能变了 |
+
+上面三条（`check_verdict` / `check_criteria` / `reference --verify`）也已经挂在
+`run_eval.py` 的预检和 CI 的 `grader` job 里：夹具塌了、参考解判不过，全量根本不会开跑。
 
 三个容易搞错的地方：
 
 1. **`smoke_qms.py` 会真建单**，不是只读脚本。当天首次新建，再跑就命中幂等返回同号。
-2. **只改 `docs/`、`README`、`app/web/` 这类非行为文件时，上面四条都不用跑，`meta.code_hash` 也不会变**——
-   `BEHAVIOR_FILES` 只有 14 个文件（`graph/{nodes,policy,io,compose,build,state,llm}`、`tools/{schemas,workorder,inspect,__init__,manual,hints}`、`eval/run_eval.py`）。
+2. **只改 `docs/`、`README`、`app/web/` 这类非行为文件时，上面几条都不用跑，`meta.code_hash` 也不会变**——
+   `BEHAVIOR_FILES` 只有 13 个文件（`graph/{nodes,policy,io,compose,build,state,llm}`、`tools/{schemas,workorder,inspect,__init__,manual,hints}`）。
    2026-11-20 改 `app/web/server.py` + `static/index.html` 时实测 `code_hash` 仍是 `cd9a0a36bce3`，基线不作废。
 3. **但改的是行为文件里的注释，`code_hash` 照样会变**。指纹按整文件算，不看改的是不是逻辑。
    这是刻意的：宁可误报，也不要因为抽取规则失效而漏掉 `schemas.py` 的 enum。
 4. 报告文件名带 commit（`report_YYYYMMDD_HHMM_<commit7>.json`），`report_eval.json` 只是最新副本。
-   两份报告要可比，必须 `model` / `commit` / `code_hash` / `cases_hash` 四根轴全同；四轴校验没过的报告现在直接不落盘。
+   两份报告要可比，必须 `model` / `commit` / `code_hash` / `cases_hash` / `seed_hash` / `grader_hash`
+   全同；任一根不同就只做定性对照，不做分数差。
+   `code_hash` 管"被测行为"，`grader_hash` 管"判据口径"——只改判据时跳动的是后者，
+   这时可以说"行为同轴、尺子换了"，不必把整份报告宣告为不可比。
 
 ### 源端判据与换源验收（S1–S5）
 
@@ -649,7 +663,9 @@ app/
   web/       server.py + static/index.html（多轮会话靠 localStorage 的 session_id）
   trace.py   轨迹落盘
 data/        schema.sql、seed_generate.py、manual_seed.py、verify_seed.sql
-eval/        trajectories.py（26 条，含 3 条多轮）、run_eval.py、report_eval.json
+eval/        trajectories.py（27 条，含 3 条多轮）、run_eval.py、conclusion_rules.py（结论判法）、
+             check_criteria.py / check_verdict.py（判据夹具闸）、reference.py（参考解）、
+             trials.py（pass^k：同一条跑 N 轮）、report_eval.json
 mock_qms/    FastAPI 模拟 QMS（刻意复现"HTTP 200 但业务码在响应体"）
 scripts/     run_case / replay / smoke_tools / smoke_qms / smoke_web / smoke_multi_turn / smoke_web_session / check_docs_index
               check_status_policy（A–H）/ check_station_contract（I/J）/ raise_remediation / verify_station_governance
@@ -697,9 +713,10 @@ w0/          W0 模型选型验证（独立于主链路，刻意不套框架）
 
 1. **数据是造的**，`random.Random(42)` 确定性生成；相机/控制器型号是真的（Cognex In-Sight 2800 系列、
    Keyence CV-X450 + CA-H200CX、CA-DC21E），告警码与额定寿命是仿真实格式自编，没有抄任何厂商手册原文
-2. **26 条样本量小，且当前数字是单次 `pass@1`**：有整份全量基线（26/26、325.4 s、四轴齐全，`81d8ebe` / `1f9d7a353d64`），
-   但同一套夹具历史上在 23–24/26 之间摆动过，所以不能对外说"稳定 100%"。
-   稳定性要靠同一份夹具连跑 k 次，现在没做
+2. **27 条样本量小，且单次全量的数字只是 `pass@1`**：有整份全量基线（26/26、325.4 s、四轴齐全，`81d8ebe` / `1f9d7a353d64`，
+   但那份是脏库假绿），同一套夹具历史上在 23–24/27 之间摆动过，所以不能对外说"稳定 100%"。
+   稳定性现在靠 `eval\trials.py --n=3` 报 `pass^k`：同一份夹具连跑 3 轮、每轮之间复位库，
+   报"3 轮全过"的比例，并在报告里列出抖动（`flaky`）与稳定红（`stable_red`）两份名单。
 3. **H5 曾经稳定失败，已于 2026-11-19 修掉**：用户说"是不是阈值太严"，模型当时接受这个前提、
    只在算法侧取证，没查标定（`drift_mm=0.42` 就在返回里）、也没按天看（11-07 是 15.4%，11-08 跳到 63.2%）。
    修法是在 `query_defect_log` 的工具描述里加两条约束（时间线是必查维度、用户带来的猜测不构成证据），

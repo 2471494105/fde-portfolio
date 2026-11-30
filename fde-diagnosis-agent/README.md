@@ -676,7 +676,8 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              并发闸与持久化同库（DOC-90，`--limit-concurrency 12` + PG advisory lock，同会话并发即 409）、
              超时分层落点图（DOC-91，六类超时处置逐条指到代码行与数字，标出未落四条）
              部署落点（DOC-92，`deploy/` 的 systemd + Nginx 最小版：19 条自检、SSE 3000 倍差、七条反证）
-             00_文档索引.md 是全部文档（`DOC-01`–`DOC-94` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+              架构欠账回顾（DOC-95，三处层内边界 + 四处欠账 + 三步修复序与验收判据）
+             00_文档索引.md 是全部文档（`DOC-01`–`DOC-95` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 deploy/      交付形态（不是演示脚本）：fde-agent.service（systemd，Restart=on-failure、加固、写权限只开 runs/logs）、
              fde-qms.service（mock QMS 独立成 unit，8010 只绑 127.0.0.1，agent 的 Wants= 目标）、
              fde-agent-nginx.conf（SSE 关缓冲、read_timeout 400s、limit_conn 20 让应用先拒）、

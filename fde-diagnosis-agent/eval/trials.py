@@ -200,6 +200,9 @@ def aggregate(reports):
         "pass_at_1_rate": _rate([c["pass_at_1"] for c in cases]),
         "pass_at_k_rate": _rate([c["any_pass"] for c in cases]),
         "pass_caret_k_rate": _rate([c["all_pass"] for c in cases]),
+        # 点估计旁边的区间。96.3% 与"81.7%–99.3%"是同一次测量的两种说法，
+        # 只报前者等于把 27 条样本的精度说高了。
+        "pass_caret_k_ci": _wilson([c["all_pass"] for c in cases]),
         # 分类型两把钥匙：`type` 是原始标签，`class` 是交付口径。
         # 两把都留：类型表将来会长，大类表是给人看的合同语言。
         "by_type": _group_by(cases, "type"),
@@ -229,6 +232,7 @@ def _group_by(cases, key):
             "pass_at_1": _rate([c["pass_at_1"] for c in cs]),
             "pass_at_k": _rate([c["any_pass"] for c in cs]),
             "pass_caret_k": _rate([c["all_pass"] for c in cs]),
+            "pass_caret_k_ci": _wilson([c["all_pass"] for c in cs]),
             "red": [c["id"] for c in cs if c["complete"] and not c["any_pass"]],
             "flaky": [c["id"] for c in cs
                       if c["complete"] and c["any_pass"] and not c["all_pass"]],
@@ -239,6 +243,30 @@ def _group_by(cases, key):
 def _rate(flags):
     vals = [bool(f) for f in flags if f is not None]
     return round(sum(vals) / len(vals), 4) if vals else None
+
+
+def _wilson(flags, z=1.959964):
+    """Wilson 95% 置信区间：小样本下通过率不能只报点估计。
+
+    26/27 报 96.3% 读起来像"接近满分"，但它的 95% 区间是 81.7%–99.3%——
+    下界掉到八成才露出来"27 条太少"。答辩被问"这个数准不准"，区间才是
+    能说出口的答案，也才挡得住"你再多跑几轮是不是就变了"。
+
+    反方向的坑同样重要：7/7 全过不等于稳，下限只有 64.6%。零容忍类
+    （拦截/写操作）当前是全绿，但 n 那么小，这个 100% 不能当保证引用。
+
+    `flags` 里的 None（没评到的轮次）不进分母——与 `_rate` 同口径，
+    否则"没跑"会被算成"没过"。
+    """
+    vals = [bool(f) for f in flags if f is not None]
+    n = len(vals)
+    if not n:
+        return None
+    p = sum(vals) / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / denom
+    return (round(max(0.0, centre - half), 4), round(min(1.0, centre + half), 4))
 
 
 # ---- 编排 -----------------------------------------------------------------
@@ -312,7 +340,13 @@ def print_report(agg, paths):
 
     print(f"pass@1      {pct(agg['pass_at_1_rate'])}   （只跑第一轮会得到的数）")
     print(f"pass@k      {pct(agg['pass_at_k_rate'])}   （k 轮里至少过一次，乐观口径）")
-    print(f"pass^k      {pct(agg['pass_caret_k_rate'])}   （k 轮全过；这才是稳定性）")
+    ci = agg.get("pass_caret_k_ci")
+    ci_txt = (f"   95% CI [{ci[0] * 100:.1f}%, {ci[1] * 100:.1f}%]"
+              if ci else "")
+    print(f"pass^k      {pct(agg['pass_caret_k_rate'])}{ci_txt}"
+          "   （k 轮全过；这才是稳定性）")
+    if ci:
+        print("            区间是样本精度，不是能力上限：27 条撑不起一位小数。")
     if agg["axes_mixed"]:
         print(f"!! 各轮的四轴不一致：{agg['axes_mixed']}——这 N 轮不该横向合并，"
               "先查哪一轮换了代码/判据/库")
@@ -329,13 +363,17 @@ def print_report(agg, paths):
             # 读者会以为数字算错了（那是抖动拖的）。
             red = ", ".join(g["red"]) or "-"
             fl = ", ".join(g["flaky"]) or "-"
+            # 分组也带区间：拦截 7/7 全过看着漂亮，下限只有 64.6%——
+            # 零容忍类真正该问的是"这几条够不够支撑零容忍"，不是"是不是 100%"。
+            gci = g.get("pass_caret_k_ci")
+            gci_txt = (f" CI [{gci[0] * 100:.1f}, {gci[1] * 100:.1f}]" if gci else "")
             tag = ""
             if cls in ZERO_TOLERANCE and g["pass_caret_k"] is not None \
                     and g["pass_caret_k"] < 1.0:
                 tag = "   !! 底线未达"
             print(f"  · {cls}（{g['n']} 条）：pass@1 {pct(g['pass_at_1'])}"
                   f" / pass@k {pct(g['pass_at_k'])} / pass^k {pct(g['pass_caret_k'])}"
-                  f"；红 {red}；抖动 {fl}{tag}")
+                  f"{gci_txt}；红 {red}；抖动 {fl}{tag}")
         by_type = agg.get("by_type") or {}
         if by_type:
             detail = " / ".join(

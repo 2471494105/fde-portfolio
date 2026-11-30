@@ -68,6 +68,54 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual(agg["pass_at_1_rate"], agg["pass_at_k_rate"])
 
 
+class WilsonIntervalTest(unittest.TestCase):
+    """点估计旁边的区间：27 条样本撑不起一位小数。
+
+    答辩会问"96.3% 准不准""再多跑几轮会不会变"。这两问的答案不在
+    96.3% 里，在它的区间里。所以区间必须由代码算、进报告、进 JSON，
+    不能靠人临时拿计算器补一句。
+    """
+
+    def test_real_26_of_27_case(self):
+        """26/27 的 95% 区间是 81.7%–99.3%——下界掉到八成才露出样本太少。"""
+        lo, hi = trials._wilson([True] * 26 + [False])
+        self.assertAlmostEqual(lo, 0.8172, places=3)
+        self.assertAlmostEqual(hi, 0.9935, places=3)
+
+    def test_all_pass_still_has_an_interval(self):
+        """全过也有下限：7/7 的下限只有 64.6%，不能当"保证"引用。"""
+        lo, hi = trials._wilson([True] * 7)
+        self.assertAlmostEqual(lo, 0.6457, places=3)
+        self.assertLessEqual(hi, 1.0)
+        self.assertGreater(hi, 0.99)
+
+    def test_interval_widens_as_n_shrinks(self):
+        """样本越少区间越宽——这是它存在的意义，不是缺陷。
+
+        比宽度而不是比上界：上界会被 min(1.0, …) 截住，n=1 与 n=27
+        全过时都停在 1.0，看不出差别。
+        """
+        wide = trials._wilson([True])
+        narrow = trials._wilson([True] * 27)
+        self.assertLess(wide[0], narrow[0])
+        self.assertGreater(wide[1] - wide[0], narrow[1] - narrow[0])
+
+    def test_unevaluated_rounds_leave_no_denominator(self):
+        """全没评到就没有区间；缺轮的 None 不进分母（与 _rate 同口径）。"""
+        self.assertIsNone(trials._wilson([]))
+        self.assertIsNone(trials._wilson([None, None]))
+        self.assertEqual(trials._wilson([True, None]), trials._wilson([True]))
+
+    def test_aggregate_exposes_ci_for_total_and_groups(self):
+        reps = [report({"A": True, "B": False}),
+                report({"A": True, "B": False})]
+        agg = trials.aggregate(reps)
+        self.assertEqual(len(agg["pass_caret_k_ci"]), 2)
+        for g in agg["by_class"].values():
+            self.assertEqual(len(g["pass_caret_k_ci"]), 2,
+                             "分类型也要带区间，否则 7/7 的 100% 会被当保证读")
+
+
 class SeedMismatchTest(unittest.TestCase):
     def test_seed_state_passes(self):
         self.assertEqual(trials.seed_mismatch({"devices": 5, "work_orders": 1,

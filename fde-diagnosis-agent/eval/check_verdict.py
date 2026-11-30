@@ -33,51 +33,86 @@ from eval.trajectories import TRAJECTORIES  # noqa: E402
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "verdict_cases.json"
 
 
-def main(argv):
-    verbose = "-v" in argv
-    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    traj = {t["id"]: t for t in TRAJECTORIES}
-    total = len(data["cases"]) + 1
-    bad = 0
+def _self_check():
+    """没设关键词必须返回 None（判不了 ≠ 0 分）。
 
-    # 自检：没设关键词的用例必须返回 None（判不了 ≠ 0 分）。
-    # 27 条用例现在都设了关键词，夹具里没有这种真实样本，所以这一支在这里单测。
+    27 条用例现在都设了关键词，夹具里没有这种真实样本，所以这一支只能在这里验。
+    """
     empty = judge_conclusion([], [], norm("任意文本"))
     if empty[0] != [] or empty[1] is not None or empty[2] != []:
-        print(f"FAIL  <self-check>  空关键词组的返回不对：{empty}")
-        bad += 1
-    else:
-        print("PASS  <self-check>  没设关键词 → kw_rate 为 None（判不了 ≠ 0 分）")
+        return [f"空关键词组的返回不对：{empty}"]
+    return []
 
+
+def check(case, traj):
+    """判一条夹具，返回 (失败说明列表, (kw_hit, kw_rate, rev_hit))。
+
+    期望值逐项比，不是只比"过没过"：`kw_rate` 相同而 `reversed` 变了，
+    正是"答反了也能过"的形态，只看总数会漏掉。
+    """
+    kw_hit, kw_rate, rev = judge_conclusion(
+        traj.get("final_keywords"), traj.get("final_reversed"), norm(case["final_text"]))
+    exp = case["expect"]
+    fails = []
+    exp_rate = exp.get("kw_rate")
+    if exp_rate is None:
+        if kw_rate is not None:
+            fails.append(f"kw_rate={kw_rate}，期望 None（这条用例没设关键词）")
+    elif kw_rate is None or round(kw_rate, 3) != round(float(exp_rate), 3):
+        fails.append(f"kw_rate={kw_rate}，期望 {exp_rate}")
+    if kw_hit != exp.get("kw_hit"):
+        fails.append(f"kw_hit={kw_hit}，期望 {exp.get('kw_hit')}")
+    if rev != exp.get("reversed"):
+        fails.append(f"reversed={rev}，期望 {exp.get('reversed')}")
+    return fails, (kw_hit, kw_rate, rev)
+
+
+def run(fixture=None):
+    """跑全部夹具，返回 (明细列表, 总条数)。
+
+    明细每条是 {"id", "why", "fails", "actual"}；`fails` 非空即这条被判定据退化。
+    做成可导入的形状，是为了让 `run_eval._fixture_preflight()` 能在全量之前
+    用同一份判定（而不是另写一遍、两处各说各话）。
+    """
+    path = Path(fixture) if fixture else FIXTURE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    traj = {t["id"]: t for t in TRAJECTORIES}
+    details = [{
+        "id": "<self-check>",
+        "why": "没设关键词 → kw_rate 为 None（判不了 ≠ 0 分）",
+        "fails": _self_check(),
+        "actual": None,
+    }]
     for c in data["cases"]:
         t = traj.get(c["case_id"])
         if t is None:
-            print(f"FAIL  {c['id']}  用例 {c['case_id']} 不在 trajectories.py 里")
-            bad += 1
+            details.append({
+                "id": c["id"],
+                "why": c["why"],
+                "fails": [f"用例 {c['case_id']} 不在 trajectories.py 里"],
+                "actual": None,
+            })
             continue
-        kw_hit, kw_rate, rev = judge_conclusion(
-            t.get("final_keywords"), t.get("final_reversed"), norm(c["final_text"]))
-        exp = c["expect"]
-        fails = []
-        exp_rate = exp.get("kw_rate")
-        if exp_rate is None:
-            if kw_rate is not None:
-                fails.append(f"kw_rate={kw_rate}，期望 None（这条用例没设关键词）")
-        elif kw_rate is None or round(kw_rate, 3) != round(float(exp_rate), 3):
-            fails.append(f"kw_rate={kw_rate}，期望 {exp_rate}")
-        if kw_hit != exp.get("kw_hit"):
-            fails.append(f"kw_hit={kw_hit}，期望 {exp.get('kw_hit')}")
-        if rev != exp.get("reversed"):
-            fails.append(f"reversed={rev}，期望 {exp.get('reversed')}")
+        fails, actual = check(c, t)
+        details.append({"id": c["id"], "why": c["why"],
+                        "fails": fails, "actual": actual})
+    return details, len(details)
 
-        if fails:
+
+def main(argv):
+    verbose = "-v" in argv
+    details, total = run()
+    bad = 0
+    for d in details:
+        if d["fails"]:
             bad += 1
-            print(f"FAIL  {c['id']}  {c['why']}")
-            for f in fails:
+            print(f"FAIL  {d['id']}  {d['why']}")
+            for f in d["fails"]:
                 print(f"        - {f}")
         else:
-            print(f"PASS  {c['id']}  {c['why']}")
-            if verbose:
+            print(f"PASS  {d['id']}  {d['why']}")
+            if verbose and d["actual"] is not None:
+                kw_hit, kw_rate, rev = d["actual"]
                 print(f"        kw_rate={kw_rate} kw_hit={kw_hit} reversed={rev}")
 
     print()

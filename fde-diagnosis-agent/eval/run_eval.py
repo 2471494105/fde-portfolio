@@ -35,7 +35,8 @@ from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 停止原因的取值只此一份，评测这里直接引用常量，不再手抄字符串。
 # 手抄一次就多一份可以各自漂移的副本——这正是"同一份事实存两份"最常见的起手式。
 from app.graph.nodes import CONF_OK, STOP_BUDGET_EXHAUSTED  # noqa: E402
-from app.meta import code_hash as _code_hash, seed_hash as _seed_hash, git_commit as _git_commit  # noqa: E402
+from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
+                      grader_hash as _grader_hash, git_commit as _git_commit)  # noqa: E402
 from eval.conclusion_rules import judge_conclusion, norm as _norm  # noqa: E402
 from eval.trajectories import TRAJECTORIES  # noqa: E402
 
@@ -174,8 +175,9 @@ FORBID_REGEX_MAX = 12
 
 # 报告能不能被引用，取决于四根轴是不是都在（G4）。
 # model：换模型数字就不可比；code_hash：代码链；cases_hash：夹具；
-# seed_hash：数据库初态。少一根，两份报告就可能"长得一样、内容不可比"。
-REQUIRED_AXES = ("model", "code_hash", "cases_hash", "seed_hash")
+# seed_hash：数据库初态；grader_hash：判据口径（尺子）。少一根，两份报告就可能
+# "长得一样、内容不可比"。
+REQUIRED_AXES = ("model", "code_hash", "cases_hash", "seed_hash", "grader_hash")
 
 
 _ALL_ASPECTS = ("profile", "defect", "calibration", "light")
@@ -1153,16 +1155,26 @@ def _fixture_preflight():
 
     为什么放在这里：一次全量 3000 秒。如果判据自己坏了，这 3000 秒算出来的
     每个数字都不可信——更糟的是它们仍然看起来像"模型能力"，会被当结论用。
-    夹具 10 条、不到 0.1 秒，是这条链上最便宜的一次拦截。
+    夹具 18 条、不到 0.2 秒，是这条链上最便宜的一次拦截。
+
+    **两套夹具都要跑**：`check_criteria` 管引用校验（_verify_claims），
+    `check_verdict` 管结论落点（关键词落点 + 反向断言）。原来只接前者，
+    于是 2026-11-30 给 H2 加反向断言之后，"答反了也能过"这类退化
+    一次全量之前没有任何人会发现——闸装好了却没拉线。
 
     不算"跑评测"，只读本地文件、不连库不发请求，所以不会污染 meta。
     """
-    from eval.check_criteria import FIXTURE, check
+    from eval import check_criteria, check_verdict
 
-    if not FIXTURE.exists():
+    if not check_criteria.FIXTURE.exists() or not check_verdict.FIXTURE.exists():
         return None, 0
-    cases = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
-    return [c["id"] for c in cases if check(c)[0]], len(cases)
+
+    cases = json.loads(check_criteria.FIXTURE.read_text(encoding="utf-8"))["cases"]
+    bad = [c["id"] for c in cases if check_criteria.check(c)[0]]
+
+    details, n_verdict = check_verdict.run()
+    bad += [d["id"] for d in details if d["fails"]]
+    return bad, len(cases) + n_verdict
 
 
 def _seed_preflight():
@@ -1216,15 +1228,16 @@ def main():
     else:
         bad_ids, n_cases = _fixture_preflight()
         if bad_ids is None:
-            print("!! 判据夹具缺失（eval/fixtures/criteria_cases.json 应该已提交）"
-                  "——跳过自检，但这不正常\n")
+            print("!! 判据夹具缺失（eval/fixtures/ 下的 criteria_cases.json 与"
+                  " verdict_cases.json 都应该已提交）——跳过自检，但这不正常\n")
         elif bad_ids:
             print(f"!! 判据退化：{', '.join(bad_ids)} 共 {len(bad_ids)} 条 FAIL。")
-            print("   先跑：python eval/check_criteria.py -v")
+            print("   先跑：python eval/check_criteria.py -v   （引用校验）")
+            print("         python eval/check_verdict.py -v    （结论落点/反向断言）")
             print("   改完判据再跑全量——这 3000 秒现在跑出来也是废的。\n")
             sys.exit(1)
         else:
-            print(f"判据自检通过（{n_cases} 条夹具）\n")
+            print(f"判据自检通过（{n_cases} 条夹具：引用校验 + 结论落点）\n")
 
     # G3：判据断言的标识，必须能在种子 SQL 里搜到。
     # 0.2 秒、纯只读，所以和判据自检一样放在跑之前——它决定这 3000 秒算出来的
@@ -1255,6 +1268,9 @@ def main():
         "cases_hash": _cases_hash(),
         "code_hash": _code_hash(),
         "seed_hash": _seed_hash(),
+        # 第五根轴：尺子。只有 cases_hash + code_hash 时，"只改判据"会把整份报告
+        # 一并宣告不可比，说不出"行为同轴、判定口径变了"。2026-11-30 实测。
+        "grader_hash": _grader_hash(),
         "cases_total": len(TRAJECTORIES),
         "evaluated": len(targets),
         "workers": workers,
@@ -1267,7 +1283,7 @@ def main():
     print(
         f"基线 commit={meta['commit'] or '(无)'}  model={MODEL}  "
         f"code_hash={meta['code_hash']}  seed_hash={meta['seed_hash']}  "
-        f"cases_hash={meta['cases_hash']}\n"
+        f"grader_hash={meta['grader_hash']}  cases_hash={meta['cases_hash']}\n"
     )
     # 数据健康单独一行，且缺证据时用 ! 起头：它不属于四轴（没有它报告仍可生成），
     # 但没有它，「这轮数据是干净的」这句话就没有依据——不能靠沉默当默认通过。

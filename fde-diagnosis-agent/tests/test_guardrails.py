@@ -4114,16 +4114,45 @@ class MetaAxesGateTest(unittest.TestCase):
 
     def test_full_axes_pass(self):
         meta = {"model": "deepseek-chat", "code_hash": "abc123",
-                "cases_hash": "def456", "seed_hash": "9caa1322fbfc"}
+                "cases_hash": "def456", "seed_hash": "9caa1322fbfc",
+                "grader_hash": "0a1b2c3d4e5f"}
         self.assertEqual(run_eval._missing_axes(meta), [])
 
     def test_missing_seed_hash_is_rejected(self):
         meta = {"model": "deepseek-chat", "code_hash": "abc123",
-                "cases_hash": "def456", "seed_hash": "  "}
+                "cases_hash": "def456", "seed_hash": "  ",
+                "grader_hash": "0a1b2c3d4e5f"}
         self.assertEqual(run_eval._missing_axes(meta), ["seed_hash"])
+
+    def test_missing_grader_hash_is_rejected(self):
+        """尺子这根轴缺了，报告就只能说"同一版本"，说不了"同一种通过"。"""
+        meta = {"model": "deepseek-chat", "code_hash": "abc123",
+                "cases_hash": "def456", "seed_hash": "9caa1322fbfc"}
+        self.assertEqual(run_eval._missing_axes(meta), ["grader_hash"])
 
     def test_empty_meta_reports_all_axes(self):
         self.assertEqual(run_eval._missing_axes({}), list(run_eval.REQUIRED_AXES))
+
+
+class GraderAxisSeparationTest(unittest.TestCase):
+    """判据与模型行为必须分两根轴：改判据不能让"模型行为变了没"这句话失去依据。"""
+
+    def test_eval_not_in_behavior_files(self):
+        from app.meta import BEHAVIOR_FILES
+        leaked = [f for f in BEHAVIOR_FILES if f.startswith("eval/")]
+        self.assertEqual(leaked, [],
+                         f"判据口径又混回 code_hash 了：{leaked}")
+
+    def test_judging_files_are_in_grader_axis(self):
+        from app.meta import GRADER_FILES
+        for rel in ("eval/run_eval.py", "eval/conclusion_rules.py",
+                    "eval/trajectories.py"):
+            self.assertIn(rel, GRADER_FILES)
+
+    def test_verdict_fixture_is_in_grader_axis(self):
+        """夹具的期望值也是尺子的一部分：改了它，回归基线就变了。"""
+        from app.meta import GRADER_FILES
+        self.assertIn("eval/fixtures/verdict_cases.json", GRADER_FILES)
 
 
 class CiteTextTest(unittest.TestCase):

@@ -47,9 +47,30 @@ BEHAVIOR_FILES = (
     "app/tools/manual.py",
     # hint 文案随响应回给模型，改它就改了模型下一轮看到的东西。
     "app/tools/hints.py",
-    # 判据口径：改它不改模型，但会改"通过"的定义。kw_rate 假满分修正、
-    # 标灰通过单列、规则净收益都在这份文件里——口径变了，数字就不能横着比。
+    # 2026-11-30 修复②：判据口径从这条轴里**搬出去了**，见下面的 GRADER_FILES。
+    # 原来 eval/run_eval.py 登记在这里，于是"只改判据"也会让 code_hash 变，
+    # 整份报告被宣告不可横比——哪怕模型行为一个字没动。那一天就是这么来的：
+    # 加一条反向断言，26 条判据逐字未变，报告却只能标"不可比"。
+    # 判据和模型行为分开编批，才分得清"这次是能力变了还是尺子变了"。
+)
+
+# 判据口径：只改"通过的定义"，不改模型看到的东西。
+#
+# 与 BEHAVIOR_FILES 分开的理由（2026-11-30 实测）：
+#   - 改 H2 的反向断言 → 模型行为不变，旧报告的通过率仍可与新报告同轴比；
+#     但"某条算不算过"变了，所以不能声称"判据没变"。
+#   - 一根轴做不到同时回答这两件事，于是拆成两根：code_hash 说"模型看到的变了没"，
+#     grader_hash 说"尺子变了没"。
+#
+# 粗粒度的已知代价：`eval/run_eval.py` 同时装了判据（judge）和跑法（并发、落盘、
+# 汇总）。改跑法也会动这根轴——宁可误报"尺子变了"，也不要漏报。等 judge 拆成
+# 独立模块再收窄。
+GRADER_FILES = (
     "eval/run_eval.py",
+    "eval/conclusion_rules.py",
+    "eval/trajectories.py",
+    "eval/fixtures/criteria_cases.json",
+    "eval/fixtures/verdict_cases.json",
 )
 
 # 数据库初态指纹的输入。刻意与 BEHAVIOR_FILES 分开，不并进 code_hash：
@@ -136,11 +157,33 @@ def seed_hash() -> str:
     return h.hexdigest()[:12]
 
 
+@functools.lru_cache(maxsize=1)
+def grader_hash() -> str:
+    """判据口径指纹（12 位）：这把尺子变没变。
+
+    回答 code_hash 答不了的那个问题：**两份报告的"通过"是同一种通过吗**。
+    典型场景是 2026-11-30：给 H2 加反向断言，模型的输出可以完全一样，
+    但"答反了"从判过变成判死。这种改动以前会同时改 code_hash 和 cases_hash，
+    于是报告只能说"全都不可比"，说不了"行为同轴、尺子不同轴"。
+
+    取不到文件时退化成文件名 hash，与 code_hash 一致：宁可给出一个肯定不等于
+    别人的值，也不要让两种口径撞成同一个指纹。
+    """
+    h = hashlib.sha256()
+    for rel in GRADER_FILES:
+        try:
+            h.update((ROOT / rel).read_bytes())
+        except Exception:
+            h.update(rel.encode("utf-8"))
+    return h.hexdigest()[:12]
+
+
 def stamp() -> dict:
     """一次 run 要记的版本标识。
 
-    三根轴：代码（commit + code_hash）、数据（seed_hash）、夹具（cases_hash
-    在 run_eval 里单独算，因为夹具在 eval/ 下、不随代码走）。
+    四根轴：代码（commit + code_hash）、数据（seed_hash）、判据（grader_hash）、
+    夹具（cases_hash 在 run_eval 里单独算，因为夹具在 eval/ 下、不随代码走）。
     """
     commit = git_commit()
-    return {"commit": commit, "code_hash": code_hash(), "seed_hash": seed_hash()}
+    return {"commit": commit, "code_hash": code_hash(), "seed_hash": seed_hash(),
+            "grader_hash": grader_hash()}

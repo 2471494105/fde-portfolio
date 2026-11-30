@@ -57,6 +57,43 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest tests.test_graph_contract -v
 
+  # 判据闸：两套夹具 + 参考解重判。纯本地、不连库、不花 token，几秒钟。
+  # 为什么单独一个 job：判据退化时，全量的数字仍然"看起来像模型能力"——
+  # 一张 FAIL 表上分不出"模型不行"和"判据太严/太松"。这三条是这个区分的前提。
+  # 2026-11-30 补：结论层夹具原来只写在本机、没进任何自动路径，等于闸装了没拉线。
+  grader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fde-diagnosis-agent/requirements.txt
+      - name: install
+        run: python -m pip install -r requirements.txt
+      - name: 结论落点夹具（关键词 + 反向断言）
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python eval/check_verdict.py -v
+      - name: 引用校验夹具
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python eval/check_criteria.py -v
+      # 参考解：已知的好答案被当前判据重判。判红=先怀疑判据；stale 只提示、
+      # 不阻断（用例改过时旧快照本来就不该再当"这道题的好答案"）。
+      - name: 参考解重判
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python eval/reference.py --verify
+
   # 文档索引闸：标题篇数 / 表格行数 / docs 里的文件数，三方必须一致。
   # 为什么值得单独一个 job：索引唯一的职责是回答「哪篇能信」，而它骗过一次人
   # （W0-01 指向一个从未入库的文件，谁也没发现）。纯标准库、无依赖，几秒钟。

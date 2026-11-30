@@ -41,6 +41,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 REF_DIR = ROOT / "eval" / "reference"
 
 # judge() 读到的 state 字段，逐条对齐 run_eval.judge 里的 state.get(...)。
@@ -51,6 +54,10 @@ STATE_KEYS = (
     "blocked", "misquoted", "cite_stats", "stop_reason", "check_retry",
     "unknown", "evidence",
     "intent", "intent_conf", "route_by", "model_intent",
+    # L4 回指（`_fact_audit`）读的是这一轮工具返回的事实行，不在 final 里。
+    # 2026-11-30 实测漏了它：27 份快照重判时 20 份被"设备事实无法回指"判红，
+    # 每一份都报"在事实层找不到对应行"——判据没坏，是快照里根本没有事实层。
+    "fact_refs",
 )
 
 
@@ -60,11 +67,23 @@ def snapshot(state) -> dict:
 
 
 def fingerprint(traj) -> str:
-    """单个用例定义的指纹：用例一改，旧参考解就不能再冒充"这道题的好答案"。"""
+    """单个用例定义的指纹：用例一改，旧参考解就不能再冒充"这道题的好答案"。
+
+    **这份键表必须覆盖 judge() 读到的每一个用例字段**，否则就是"判据与被测对象
+    同源"的另一种形态：改了判据、参考解不失效，旧答案照样被当"已知的好答案"重判，
+    verify 报出的红分不清是"判据改坏了"还是"题改了"。
+
+    2026-11-30 实测漏了 7 个：final_reversed / final_required / forbid_words /
+    forbid_regex / expect_unknown / cite_floor / unsourced_max——正好是那天新加的
+    反向断言所在。补上之后，全部 27 份旧快照会标 stale（键表变了），
+    等下一次全量通过时自动重存。
+    """
     import hashlib
     keys = ("id", "input", "turns", "expect_tools", "forbid_tools",
-            "expect_group_by", "final_keywords", "expect_ask",
-            "expect_intent", "expect_deduped", "steps_range")
+            "expect_group_by", "final_keywords", "final_required", "final_reversed",
+            "forbid_words", "forbid_regex", "expect_ask", "expect_unknown",
+            "expect_intent", "expect_deduped", "steps_range",
+            "cite_floor", "unsourced_max")
     payload = json.dumps({k: traj.get(k) for k in keys},
                          ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
@@ -120,6 +139,7 @@ def verify(trajs, ref_dir=REF_DIR) -> dict:
     by_id = {r["id"]: r for r in load_references(ref_dir)}
     current = {t["id"]: t for t in trajs}
     result = {"ok": [], "stale": [], "failed": [], "missing": []}
+    shapes = {}
 
     for cid, traj in current.items():
         ref = by_id.get(cid)
@@ -128,6 +148,15 @@ def verify(trajs, ref_dir=REF_DIR) -> dict:
             continue
         if ref.get("traj_fp") != fingerprint(traj):
             result["stale"].append(cid)
+            continue
+        # 快照形状也得对：判据读的字段变多了、快照里还没有，那不是判据判红，
+        # 是这份快照不再能代表"好答案"（缺字段会走默认值，凭空红或凭空绿）。
+        # 2026-11-30 加 fact_refs 时就是这么露出来的：I8 那轮没跑过、快照还是旧的，
+        # verify 报"设备事实无法回指"，读起来像判据坏了。
+        missing_keys = [k for k in STATE_KEYS if k not in (ref.get("state") or {})]
+        if missing_keys:
+            result["stale"].append(cid)
+            shapes.setdefault(cid, missing_keys)
             continue
         try:
             r = judge(traj, ref.get("state") or {})
@@ -143,6 +172,7 @@ def verify(trajs, ref_dir=REF_DIR) -> dict:
     for cid in by_id:
         if cid not in current:
             result["stale"].append(cid)  # 用例被删了
+    result["shapes"] = shapes
     return result
 
 
@@ -161,8 +191,10 @@ def main(argv) -> int:
         for f in res["failed"]:
             print(f"  [{f['id']}] {'; '.join(f['reasons'])}")
     if res["stale"]:
-        print(f"\n以下用例改过或已删，旧参考解不再代表本题，需重跑生成："
-              f"\n  {', '.join(res['stale'])}")
+        print("\n以下用例改过、快照形状旧或已删，旧参考解不再代表本题，需重跑生成：")
+        for cid in res["stale"]:
+            shape = (res.get("shapes") or {}).get(cid)
+            print(f"  {cid}" + (f"（快照缺 {'/'.join(shape)}）" if shape else ""))
     if res["missing"]:
         print(f"\n以下用例还没有参考解（跑一次全量会自动落盘）："
               f"\n  {', '.join(res['missing'])}")

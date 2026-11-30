@@ -1,0 +1,197 @@
+# -*- coding: utf-8 -*-
+"""判据闸的接线：两套夹具都得在"跑全量之前"被真的跑到。
+
+存在的理由：2026-11-30 给 H2 加了反向断言、也写了 8 条夹具，但
+`_fixture_preflight()` 只接了 check_criteria。于是"答反了也能过"这种退化
+在跑之前不会被任何东西拦住——闸装好了，线没拉。
+
+这组用例只测接线与"该红会红"，不跑模型、不连库。
+"""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from eval import check_criteria, check_verdict  # noqa: E402
+from eval import run_eval  # noqa: E402
+
+
+def _fixture_with(case_id, mutate):
+    """把真实夹具复制一份、按 case_id 改一条期望值，写到临时文件。"""
+    data = json.loads(check_verdict.FIXTURE.read_text(encoding="utf-8"))
+    for c in data["cases"]:
+        if c["id"] == case_id:
+            mutate(c["expect"])
+            break
+    else:
+        raise AssertionError(f"夹具里没有 {case_id}")
+    fd = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False,
+                                     encoding="utf-8")
+    json.dump(data, fd, ensure_ascii=False)
+    fd.close()
+    return Path(fd.name)
+
+
+class VerdictFixtureTest(unittest.TestCase):
+    def test_all_pass(self):
+        details, total = check_verdict.run()
+        self.assertEqual(total, 8, "7 条夹具 + 1 条空关键词自检")
+        self.assertEqual([d["id"] for d in details if d["fails"]], [])
+
+    def test_expectation_drift_is_caught(self):
+        """把一条期望值改掉，run() 必须报它红——否则闸是哑的。"""
+        tmp = _fixture_with("H2-rev-good", lambda e: e.update(reversed=["编造的反向短语"]))
+        try:
+            details, _ = check_verdict.run(tmp)
+            bad = [d["id"] for d in details if d["fails"]]
+            self.assertIn("H2-rev-good", bad)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_reversed_drift_alone_is_caught(self):
+        """kw_rate 没变、只有 reversed 变了，也必须红。
+
+        这正是"答反了也能过"的形状：关键词全中，方向反了。只比通过率的闸看不见。
+        """
+        tmp = _fixture_with("H2-rev-no-dust", lambda e: e.update(reversed=[]))
+        try:
+            details, _ = check_verdict.run(tmp)
+            bad = [d["id"] for d in details if d["fails"]]
+            self.assertIn("H2-rev-no-dust", bad)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+class FixturePreflightTest(unittest.TestCase):
+    def test_covers_both_fixtures(self):
+        bad, total = run_eval._fixture_preflight()
+        self.assertEqual(bad, [], f"判据夹具自己红了：{bad}")
+        n_criteria = len(json.loads(
+            check_criteria.FIXTURE.read_text(encoding="utf-8"))["cases"])
+        n_verdict = len(json.loads(
+            check_verdict.FIXTURE.read_text(encoding="utf-8"))["cases"]) + 1
+        self.assertEqual(total, n_criteria + n_verdict,
+                         "总数要等于两套夹具之和，缺一套就是没接线")
+
+    def test_verdict_regression_reaches_preflight(self):
+        """结论判据退化必须能穿过 preflight 被拦下，而不是只在自己的脚本里红。"""
+        tmp = _fixture_with("H2-rev-good", lambda e: e.update(reversed=["编造的反向短语"]))
+        try:
+            with mock.patch.object(check_verdict, "FIXTURE", tmp):
+                bad, _ = run_eval._fixture_preflight()
+            self.assertIn("H2-rev-good", bad)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_missing_fixture_returns_none(self):
+        """夹具缺失不是"全绿"，是"没验"——必须返回 None，让 main 打 !!。"""
+        with mock.patch.object(check_verdict, "FIXTURE",
+                               ROOT / "eval" / "fixtures" / "不存在.json"):
+            bad, total = run_eval._fixture_preflight()
+        self.assertIsNone(bad)
+
+
+class ReferenceFingerprintTest(unittest.TestCase):
+    """参考解的失效判据必须覆盖 judge() 读到的每一个用例字段。
+
+    漏一个就会让"判据改了、参考解不失效"，verify 报出来的红分不清是
+    "判据改坏"还是"题改了"——这正是被测对象与判据同源的另一种形态。
+    """
+
+    def setUp(self):
+        from eval import reference
+        self.ref = reference
+        self.traj = next(t for t in run_eval.TRAJECTORIES if t["id"] == "H2")
+
+    def test_reversed_rule_is_fingerprinted(self):
+        """2026-11-30 新加的 final_reversed 曾经不在这份键表里。"""
+        base = self.ref.fingerprint(self.traj)
+        changed = dict(self.traj, final_reversed=self.traj["final_reversed"] + ["新增一条"])
+        self.assertNotEqual(base, self.ref.fingerprint(changed),
+                            "改了反向断言，参考解必须失效")
+
+    def test_required_rule_is_fingerprinted(self):
+        changed = dict(self.traj, final_required=[])
+        self.assertNotEqual(self.ref.fingerprint(self.traj),
+                            self.ref.fingerprint(changed))
+
+    def test_identical_traj_is_stable(self):
+        self.assertEqual(self.ref.fingerprint(self.traj),
+                         self.ref.fingerprint(dict(self.traj)))
+
+
+class ReferenceSnapshotTest(unittest.TestCase):
+    """快照必须装下判据真正读的东西，否则"参考解重判"会自己造出一批假红。
+
+    2026-11-30 实测：27 份快照重判，20 份被判"设备事实无法回指"。判据没坏，
+    是 `STATE_KEYS` 里没有 `fact_refs`——L4 回指读的是这一轮工具返回的事实行。
+    这种洞的形状是"快照看着全绿、重判全红"，所以必须有一条测试钉住。
+    """
+
+    TRAJ = {"id": "R", "type": "硬件", "expect_tools": ["inspect_device"],
+            "forbid_tools": [], "expect_group_by": [], "final_keywords": ["x"],
+            "expect_ask": False, "steps_range": (0, 8)}
+
+    def _state(self):
+        return {
+            "tool_names": ["inspect_device"], "final_text": "x",
+            "final": {"conclusion": "x",
+                      "claims": [{"text": "CX-101 在 1号线B", "value": "1号线B",
+                                  "unit": "", "ref": "inspect_device#profile.line"}],
+                      "advice": []},
+            "steps": 1, "blocked": [], "misquoted": [], "cite_stats": {},
+            "evidence": [], "intent": "diagnose", "intent_conf": 0.9,
+            "route_by": "model", "model_intent": "diagnose",
+            "stop_reason": "enough", "check_retry": 0,
+            "fact_refs": [{"entity_id": "CX-101", "fact_key": "line", "fact_id": 11,
+                           "valid_from": "2026-01-01 00:00:00", "valid_to": None,
+                           "value": "1号线B", "turn": 1}],
+        }
+
+    def test_snapshot_can_reproduce_fact_backreference(self):
+        from eval import reference
+        snap = reference.snapshot(self._state())
+        self.assertIn("fact_refs", snap, "快照漏了事实层，重判必然误红")
+        ok = run_eval.judge(dict(self.TRAJ), dict(snap))
+        self.assertTrue(ok["semantic_ok"], ok["failure"])
+        self.assertEqual(ok["fact_checked"], 1)
+
+    def test_old_snapshot_shape_fails_loudly(self):
+        """没有事实层的快照必须红，不能静默放行。"""
+        from eval import reference
+        snap = reference.snapshot(self._state())
+        snap.pop("fact_refs")
+        bad = run_eval.judge(dict(self.TRAJ), snap)
+        self.assertFalse(bad["semantic_ok"])
+        self.assertIn("fact_unref", [f["code"] for f in bad["failure"]])
+
+    def test_shape_short_snapshot_is_stale_not_red(self):
+        """判据多读了一层字段、快照还没有：报 stale，不能报"判据判红"。
+
+        2026-11-30 I8 的快照就是这么被误报红的——那轮它没过，快照没刷新，
+        verify 读起来像判据坏了。
+        """
+        import json
+        import tempfile
+        from eval import reference
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            reference.save_reference(dict(self.TRAJ), self._state(), {}, ref_dir=d)
+            path = d / f"{self.TRAJ['id']}.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["state"].pop("fact_refs")
+            path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            res = reference.verify([dict(self.TRAJ)], ref_dir=d)
+            self.assertEqual(res["stale"], [self.TRAJ["id"]])
+            self.assertEqual(res["failed"], [])
+            self.assertEqual(res["shapes"][self.TRAJ["id"]], ["fact_refs"])
+
+
+if __name__ == "__main__":
+    unittest.main()

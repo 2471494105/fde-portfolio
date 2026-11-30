@@ -78,3 +78,6 @@ fde-diagnosis-agent/out/backup/
 
 # 答辩控制台的运行日志：每次点按钮都会新一版，不进版本库（2026-11-27 定）
 mock-mes/out/demo/
+# coverage 产物（2026-11-30 审计时生成，只留报告不留 .coverage）
+fde-diagnosis-agent/.coverage
+fde-diagnosis-agent/htmlcov/

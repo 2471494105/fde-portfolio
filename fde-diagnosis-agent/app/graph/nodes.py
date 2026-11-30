@@ -30,7 +30,7 @@ from app.graph.claims import (  # noqa: F401  # isort: skip
     _split_sig, _unresolvable_refs, _value_match, _verify_claims, _verify_derived,
     _verify_quote, final_to_text,
 )
-from app.graph.llm import CALL_TIMEOUT, MODEL, get_client
+from app.graph.llm import CALL_TIMEOUT, MODEL, chat_kwargs, get_client
 from app.graph.state import STATE_VER, fresh_reset_values
 from app.tools import TOOL_IMPLS, TOOL_SCHEMAS
 from app.tools.inspect import inspect_device
@@ -376,6 +376,7 @@ def understand(state):
                 temperature=0,
                 timeout=clamp_timeout(left, CALL_TIMEOUT),
                 response_format={"type": "json_object"},
+                **chat_kwargs(),
             )
         except Exception as exc:
             fallback_reason = f"意图判断调用失败（{type(exc).__name__}），退回按设备号判断"
@@ -652,6 +653,7 @@ def plan(state):
             tools=TOOL_SCHEMAS,
             temperature=0,
             timeout=clamp_timeout(deadline_left(state), CALL_TIMEOUT),
+            **chat_kwargs(),
         )
     except Exception:
         # 到点还没回来：不重试、也不往上报错，交一份「时间到」的半成品。
@@ -1313,6 +1315,7 @@ def knowledge(state):
             ],
             temperature=0,
             timeout=clamp_timeout(deadline_left(state), CALL_TIMEOUT),
+            **chat_kwargs(),
         )
         answer = (resp.choices[0].message.content or "").strip()
         usage = getattr(resp, "usage", None)

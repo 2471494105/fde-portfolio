@@ -1745,12 +1745,25 @@ class PayloadBudgetTest(unittest.TestCase):
 
     def test_oversized_payload_is_valid_json(self):
         # 结构压不下来（400 个独立短字段）→ 走降级包装，仍必须是 JSON
+        # 显式传 limit：这里测的是"装不下时的降级行为"，不该跟着全局默认值漂。
+        # 全局预算从 1600 放到 16000 那天，这两条测试就是这么红的。
         flat = {f"k{i:03d}": f"值{i}" for i in range(400)}
-        text, cut = nodes._payload(flat)
+        text, cut = nodes._payload(flat, limit=self.LIMIT)
         self.assertTrue(cut)
         self.assertLessEqual(len(text), self.LIMIT)
         obj = json.loads(text)           # 旧实现到这里抛 ValueError
         self.assertTrue(obj["_payload_overflow"])
+
+    def test_ample_budget_sends_raw(self):
+        # 预算够就必须原样送，一个字符都不动。
+        # 压缩是为"装不下"准备的，不是默认动作——少了这条，
+        # 16000 的预算也会被 (8,300) 档把数组尾部砍掉，
+        # 而这点字对 1M 上下文毫无意义（实测最大返回 4306 字，占 0.3%）。
+        res = self._defect_log(extra_dims=True)
+        raw = json.dumps(res, ensure_ascii=False, default=str)
+        text, cut = nodes._payload(res, limit=100000)
+        self.assertFalse(cut)
+        self.assertEqual(text, raw, "预算充足时压缩不该发生")
 
     def test_structure_shrink_beats_char_cut(self):
         # 多个聚合维度：应该靠逐档收紧结构救回来，而不是切字符串
@@ -1763,7 +1776,8 @@ class PayloadBudgetTest(unittest.TestCase):
     def test_cut_evidence_is_grey_not_misquoted(self):
         # 证据被压到装不下 → 字段不在里面。模型写的路径也许是对的，
         # 判"引用写错"是误判，应当放行标灰。
-        ev_text, cut = nodes._payload({f"k{i:03d}": f"值{i}" for i in range(400)})
+        ev_text, cut = nodes._payload({f"k{i:03d}": f"值{i}" for i in range(400)},
+                                      limit=self.LIMIT)
         self.assertTrue(cut)
         doc = {"conclusion": "x", "claims": [
             {"text": "判定 34 条", "value": 34, "unit": "条", "ref": "query_defect_log#groups[0].count"}]}

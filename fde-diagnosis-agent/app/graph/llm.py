@@ -51,10 +51,10 @@ PROVIDER = os.environ.get("FDE_PROVIDER", "deepseek").strip().lower()
 # 各 provider 的默认模型；FDE_MODEL 覆盖一切
 _DEFAULTS = {
     "ollama": "qwen2.5:7b",
-    "deepseek": "deepseek-chat",
+    "deepseek": "deepseek-flash",
     "openai": "deepseek-v4.1-flash-1017",
 }
-MODEL = os.environ.get("FDE_MODEL") or _DEFAULTS.get(PROVIDER, "deepseek-chat")
+MODEL = os.environ.get("FDE_MODEL") or _DEFAULTS.get(PROVIDER, "deepseek-flash")
 
 BASE_URL = os.environ.get("FDE_BASE_URL", "").strip()
 if not BASE_URL and PROVIDER == "deepseek":
@@ -69,6 +69,36 @@ LOCAL_NUM_CTX = int(os.environ.get("FDE_NUM_CTX", "4096"))
 # 那些硬编码会绕开 client 的 timeout，表现为"意图偶尔判错/知识分支答不出"，
 # 而且不报错、只在结果上体现，极难排查。
 CALL_TIMEOUT = int(os.environ.get("FDE_TIMEOUT", "180" if PROVIDER == "ollama" else "120"))
+
+# 思考模式开关。**必须是显式的**，因为默认值变了：
+#   - 遗留别名 deepseek-chat 指向 V4-Flash 的「非思考」模式；
+#   - 新模型名 deepseek-flash 默认是「开启思考」。
+# 实测同一句"3加4等于多少"（2026-12-01，官方端点）：
+#   deepseek-chat          → 命中 deepseek-flash，无 reasoning，输出 1 token
+#   deepseek-flash（默认）  → 命中 deepseek-flash，有 60 字 reasoning，输出 21 token
+# 也就是说，只把模型名改过来、不显式关思考，等于把整条链路从非思考换成思考——
+# 延迟和输出费用一起涨，而 27 条基线的 CALL_TIMEOUT / 步数口径全是按非思考定的。
+# 要试思考模式就设 FDE_THINKING=enabled，别靠"没写"来得到它。
+THINKING = os.environ.get("FDE_THINKING", "disabled").strip().lower()
+
+_THINKING_VALUES = {
+    "disabled": "disabled", "off": "disabled", "0": "disabled", "false": "disabled",
+    "enabled": "enabled", "on": "enabled", "1": "enabled", "true": "enabled",
+}
+
+
+def chat_kwargs() -> dict:
+    """每次 chat.completions.create 都要展开的 provider 级参数。
+
+    只对 deepseek 官方端点注入：ollama 的 /v1 和中转站多半不认识 thinking 字段，
+    传了可能直接 400。返回值也可能是空字典，所以调用点写 **chat_kwargs() 即可。
+    """
+    if PROVIDER != "deepseek":
+        return {}
+    mode = _THINKING_VALUES.get(THINKING)
+    if mode is None:
+        return {}
+    return {"extra_body": {"thinking": {"type": mode}}}
 
 _client = None
 

@@ -308,18 +308,25 @@ def _same_call_evidence(state, cur_evidence, name, args):
         if ev.get("tool") == name and ev.get("sig") == sig:
             return ev
     return None
-_PAYLOAD_LIMIT = 1600
-# 为什么有个别工具单独放预算：1600 是给"结构紧凑、单点取值"的返回定的，而
-# inspect_device 四面全查压到最紧档（arr=2, strlen=80）实测仍有 2570 字，
-# 单查 defect 加双维 group_by 也有 2122 字——**每一次调用都装不下**，一律
-# 降级成 _payload_overflow。降级时 preview 取的是原始 JSON 的前缀，前 1000 字
-# 全是 profile 的 fact 明细，defect 的 total / false_positive_rate / groups /
-# by_group 全在截断线之外（偏移分别为 1392 / 1487 / 2289）。于是模型看到的是
-# "返回体溢出"，一个误判率也读不到——I8 三轮 0/3 就是这么来的，且与模型无关。
-# 这类问题的正解是让合法返回真的装得下（"改返回结构，别让模型猜"），而不是
-# 让模型去 infer 一个被切掉的表。3200 覆盖实测最坏一例（2933 字），其余工具
-# 仍走 1600：本机 ollama 档 context 只有 4096，全局放大预算会把它撑爆。
-_TOOL_PAYLOAD_LIMIT = {"inspect_device": 3200}
+_PAYLOAD_LIMIT = 16000
+# 这个数的意义是"防呆"，不是"省上下文"。
+#
+# 当前模型（FDE_MODEL=deepseek-flash → DeepSeek-V4.1-Flash）由服务端自报
+# context_window=1,048,576、max_output_tokens=393,216（API /models 实测）。
+# 而实测最大的工具返回——inspect_device 四面全查——只有 4,306 字，
+# 约 2.6~4.3k token，占上下文 0.3%。
+#
+# 旧值 1600 来自 63ecb74（2026-11-16 建代码基线），没有一行注释说明依据；
+# 而 V4 的 1M 上下文 2026-04-24 就已上线——它从写下来那天起，
+# 省的就是一个不存在的资源。代价直接写在证据上：3200 的预算下，
+# 四面全查仍要压到最紧档（arr=2, strlen=80），批次表 5 条只剩 2 条、
+# 工位表 3 条只剩 2 条；I8 之所以能过，是因为 B20261105 恰好排在第一位
+# 没被砍掉——那是排序上的运气，不是设计保证。
+#
+# 16000 留约 3.7 倍余量：正常返回一律原样送，只有异常大的返回才进 _SLIM_LEVELS。
+# 压缩档没有删：ollama 档（LOCAL_NUM_CTX=4096）是真的装不下，那条路径还要用。
+# 曾经给 inspect_device 单开过 3200（_TOOL_PAYLOAD_LIMIT），现在全局够用，撤掉——
+# 每多一个按工具区分的预算，就多一处"改了这边忘了那边"的地方。
 
 
 def _payload(res, limit=None, tool=None, sig=""):
@@ -346,9 +353,17 @@ def _payload(res, limit=None, tool=None, sig=""):
     而不是"模型写错"。
     """
     if limit is None:
-        limit = _TOOL_PAYLOAD_LIMIT.get(tool or "", _PAYLOAD_LIMIT)
+        limit = _PAYLOAD_LIMIT
     head = f"[{tool}{{{sig}}}] " if (tool and sig) else (f"[{tool}] " if tool else "")
     budget = limit - len(head)
+
+    # 先试原样。预算是防呆线，不是"必须用满的额度"——装得下就不该动结构。
+    # 少了这一步，16000 的预算也照样被 (8,300) 档砍：数组超 8 项截到 8、
+    # 字符串超 300 字截断，而这一步省下的 100 多字对 1M 上下文毫无意义。
+    text = json.dumps(res, ensure_ascii=False, default=str)
+    if len(text) <= budget:
+        return head + text, False
+
     for arr, strlen in _SLIM_LEVELS:
         text = json.dumps(_slim_result(res, 0, arr, strlen),
                           ensure_ascii=False, default=str)

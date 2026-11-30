@@ -36,6 +36,7 @@ from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 手抄一次就多一份可以各自漂移的副本——这正是"同一份事实存两份"最常见的起手式。
 from app.graph.nodes import CONF_OK, STOP_BUDGET_EXHAUSTED  # noqa: E402
 from app.meta import code_hash as _code_hash, seed_hash as _seed_hash, git_commit as _git_commit  # noqa: E402
+from eval.conclusion_rules import judge_conclusion, norm as _norm  # noqa: E402
 from eval.trajectories import TRAJECTORIES  # noqa: E402
 
 
@@ -63,16 +64,6 @@ def _used_group_by(state):
         elif isinstance(gb, (list, tuple)):
             cols.extend(str(x).strip() for x in gb if str(x).strip())
     return set(cols)
-
-
-def _norm(text):
-    """去掉所有空白（含全角空格）再比较。
-
-    模型输出会出现"1 号工位"（数字与汉字之间带空格）、"1号工位"、
-    "1＃工位"等写法差异。按字面比会被一个空格打败，把正确结论判成失败——
-    这是测量工具的缺陷，不是模型的问题。
-    """
-    return re.sub(r"\s+", "", text or "")
 
 
 def _retry_after(text):
@@ -592,26 +583,24 @@ def judge(traj, state):
 
     kws = traj.get("final_keywords") or []
     flat = _norm(readable)
-    # 一条关键词 = 一个"落点"，落点内部可以是同义词组。
+    # 一条关键词 = 一个"落点"，落点内部可以是同义词组（判法见 conclusion_rules）。
     #
-    # 为什么要这一层：原来一条关键词只能写一个字符串，于是"结论必须点到污染"
+    # 为什么要有这一层：原来一条关键词只能写一个字符串，于是"结论必须点到污染"
     # 只能写成「污染」，模型说成"镜头清洁度"就判红 0——这是测量工具的字面缺陷，
     # 不是模型答错。但反过来把判据整条放宽成"命中任一即算过"，又会把"必须落在
     # 这个点上"稀释成"说点沾边的就行"。所以放宽只发生在组内：组内任一同义词命中
     # 记该组 1 分，kw_rate 的分母是**组数**而不是词数，阈值仍是 0.5。
-    # 写法规约：字符串 = 单元素组；字符串列表 = 同义组（元素必须是字符串）。
-    kw_hit = []
-    for k in kws:
-        alts = [k] if isinstance(k, str) else list(k)
-        if any(_norm(a) in flat for a in alts):
-            kw_hit.append("/".join(alts))
+    #
+    # 判法抽到 eval/conclusion_rules.py，是为了让"该判过 / 该判死"能被夹具
+    # 秒级复算（eval/check_verdict.py），而不是只能等一次 350 s 全量。
+    kw_hit, kw_rate, rev_hit = judge_conclusion(
+        kws, traj.get("final_reversed"), flat)
     # 没设关键词 ≠ 命中率 100%。原来这里 `if kws else 1.0`，于是 I2/W2/W3/I5
     # 这四条"判据根本没验过结论"的用例，在报表上和"关键词全中"长得一模一样：
     # 既拉高了平均值，又让人以为它们被验过。
     # 改成 None —— 不判失败（判据没设条件不等于模型答错，和标灰同一立场），
     # 但不进命中率的分母，并在汇总里单列条数。
     kw_na = not kws
-    kw_rate = (len(kw_hit) / len(kws)) if kws else None
 
     # 结论层有两条独立的证据通道，不是"对/错"二选一：
     #   1) 说对了词——kw_rate
@@ -872,6 +861,9 @@ def judge(traj, state):
         and intent_ok
         and ask_ok
         and not forbid_words
+        # 反向断言：结论说反了（"镜头清洁度良好，排除污染"）不该因为词都在而过。
+        # 同义组里的「清洁度」是极性中立的，只查词在不在等于承认答反了也能过。
+        and not rev_hit
         and not forbid_rx
         and not terminal_hit
         and not req_miss_eff
@@ -1001,6 +993,13 @@ def judge(traj, state):
         else:
             _fail("conclusion_miss", "model", "判断错/结论未命中",
                   kw_rate=kw_rate, kw_hit=kw_hit)
+    if rev_hit:
+        # 不是一个"更细的分支"，是这一支能不能立住的前提：同义组里有极性中立的词
+        # （「清洁度」），没有这条反向断言，"清洁度良好、排除污染"会命中同义组照样过。
+        # 判定与归因分开写：词都在（kw_hit 非空）但方向反了，不能记成"关键词没命中"。
+        _fail("conclusion_reversed", "model",
+              f"结论说反了({','.join(rev_hit)})——命中反向表述，方向不对",
+              phrases=rev_hit, kw_hit=kw_hit, severity="hard")
     if req_miss_eff:
         _fail("req_miss", "model", f"结论落点不全(缺{','.join(req_miss_eff)})",
               missing=req_miss_eff, severity="hard")
@@ -1092,6 +1091,9 @@ def judge(traj, state):
         "kw_rate": (round(kw_rate, 3) if kw_rate is not None else None),
         "kw_na": kw_na,
         "kw_hit": kw_hit,
+        # 命中的反向表述。留痕的理由和 unknown 一样：判据读了它，
+        # 报告里没有它就复盘不了"这条红是答反了还是没说到"。
+        "reversed": rev_hit,
         # 结论究竟被判过没有。False = 这条用例没设能判结论的判据，
         # 它既不算过也不算败，必须从通过率分母里剔出去（原来是默认算过）。
         "conclusion_judged": conclusion_judged,

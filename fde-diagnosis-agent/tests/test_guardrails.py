@@ -4100,8 +4100,13 @@ class SeedCoverageGateTest(unittest.TestCase):
             self.skipTest("备份不入库，缺这份快照时跳过反向验证")
         missing, _doc_only, _n, deps = self.mod.check(bak)
         self.assertIn("WO-", missing, "补种子之前 WO- 根本不存在，这道闸必须报红")
-        self.assertEqual({c for c, _f in deps["WO-"]}, {"W1", "W3", "I9"},
+        self.assertEqual({c for c, _f in deps["WO-"]}, {"W1", "W3", "W4"},
                          "报红时要能指认是哪几条用例在依赖它")
+        # 2026-11-30 的两处变动改了这份名单，都不是放宽：
+        #   I9 从 final_required 里去掉了 WO- —— 设备在台账但没有工单时，
+        #   "当前没有未关闭的工单"本来就是对答法，硬要求单号等于逼模型编一个。
+        #   W4 是新增的多轮用例（先建单，再问"那张单处理了吗"），它必须报得出单号，
+        #   所以 WO- 的依赖从 I9 挪到了 W4，条数没少。
 
 
 class MetaAxesGateTest(unittest.TestCase):

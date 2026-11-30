@@ -1,0 +1,66 @@
+# 依赖锁（2026-11-30 生成）
+# 用途：requirements.txt 只有下界，装出来的东西会随发布日漂移。本文件是当天从
+#       一个全新的空 venv 按 requirements.txt 装完后 freeze 的快照，用于回答
+#       「三个月后还能不能装出同一套」。
+# 生成方式：python -m venv <空目录> && pip install -r requirements.txt && pip freeze > requirements.lock.txt
+# 已验证：用这套锁装出的环境跑 tests 603 个用例全绿（2026-11-30，Windows Python 3.13.18）。
+# 未验证：deploy/ 那台 Ubuntu 22.04 + Python 3.12.11，需在目标机重跑一次 pip install 才能确认。
+
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+cryptography==50.0.2
+distro==1.9.0
+fastapi==0.165.0
+h11==0.16.0
+httpcore==1.0.9
+httpcore2==2.16.2
+httpx==0.29.0
+httpx2==2.16.2
+idna==3.20
+jiter==0.19.0
+jsonpatch==1.48
+jsonpointer==3.12
+langchain-core==1.8.5
+langchain-protocol==0.0.22
+langgraph==1.2.24
+langgraph-checkpoint==4.3.2
+langgraph-checkpoint-postgres==3.2.1
+langgraph-prebuilt==1.1.3
+langgraph-sdk==0.4.14
+langsmith==0.16.3
+lark-oapi==1.9.0
+ollama==0.6.3
+openai==3.60.0
+opentelemetry-api==1.45.2
+orjson==3.13.0
+ormsgpack==1.13.1
+packaging==26.4
+psycopg==3.3.9
+psycopg-binary==3.3.9
+psycopg-pool==3.3.3
+pycparser==3.12
+pycryptodome==4.6.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+PyJWT==2.15.1
+PyYAML==6.0.4
+requests==2.34.2
+requests-toolbelt==1.0.0
+sniffio==1.3.1
+starlette==1.10.0
+tenacity==9.2.1
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+uuid_utils==0.20.0
+uvicorn==0.55.0
+websockets==15.0.1
+xxhash==4.1.0
+zstandard==0.25.0

@@ -233,7 +233,7 @@ $env:PGPASSWORD='postgres'
 
 1. **`smoke_qms.py` 会真建单**，不是只读脚本。当天首次新建，再跑就命中幂等返回同号。
 2. **只改 `docs/`、`README`、`app/web/` 这类非行为文件时，上面四条都不用跑，`meta.code_hash` 也不会变**——
-   `BEHAVIOR_FILES` 只有 11 个文件（`graph/{nodes,build,state,llm}`、`tools/{schemas,workorder,inspect,__init__,manual,hints}`、`eval/run_eval.py`）。
+   `BEHAVIOR_FILES` 只有 14 个文件（`graph/{nodes,policy,io,compose,build,state,llm}`、`tools/{schemas,workorder,inspect,__init__,manual,hints}`、`eval/run_eval.py`）。
    2026-11-20 改 `app/web/server.py` + `static/index.html` 时实测 `code_hash` 仍是 `cd9a0a36bce3`，基线不作废。
 3. **但改的是行为文件里的注释，`code_hash` 照样会变**。指纹按整文件算，不看改的是不是逻辑。
    这是刻意的：宁可误报，也不要因为抽取规则失效而漏掉 `schemas.py` 的 enum。
@@ -643,7 +643,7 @@ venv\Scripts\python.exe -X utf8 scripts\verify_demo.py   # 在 mock-mes 目录�
 
 ```
 app/
-  graph/     nodes.py（intake/understand/plan/act/verify/lookup/knowledge）、build.py、llm.py、state.py、persistence.py
+  graph/     nodes.py（11 个节点 + 4 个路由）、policy.py（判定）、io.py（取数与上下文）、compose.py（拼答案）、build.py、llm.py、state.py、persistence.py
   tools/     inspect.py（设备四面的取数）、manual.py、workorder.py、schemas.py、hints.py
   web/       server.py + static/index.html（多轮会话靠 localStorage 的 session_id）
   trace.py   轨迹落盘

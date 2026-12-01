@@ -101,9 +101,14 @@ def save_reference(traj, state, meta, ref_dir=REF_DIR) -> str:
             "traj": {k: v for k, v in traj.items()},
             "state": snapshot(state),
             "meta": {
+                # 五个键全记：以前只记前三个，结果光看 meta 分不清一份参考解
+                # 是"哪个代码 + 哪把尺子"跑出来的——判据改过之后，旧快照到底
+                # 还算不算数，只能靠人翻 git log 猜。
                 "commit": (meta or {}).get("commit"),
                 "code_hash": (meta or {}).get("code_hash"),
                 "cases_hash": (meta or {}).get("cases_hash"),
+                "seed_hash": (meta or {}).get("seed_hash"),
+                "grader_hash": (meta or {}).get("grader_hash"),
             },
         }, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
         return str(path)
@@ -173,6 +178,16 @@ def verify(trajs, ref_dir=REF_DIR) -> dict:
         if cid not in current:
             result["stale"].append(cid)  # 用例被删了
     result["shapes"] = shapes
+    # 快照出自哪个版本：只作追溯，不改判定。
+    # 不因为它和当前不一致就判 stale——代码换了但行为没变，参考解仍然成立，
+    # 把它踢出回归反而会让"该绿的必须绿"这条约束失效。
+    axes = {}
+    for ref in by_id.values():
+        m = ref.get("meta") or {}
+        key = tuple(str(m.get(k)) for k in
+                    ("commit", "code_hash", "cases_hash", "seed_hash", "grader_hash"))
+        axes[key] = axes.get(key, 0) + 1
+    result["meta_axes"] = axes
     return result
 
 
@@ -198,6 +213,14 @@ def main(argv) -> int:
     if res["missing"]:
         print(f"\n以下用例还没有参考解（跑一次全量会自动落盘）："
               f"\n  {', '.join(res['missing'])}")
+    axes = res.get("meta_axes") or {}
+    codes = {k[1] for k in axes}
+    missing_axes = any(k[3] == "None" or k[4] == "None" for k in axes)
+    if len(codes) > 1 or missing_axes:
+        print("\n参考解出自这些版本（只作追溯，不影响上面的判定）：")
+        for key, n in sorted(axes.items(), key=lambda kv: -kv[1]):
+            print(f"  {n} 份  commit={key[0]} code={key[1]} seed={key[3]} grader={key[4]}")
+        print("  重跑一次全量会把它们换成当前四轴。缺 seed/grader 说明录制时还没记这两个。")
     return 1 if res["failed"] else 0
 
 

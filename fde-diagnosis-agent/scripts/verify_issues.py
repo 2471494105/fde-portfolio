@@ -108,15 +108,36 @@ def main() -> int:
     latest: dict[str, int] = {}
     for cid, red in q("select check_id, red_count from gov_check_run order by ran_at desc"):
         latest.setdefault(cid, red)
-    # T27 加了报警闭环（40 行，仍是「行」单位）：行类合计 362+5+0+40
-    row_total = sum(latest.get(c, 0) for c in ("station_contract", "defect_fields", "status_policy", "alarm_ack"))
-    expected = 362 + 5 + 0 + 40
-    ok("I4 行类合计 362+5+0+40", row_total == expected, f"{row_total} ≠ {expected}")
+    # 下面四个数是**库快照**，不是现算——现算就成了自己和自己相等，这条断言再也不会红。
+    # 它拦的是「列类（契约 / 值域）被算进违约行」：一旦混进来，合计会跳。
+    #
+    # 来源：2026-11-27 在 fde_client 真跑的 gov_check_run.red_count（T26 / T27 当日记录）。
+    # 依据：这四类是「行」单位；契约（data_contract）与值域（source_values）以「列 / 件」计。
+    # 失效条件：种子数据或判据口径变了，数会变。变的时候先看下面打印「哪一类漂」，
+    #          确认是数据变化再改快照，并在提交信息里写清「哪一类、从几到几、为什么」。
+    ROW_SNAPSHOT = {
+        "station_contract": 362,
+        "defect_fields": 5,
+        "status_policy": 0,
+        "alarm_ack": 40,
+    }
+    # 逐类比合计更准：合计相等但分量互换（A 少 5、B 多 5）也会被抓到
+    drift = [f"{c}={latest.get(c, 0)}(快照 {w})"
+             for c, w in ROW_SNAPSHOT.items() if latest.get(c, 0) != w]
+    ok("I4 四类行判据各自等于快照（合计 %d）" % sum(ROW_SNAPSHOT.values()),
+       not drift, "；".join(drift))
     html = (ROOT.parent / "mock-mes" / "api" / "static" / "console.html").read_text(encoding="utf-8")
-    ok("I4b 页面环形图只取行类判据（含报警）",
-       re.search(r'ROW_CHECKS\s*=\s*\[[^\]]*station_contract', html) is not None
-       and re.search(r'ROW_CHECKS\s*=\s*\[[^\]]*alarm_ack', html) is not None,
-       "ROW_CHECKS 少了一道行类判据")
+    # I4b 报警闭环与工位归属都算「行类」（进环形图）
+    # 原来这条在 console.html 里找 `ROW_CHECKS = [...]` 常量。页面早改成按
+    # check_rules.json 的 row_kpi 过滤，而 verify_check_rules.py 的 R7d 正断言「删掉 ROW_CHECKS」——
+    # 两条闸方向相反，其中这条已过期：它一直在红，但它不在 CI（见 DOC-111 节点 6），没人发现。
+    # 现在查单一源：这两道必须 row_kpi=true（报警也是「行」单位，不能被摘出环形图）。
+    rules = json.loads((ROOT / "data" / "mapping" / "check_rules.json").read_text(encoding="utf-8"))
+    by_id = {c["check_id"]: c for c in rules["checks"]}
+    not_row = [cid for cid in ("station_contract", "alarm_ack")
+               if not (by_id.get(cid) or {}).get("row_kpi")]
+    ok("I4b 报警闭环算进行类（row_kpi=true）", not not_row,
+       f"未标 row_kpi：{not_row}" if not_row else "两道都 row_kpi=true")
 
     # I5 无样本不造事件
     live_checks = {a[1] for a in alive}

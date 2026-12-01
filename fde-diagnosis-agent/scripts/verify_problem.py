@@ -179,8 +179,10 @@ def main(argv: list[str]) -> int:
         check(all(g["shown"] == min(g["matched"], 200) for g in p200["groups"]),
               "P7c size 生效：每表取 min(总数, size)", " / ".join(f"{g['shown']}={g['matched']}" for g in p200["groups"]))
         p9 = get(f"/v1/problem/{a1['alert_id']}?page=9&size=50")
-        check(all(g["shown"] == 0 for g in p9["groups"]) and p9["ids_total"] == 362,
-              "P7d 页号越界给空、总数不变", f"ids_total={p9['ids_total']}")
+        # 原来的 362 是库快照，删了：这条断言的名字就是「越界给空、总数不变」，
+        # 所以和首页自己比。数据量涨了不会假红，判据回到它的意图上。
+        check(all(g["shown"] == 0 for g in p9["groups"]) and p9["ids_total"] == p1["ids_total"],
+              "P7d 页号越界给空、总数不变", f"越界页 {p9['ids_total']} / 首页 {p1['ids_total']}")
 
 
     # P8 编号深链：明细页给人看的是客户端页（/app/?q=编号#视图），JSON 只作复核；深链真能定位

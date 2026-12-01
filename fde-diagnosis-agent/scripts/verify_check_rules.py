@@ -106,14 +106,32 @@ def main() -> int:
     check(not missing_db, "R3 台账里出现过的 check_id 都登记了", f"未登记：{missing_db}")
 
     # ---- R4 数字拆分（只算 row_kpi 的判据，与页面同一套名单）----
+    # 下面几个数是**库快照**（2026-11-27 真跑结果），不是现算：现算就永远相等、再也红不了。
+    # 它拦的是「拆分口径把行数搬走或重复计」——数字一变，就说明有行算了两遍或漏了。
+    # 失效条件：种子数据或 row_kpi 名单变了。变的时候先看下面打印的分量，
+    #          别直接改这几个数；确认是数据变化再改，并在提交信息里写明。
+    # 另两处同一批数见 scripts/verify_issues.py 的 ROW_SNAPSHOT 与
+    # scripts/verify_problem.py P7d（那边已改成和首页比，不再用快照）。
+    SNAP_DEFECT_FIELDS, SNAP_STATUS = 5, 0
+    SNAP_STATION, SNAP_ALARM = 362, 40
+    SNAP_CONFIRMED = SNAP_DEFECT_FIELDS + SNAP_STATUS          # 5
+    SNAP_PENDING = SNAP_STATION + SNAP_ALARM                   # 402
+    SNAP_TOTAL = SNAP_CONFIRMED + SNAP_PENDING                 # 407
     by = dict(latest)
     kpi_ids = [cid for cid in by if (spec.get(cid) or {}).get("row_kpi")]
     confirmed = sum(by[cid] for cid in kpi_ids if spec[cid]["counts_in_total"])
     pending = sum(by[cid] for cid in kpi_ids if not spec[cid]["counts_in_total"])
     total = confirmed + pending
-    check(confirmed == 5, "R4a 确定违约行 = 5（缺陷字段 5 + 状态 0）", f"confirmed={confirmed}")
-    check(pending == 402, "R4b 待口径行 = 402（工位 362 + 报警 40）", f"pending={pending}")
-    check(total == 407, "R4c 总数仍是 407（拆分不改变事实，只改变说法）", f"total={total}")
+    parts = {cid: by[cid] for cid in kpi_ids}
+    check(confirmed == SNAP_CONFIRMED,
+          f"R4a 确定违约行 = {SNAP_CONFIRMED}（缺陷字段 {SNAP_DEFECT_FIELDS} + 状态 {SNAP_STATUS}）",
+          f"confirmed={confirmed}；分量 {parts}")
+    check(pending == SNAP_PENDING,
+          f"R4b 待口径行 = {SNAP_PENDING}（工位 {SNAP_STATION} + 报警 {SNAP_ALARM}）",
+          f"pending={pending}；分量 {parts}")
+    check(total == SNAP_TOTAL,
+          f"R4c 总数仍是 {SNAP_TOTAL}（拆分不改变事实，只改变说法）",
+          f"total={total}；分量 {parts}")
 
     # ---- R5 接口 ----
     try:

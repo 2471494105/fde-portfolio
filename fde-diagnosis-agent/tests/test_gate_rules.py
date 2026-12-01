@@ -1,0 +1,137 @@
+"""C 类「闸不能红」的判据测试：把判断弄坏，看脚本认不认。
+
+为什么要有这个文件（2026-12-01，DOC-111 节点 3）：
+两个脚本原来都自带判断、却都不影响退出码——`check_ctx.py` 三项算完只 print，
+`check_ds_delete.py` 连判断都没有，`status` 写死 "ok"。而 `data_health.py` 拿
+`status != "ok"` 当删除同步的闸门，那条分支永远不可能触发。
+光把出口接上不够，还得证明「弄坏了它真的会红」，否则下次谁改回常量都没人知道。
+这里不连库、不调模型，只喂坏样本。
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import check_ctx  # noqa: E402
+import check_ds_delete as cdd  # noqa: E402
+
+FIXTURE_N = 5          # 与脚本里的 BASE 同长；断言只依赖「夹具几台」，不依赖具体名字
+
+
+# ============================ 删除同步 ============================
+
+def _step(label, live, actions=None, added=0, aborted=False):
+    return (label, {"aborted": aborted, "added": added}, dict(actions or {}), live)
+
+
+def healthy_log():
+    """十二步（数字取自 2026-12-01 真跑那一轮的 eval/data_health.json）。"""
+    return [
+        _step("[1] 首轮全量 5 台（无水可删）", 5, {}, added=5),
+        _step("[2] CX-105 第一次缺席（只记账，不删）", 5, {"mark_absent": 1}),
+        _step("[3] CX-105 第二次缺席（判删）", 4, {"soft_delete": 1}),
+        _step("[4] CX-105 回补（应复活）", 5, {"revive": 1}),
+        _step("[5] CX-104 下发删除事件（立刻软删）", 4, {"soft_delete": 1}),
+        _step("[6a] CX-103 缺席 1 次（被保护，转人工）", 4, {"protect": 1, "noop": 1}),
+        _step("[6b] CX-103 缺席 2 次（仍不删）", 4, {"protect": 1, "noop": 1}),
+        _step("[6c] CX-103 缺席 3 次（仍不删）", 4, {"protect": 1, "noop": 1}),
+        _step("[6d] CX-105 缺席 1 次 + CX-103 回到快照（复活）", 4,
+              {"revive": 1, "noop": 1, "mark_absent": 1}),
+        _step("[7] 快照骤降到 1 台（整轮拒绝，一条不删）", 4, {}, aborted=True),
+        _step("[8] CX-101 仍在快照，却又收到删除事件（矛盾，不删）", 4,
+              {"noop": 2, "revive": 1}),
+        _step("[9] CX-103 收到删除事件，但有未闭环工单（转人工）", 4,
+              {"protect": 1, "noop": 1}),
+        _step("[10] CX-101 内容变了 → 重灌这一条", 4,
+              {"resync": 1, "revive": 1, "noop": 1}),
+        _step("[11] 同一份快照再跑（指纹没变）→ 不该重灌", 4, {"noop": 1}),
+        _step("[12] 新增 CX-106 只在快照里", 5, {"noop": 1}, added=1),
+    ]
+
+
+def judge(log, audit=None, miss=(), protected=("CX-101", "CX-103")):
+    if audit is None:
+        audit = sum(sum(a.values()) for _, _, a, _ in log)
+    return cdd.step_problems(log, audit, list(miss), list(protected), FIXTURE_N)
+
+
+class DeleteGateTest(unittest.TestCase):
+    def test_healthy_run_passes(self):
+        """十二步都按预期走完 → 零问题。这条先立住，否则下面几条红得没意义。"""
+        self.assertEqual(judge(healthy_log()), [])
+
+    def test_first_absence_delete_is_red(self):
+        log = healthy_log()
+        log[1] = _step("[2] CX-105 第一次缺席（只记账，不删）", 4, {"soft_delete": 1})
+        out = judge(log)
+        # 不止一条红：首次就删会让 [3] 的「台数减一」也对不上。
+        # 这是把判定写成不变量（而不是「比某个数」）的副作用，认的是第一条。
+        self.assertTrue(any("首次缺席就删了" in x for x in out), out)
+
+    def test_snapshot_drop_not_aborted_is_red(self):
+        log = healthy_log()
+        log[9] = _step("[7] 快照骤降到 1 台", 3, {"soft_delete": 1}, aborted=False)
+        out = judge(log)
+        self.assertTrue(any("没有整轮拒绝" in x for x in out), out)
+
+    def test_snapshot_drop_live_changed_is_red(self):
+        log = healthy_log()
+        log[9] = _step("[7] 快照骤降到 1 台", 3, {}, aborted=True)
+        out = judge(log)
+        self.assertTrue(any("护栏没拦住" in x for x in out), out)
+
+    def test_protected_device_deleted_is_red(self):
+        log = healthy_log()
+        log[7] = _step("[6c] CX-103 缺席 3 次（仍不删）", 3, {"soft_delete": 1})
+        out = judge(log)
+        self.assertTrue(any("[6c]" in x for x in out), out)
+
+    def test_missing_step_is_red(self):
+        """步骤被删 = 它要证明的那件事没人验了，比数字不对更该红。"""
+        out = judge(healthy_log()[:-1])
+        self.assertEqual(len(out), 1)
+        self.assertIn("步骤缺了 [12]", out[0])
+
+    def test_audit_short_by_one_is_red(self):
+        log = healthy_log()
+        n = sum(sum(a.values()) for _, _, a, _ in log)
+        self.assertEqual(n, 23)          # 真跑那一轮的审计条数
+        out = judge(log, audit=n - 1)
+        self.assertTrue(any("有判定没留痕" in x for x in out), out)
+
+    def test_hash_column_missing_is_red(self):
+        out = judge(healthy_log(), miss=["lens_model"])
+        self.assertTrue(any("lens_model" in x for x in out), out)
+
+    def test_protect_set_losing_fixture_is_red(self):
+        out = judge(healthy_log(), protected=["CX-101"])
+        self.assertTrue(any("保护集反查口径坏了" in x for x in out), out)
+
+    def test_resync_without_change_is_red(self):
+        log = healthy_log()
+        log[13] = _step("[11] 同一份快照再跑（指纹没变）→ 不该重灌", 4, {"resync": 1})
+        out = judge(log)
+        self.assertTrue(any("[11]" in x for x in out), out)
+
+
+# ============================ 上下文三件套 ============================
+
+class CtxExitTest(unittest.TestCase):
+    def test_all_three_verified_passes(self):
+        self.assertEqual(check_ctx.exit_code(True, True, True), 0)
+
+    def test_unverified_cross_process_is_red(self):
+        """首跑没有上一进程的 thread：没验 ≠ 验过了。"""
+        self.assertEqual(check_ctx.exit_code(True, True, None), 1)
+
+    def test_failed_cross_process_is_red(self):
+        self.assertEqual(check_ctx.exit_code(True, True, False), 1)
+
+    def test_failed_trim_or_persist_is_red(self):
+        self.assertEqual(check_ctx.exit_code(False, True, True), 1)
+        self.assertEqual(check_ctx.exit_code(True, False, True), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

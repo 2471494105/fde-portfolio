@@ -308,6 +308,76 @@ def run_step(conn, label, snapshot, events=None, min_ratio=None):
     return label, result, acts, live_count(conn)
 
 
+def step_problems(log, audit_rows, hash_missing, protected_source, base_n):
+    """十二步各自在证明什么，逐条判；返回问题清单（空 = 全过）。
+
+    为什么要有这一层（2026-12-01 补）：这份脚本原来把每步的动作打印出来，
+    然后 `"status": "ok"` 写死、退出码恒 0。而 `scripts/data_health.py` 拿
+    `status != "ok"` 当删除同步的闸门——那条分支从来没可能触发。于是「删除同步
+    有没有误删」这件事，在体检报告里是一块装饰：它永远绿，且没有任何输入能让它红。
+
+    判据刻意写成「这步在证明什么」，不写「这步的数字该是几」：
+    期望值全部由别的步骤或夹具长度推出来（首次缺席不删、删了活跃台数才减一），
+    加一台夹具不会假红。只有 [10]/[11]/[12] 自己造的条件用字面量，源在同一段代码里。
+    纯函数、不连库，好被单测钉住——`tests/test_delete_gate_rules.py` 拿改坏的步骤喂它。
+    """
+    by = {lbl.split("]")[0] + "]": (res, acts or {}, live) for lbl, res, acts, live in log}
+    need = ["[1]", "[2]", "[3]", "[4]", "[5]", "[6a]", "[6b]", "[6c]", "[6d]",
+            "[7]", "[8]", "[9]", "[10]", "[11]", "[12]"]
+    gone = [t for t in need if t not in by]
+    if gone:
+        # 步骤被删 = 它要证明的那件事没人验了，比「数字不对」更该红
+        return [f"步骤缺了 {'/'.join(gone)}：这几步在证明什么，没跑就等于没验"]
+
+    def act(tag, name):
+        return by[tag][1].get(name, 0)
+
+    out = []
+    if act("[1]", "soft_delete"):
+        out.append("[1] 首轮全量就删了设备（全量快照里没有「缺席」这回事）")
+    if by["[1]"][0].get("added") != base_n:
+        out.append(f"[1] 首轮装进 {by['[1]'][0].get('added')} 台，夹具是 {base_n} 台")
+    if act("[2]", "soft_delete") or by["[2]"][2] != by["[1]"][2]:
+        out.append("首次缺席就删了、或台数变了（一次分页超时就会误删整批：阈值没生效）")
+    if act("[3]", "soft_delete") != 1 or by["[3]"][2] != by["[2]"][2] - 1:
+        out.append(f"第二次缺席该删一条且台数减一，实际删 {act('[3]', 'soft_delete')}、"
+                   f"台数 {by['[2]'][2]}→{by['[3]'][2]}")
+    if not act("[4]", "revive") or by["[4]"][2] != by["[1]"][2]:
+        out.append("回补没复活（判错了就改不回来）")
+    if act("[5]", "soft_delete") != 1 or by["[5]"][2] != by["[4]"][2] - 1:
+        out.append("明确删除事件没有立刻软删（还在等第二次缺席）")
+    for tag in ("[6a]", "[6b]", "[6c]"):
+        if act(tag, "soft_delete"):
+            out.append(f"{tag} 有未闭环工单的设备被删了（悬空引用，该转人工）")
+    if not by["[7]"][0].get("aborted"):
+        out.append("[7] 快照骤降没有整轮拒绝（上游返回空表时按规则跑就是全删）")
+    if by["[7]"][1]:
+        out.append(f"[7] 标了整轮拒绝却产生了决策 {by['[7]'][1]}")
+    if by["[7]"][2] != by["[6d]"][2]:
+        out.append(f"[7] 骤降轮活跃台数变了 {by['[6d]'][2]}→{by['[7]'][2]}（护栏没拦住）")
+    if act("[8]", "soft_delete"):
+        out.append("[8] 设备还在快照里，却按删除事件删了（信号冲突没判）")
+    if act("[9]", "soft_delete") or not act("[9]", "protect"):
+        out.append("[9] 删除事件越过了未闭环工单（保护没拿到优先级）")
+    if act("[10]", "resync") != 1:
+        out.append(f"[10] 内容变了该重灌一条，实际 resync {act('[10]', 'resync')}")
+    if act("[11]", "resync"):
+        out.append("[11] 指纹没变却重灌了（每轮全量回灌，等于没有增量）")
+    if act("[12]", "soft_delete") or act("[12]", "resync"):
+        out.append("[12] 只在快照里的新设备不该产生删除或重灌决策")
+    if by["[12]"][0].get("added") != 1:
+        out.append(f"[12] 新增 1 台该由装载插入，实际 added={by['[12]'][0].get('added')}")
+    # 汇总必须由明细现算：审计条数就是每条决策的留痕数，差一条就是有判定没记账
+    decided = sum(sum(a.values()) for _, _, a, _ in log)
+    if audit_rows != decided:
+        out.append(f"审计 {audit_rows} 条 ≠ 决策 {decided} 条（有判定没留痕）")
+    if hash_missing:
+        out.append(f"内容指纹没纳入 {'/'.join(hash_missing)}（这些列变了永远不重灌）")
+    if "CX-103" not in protected_source:
+        out.append("夹具 CX-103（有未闭环工单）没进保护集：保护集反查口径坏了")
+    return out
+
+
 def main(argv=None) -> int:
     json_out = ""
     min_ratio = None
@@ -444,6 +514,16 @@ def main(argv=None) -> int:
         hint += f" ⚠ 未纳入：{', '.join(miss)}——这些列变了不会触发重灌"
     print(hint)
 
+    # 判定只有一份：设备打印和落盘都用它
+    problems = step_problems(log, audit, miss, protected_source, len(BASE))
+    print()
+    if problems:
+        print(f"[FAIL] {len(problems)} 项：")
+        for x in problems:
+            print(f"  - {x}")
+    else:
+        print("[PASS] 十二步的不变量全过（首次缺席不删 / 骤降整轮拒绝 / 保护优先 / 三方向）")
+
     if json_out:
         payload = {
             "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -478,12 +558,14 @@ def main(argv=None) -> int:
                        f"快照骤降整轮拒绝（<{MIN_SNAPSHOT_RATIO:.0%}）",
                        "未闭环引用不删（优先于删除事件）", "信号矛盾不删",
                        "重新出现即复活", "每次判定留审计"],
-            "status": "ok",
+            # 哪几条不变量没过，随产物走：读报告的人不用翻屏幕就知道红在哪
+            "problems": problems,
+            "status": "ok" if not problems else "fail",
         }
         Path(json_out).write_text(json.dumps(payload, ensure_ascii=False, indent=1),
                                   encoding="utf-8")
         print(f"JSON 已写入 {json_out}")
-    return 0
+    return 0 if not problems else 1
 
 
 if __name__ == "__main__":

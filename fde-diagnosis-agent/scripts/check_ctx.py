@@ -95,17 +95,41 @@ def check_restore_after_new_process():
     return None
 
 
+def exit_code(a, b, c) -> int:
+    """三项任一没成立就退 1。
+
+    c 有三个取值，含义不同：True 验过且过；False 验过且没过；None 没得验（首跑，
+    上一进程没留 thread）。None 也退 1——这是 A 类那条规矩：跳过不等于通过。
+    抽成函数是为了能在不连库、不调模型的情况下把它钉住（tests/test_gate_rules.py）。
+    """
+    return 0 if (a and b and c) else 1
+
+
 if __name__ == "__main__":
     a = check_cut_unit()
     b = check_checkpoint_pg()
     c = check_restore_after_new_process()
     print("\n" + "=" * 70)
     print(f"裁剪={a}  落库={b}  跨进程恢复={c}")
+
+    # 退出码（2026-12-01 补）。原来这里只 print：三项都算出来了，却一个都不影响
+    # 退出码，脚本永远退 0。谁把它写进流水线，拿到的都是「跑完了」，不是「验过了」。
+    #
+    # 跨进程那项是两跑协议，第一次跑必然没东西可验。按 A 类的规矩「跳过 ≠ 通过」，
+    # 它没验过也退 1，当场留一个 thread 给下一次。
     tid_file = ROOT / "runs" / "last_thread.txt"
-    if c is None and b:
-        # 留个 thread 给下一次运行做跨进程验证
+    # 只要落库这项过了就留 thread，不管这一轮验没验成功：
+    # 原来只在「没得验」时留，于是退出码在两跑协议里一红一绿地交替，
+    # 这种闸等于每两次灰一次。现在第二跑起，每跑既验上一轮的、又给下一轮留料。
+    if b:
         from app.graph.persistence import new_thread_id
         tid = new_thread_id()
         run("CX-102 批次误判多，查原因", thread_id=tid, trace_run=False)
         tid_file.write_text(tid, encoding="utf-8")
         print(f"已留 thread {tid}，再跑一次本脚本即可验证跨进程恢复")
+    if c is None:
+        print("[skip] 跨进程恢复本轮没验（首跑没有上一进程留下的 thread）")
+
+    code = exit_code(a, b, c)
+    print(f"RESULT: {'ALL PASS' if code == 0 else 'FAIL'}")
+    raise SystemExit(code)

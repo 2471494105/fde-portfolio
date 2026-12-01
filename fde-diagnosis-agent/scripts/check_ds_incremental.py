@@ -450,6 +450,12 @@ def main(argv=None) -> int:
     print("第 [13] 步是 K-3 的本地形态：业务时间早于水位的行必须被漏掉（新增 0 条）；")
     print("  若代码读成 _loaded_at 这类入库时间，这行会被灌进主表——静默丢变成看得见，且跑完自清理。")
 
+    # 这一轮的判定只写一份：落盘用它、退出码也用它。
+    # 原来 status 只在给了 --json 时才存在，`return 0` 恒成立——这条闸单独跑
+    # 永远退 0，「跑完没红」被当成「验过了」。判据本身没问题，是出口跟它脱钩了。
+    verdict_ok = (r["total"] == r["uniq"] and probe_ok
+                  and axis["ok"] and ax_probe["ok"])
+
     # 结构化落盘（G6）。known_gap 一起写：报告里不能只有「增量跑通了」，
     # 还得带上「它在什么情况下会漏」——否则这份证据比没有更容易被误读。
     if json_out:
@@ -495,14 +501,15 @@ def main(argv=None) -> int:
             },
             "known_gap": "不给 overlap 时，同时间戳 + 更小主键后到仍会漏（[8] 验证）；"
                          "给 overlap=1 天可补齐（[9] 验证）；重叠区全是旧行时水位不倒退（[10] 验证）",
-            "status": "ok" if (r["total"] == r["uniq"] and probe_ok
-                               and axis["ok"] and ax_probe["ok"]) else "fail",
+            "status": "ok" if verdict_ok else "fail",
         }
         Path(json_out).write_text(
             json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
         )
         print(f"JSON 已写入 {json_out}")
-    return 0
+    if not verdict_ok:
+        print("\n[FAIL] 本轮判 fail（重复 id / 隔离区探针 / 时间轴任一项没成立）")
+    return 0 if verdict_ok else 1
 
 
 if __name__ == "__main__":

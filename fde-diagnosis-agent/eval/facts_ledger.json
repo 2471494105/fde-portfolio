@@ -84,5 +84,75 @@
   "prod_span_hours": 0.5,
   "selftest_tenant": "fcheck",
   "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-11-28 10:16:30",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-11-29 11:21:53",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-11-29 16:24:42",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-11-30 11:16:36",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-01 01:19:49",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-01 10:58:08",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-01 10:58:12",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
  }
 ]

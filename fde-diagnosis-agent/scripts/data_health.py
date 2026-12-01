@@ -458,6 +458,16 @@ def main() -> int:
     print(f"契约断言      {(c.get('pass'), c.get('total'))}（库 {(c.get('db') or '?')}）")
     forms = m.get("forms") or []
     print(f"跨源矩阵      {len(forms)} 种形态，B 类一致：{m.get('b_consistent')}")
+    rt = m.get("roundtrip") or {}
+    if rt:
+        cells = sum(v.get("cells_diff", 0) for v in rt.values())
+        fields = sorted({f for v in rt.values() for f in (v.get("fields") or [])})
+        print(f"映射往返      {cells} 格变化"
+              + (f"（{'/'.join(fields)}）" if fields else "，逐值一致"))
+    dp = m.get("dirty_probe") or {}
+    if dp:
+        print(f"客户脏样本    {dp.get('devices')} 台 / {dp.get('logs')} 条，"
+              f"B 类命中 {','.join(dp.get('b_hit') or []) or '无'}（不进上面的比较）")
     print(f"增量水位      最终 {i.get('final_rows')} 行 / {i.get('unique_ids')} 个不同 id，"
           f"重复：{i.get('duplicated')}")
     ta = i.get("time_axis") or {}

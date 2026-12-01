@@ -1,16 +1,22 @@
-"""跨源测试：三种进入形态 → 同一块 staging → 同一套断言。
+"""跨源测试：四种进入形态 → 同一块 staging → 同一套断言。
 
 测的不是「源能不能连」，是「换源之后契约还在不在」。
 
-三种形态：
-  pg    直连真表（带 PK / FK / CHECK），装不进去的脏行会被数据库拒绝
-  csv   文件导出导入（无任何约束），脏行照单全收
-  http  分页接口（无约束 + 限流），脏行照单全收
+四种形态：
+  pg     直连真表（带 PK / FK / CHECK），装不进去的脏行会被数据库拒绝
+  csv    文件导出导入（无任何约束），脏行照单全收
+  http   分页接口（无约束 + 限流），脏行照单全收
+  client 客户的列名 / 斜杠日期 / 百分制：把**同一份数据** unapply 成客户格式，再经映射读回
+
+第四种形态有一条前提，早期版本漏了：它必须是**同一份数据**穿客户格式。旧实现读
+data/sandbox/from_client/ 那份独立样本（里面刻意造了空设备号、大小写重复、超范围
+置信度、未来时间、空批次），装的根本不是另外三种形态那批值——比出来的「B 类不一致」
+是判据把两份数据当成一份，不是搬运丢了信息。那份样本现在单独跑，见 probe_client_dirty()。
 
 刻意在源数据里塞一条 device_id=CX-999 的日志：
   - pg 形态走真表，FK 会拒绝，只落地 8 条；
-  - csv / http 形态走无约束的落地表，9 条全部落地。
-所以 B 类（业务规则）应当在三种形态上完全一致，而 A 类（结构约束）只在换源后红。
+  - csv / http / client 形态走无约束的落地表，9 条全部落地。
+所以 B 类（业务规则）应当在四种形态上完全一致，而 A 类（结构约束）只在换源后红。
 这正是「DB 是 pg 形态的额外保护，换源就没有了」的实测。
 
 用法：python scripts/check_ds_matrix.py
@@ -18,9 +24,12 @@
 
 import csv
 import json
+import math
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import httpx
 import psycopg
@@ -172,15 +181,101 @@ def load_http(conn, data) -> None:
 
 
 # ---------------------------------------------------------------- client
-def load_client(conn, data=None) -> None:
-    """客户风格：列名、日期格式、百分制全都不一样，过一遍映射再落地。"""
+def pass_through_client(data, mapping) -> dict:
+    """同一份数据穿一趟客户格式：内部行 → unapply 成客户 CSV → apply 读回。
+
+    这条路子回答的是「客户把列名、日期格式、单位全换掉之后，数据能不能原样搬进来」。
+    只看 apply 不报错回答不了：不报错只说明「认得」，不代表「没丢」。
+    """
+    back = {}
+    with TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for table in SPECS:
+            raw = mapping.unapply(table, data[table])
+            path = tmp / mapping.source_name(table)
+            with path.open("w", encoding="utf-8-sig", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=list(raw[0]) if raw else [])
+                writer.writeheader()
+                writer.writerows(raw)
+            with path.open("r", encoding="utf-8-sig", newline="") as fh:
+                back[table] = mapping.apply(table, list(csv.DictReader(fh)))
+    return back
+
+
+def load_client(back):
+    """把往返结果灌进 staging。闭包形式，避免同一份数据生成两遍。"""
+
+    def _load(conn, _data=None):
+        for table in SPECS:
+            insert_rows(conn, table, back[table], "client")
+
+    return _load
+
+
+def compare_roundtrip(data, back, mapping) -> dict:
+    """往返后哪些字段的值真的变了。
+
+    B 类一致只说明「契约结论没变」，不等于「值没丢」。丢秒、百分制取整这类差异
+    客户现场一定会问，所以要单独数出来，而不是被「B 类全绿」盖过去。
+
+    按字段类型分开比：`real` 用容差。0.91 / 0.01 再 * 0.01 得到 0.9100000000000001，
+    这是浮点表示，用 `!=` 会把它当成「变了」。这类噪声只占很小一部分（实测 21/1000），
+    大头是真正的截断——整数百分比吃掉第三位小数、分钟精度吃掉秒，两者必须分开，
+    否则会把「客户格式装不下的精度」和「浮点表示」混成一句含糊的「字段变了」。
+    """
+    out = {}
+    for table, cols in SPECS.items():
+        spec = (mapping.tables.get(table) or {}).get("fields") or {}
+        cells, fields = 0, set()
+        for a, b in zip(data[table], back[table]):
+            for c in cols:
+                va, vb = a.get(c), b.get(c)
+                if (spec.get(c) or {}).get("type") == "real" \
+                        and va is not None and vb is not None \
+                        and math.isclose(float(va), float(vb), rel_tol=1e-9, abs_tol=1e-12):
+                    continue
+                if va != vb:
+                    cells += 1
+                    fields.add(c)
+        out[table] = {
+            "rows": len(data[table]),
+            "cells_diff": cells,
+            "fields": sorted(fields),
+        }
+    return out
+
+
+def probe_client_dirty(conn) -> dict:
+    """客户真实样本（from_client/）：刻意脏，只问「断言层接不接得住」。
+
+    它不进 B 类一致性比较——那份样本装的是另一批值，不是这份数据的客户格式版本。
+    预期命中 B1（第 1 行空设备号）/ B2（cx-101 与 CX-101 大小写重复）/ B3（置信度
+    150、-10）/ B4（2027 年）/ B5（第 7 行工位写成「4号线」，不是「N号工位」）/
+    B6（空批次、`A`）。命中数与预期对不上，说明映射或断言有一边变了。
+    """
     mapping = Mapping.from_file(MAPPING_PATH)
+    truncate_stg(conn)
+    conn.commit()
     for table in SPECS:
         path = CLIENT_DIR / mapping.source_name(table)
         with path.open("r", encoding="utf-8-sig", newline="") as fh:
             raw = list(csv.DictReader(fh))
-        rows = mapping.apply(table, raw)
-        insert_rows(conn, table, rows, "client")
+        insert_rows(conn, table, mapping.apply(table, raw), "client")
+    conn.commit()
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM stg_devices")
+        n_dev = cur.fetchone()["n"]
+        cur.execute("SELECT count(*) AS n FROM stg_defect_logs")
+        n_logs = cur.fetchone()["n"]
+    fails, a_fails, _ = cdc.run(DSN, STG_TABLES, STG_NONEMPTY, verbose=False)
+    truncate_stg(conn)
+    conn.commit()
+    return {
+        "devices": n_dev,
+        "logs": n_logs,
+        "b_hit": sorted(set(fails) - set(a_fails)),
+        "a_hit": sorted(set(a_fails)),
+    }
 
 
 def probe_nomap(conn) -> str:
@@ -209,19 +304,27 @@ def main(argv=None) -> int:
             json_out = arg.split("=", 1)[1]
     with psycopg.connect(DSN, row_factory=dict_row) as conn:
         data = read_source(conn)
-        # 注入一条「设备号写错」的日志：pg 真表装不进去，外部源装得进去
+        # 注入一条「设备号写错」的日志：pg 真表装不进去，外部源装得进去。
+        # ts 用 datetime 而不是字符串：四种形态比的必须是同一份数据，类型也对齐
+        # （库里读出来就是 datetime，这里写字符串会让 csv 形态多一条隐式路径）。
         data["defect_logs"].append({
-            "id": 9001, "ts": "2026-11-04 08:00:00", "device_id": "CX-999",
+            "id": 9001, "ts": datetime(2026, 11, 4, 8, 0, 0), "device_id": "CX-999",
             "station": "2号工位", "defect_type": "划伤", "confidence": 0.88,
             "batch": "B20261104", "verdict": "NG", "is_actually_ok": False,
         })
+
+        # 客户形态必须先算出往返结果：一致性比较要的是「同一份数据」，
+        # 不是「一份长得像客户导出、装着另一批值的样本」。
+        mapping = Mapping.from_file(MAPPING_PATH)
+        back = pass_through_client(data, mapping)
+        roundtrip = compare_roundtrip(data, back, mapping)
 
         summary = []
         loaders = (
             ("pg", None),
             ("csv", load_csv),
             ("http", load_http),
-            ("client", load_client),
+            ("client", load_client(back)),
         )
         for name, loader in loaders:
             truncate_stg(conn)
@@ -243,6 +346,7 @@ def main(argv=None) -> int:
             summary.append((name, n_dev, n_logs, b_fails, sorted(set(a_fails))))
 
         nomap_msg = probe_nomap(conn)
+        dirty = probe_client_dirty(conn)
         truncate_stg(conn)
         conn.commit()
 
@@ -255,10 +359,25 @@ def main(argv=None) -> int:
     b_sets = {tuple(item[3]) for item in summary}
     print("-" * 72)
     print("注：pg 少 1 条日志，是 CX-999 那条被真表的外键挡在门外——它从未进入 stg，")
-    print("    所以 A1 在 pg 形态无从报；csv / http 把它原样搬进来，A1 才红。")
+    print("    所以 A1 在 pg 形态无从报；csv / http / client 把它原样搬进来，A1 才红。")
     print(f"不配映射直接灌客户文件：{nomap_msg}")
     print(f"B 类在四种形态上一致：{'是' if len(b_sets) == 1 else '否'}")
     print("A 类只在换源后红，说明 pg 的结构约束不是断言的替代品，是叠加在它上面的额外保护。")
+
+    diff_cells = sum(v["cells_diff"] for v in roundtrip.values())
+    touched = sorted({f for v in roundtrip.values() for f in v["fields"]})
+    print(f"映射往返（内部→客户→映射读回）：{diff_cells} 格变化"
+          + (f"，字段 {'/'.join(touched)}" if touched else "，逐值一致"))
+    if touched:
+        print("  客户 A 的导出里 conf_pct 是整数百分比、captured_at 只到分钟，这两列必然被截：")
+        print("  实测 0.891 → 0.89（最多差 0.005）、00:49:07 → 00:49:00（最多差 59 秒），"
+              "其余列逐值一致。")
+        print("  这是客户格式的表达力上限，不是转换缺陷——接客户前要先问「置信度有没有小数位、"
+              "时间要不要秒」。")
+    print(f"客户脏样本（from_client/，不进一致性）：{dirty['devices']} 台 / {dirty['logs']} 条，"
+          f"B 类命中 {','.join(dirty['b_hit']) or '无'}"
+          f"（A 类 {','.join(dirty['a_hit']) or '无'}）")
+    print("  那份样本装的是另一批值，只回答「断言接不接得住」，不参与上面的 B 类比较。")
 
     # 结构化落盘（G6）：四形态结果进报告 meta，别只活在终端输出里
     if json_out:
@@ -270,6 +389,8 @@ def main(argv=None) -> int:
                 for n, nd, nl, b, a in summary
             ],
             "b_consistent": len(b_sets) == 1,
+            "roundtrip": roundtrip,
+            "dirty_probe": dirty,
             "nomap": nomap_msg,
             "status": "ok" if len(b_sets) == 1 else "fail",
         }

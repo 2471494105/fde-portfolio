@@ -1771,11 +1771,22 @@ class PayloadBudgetTest(unittest.TestCase):
         # 旧实现取原始 JSON 的前 n 字，而原始 JSON 是按 key 顺序铺的：
         # 1600 预算那次实测里前 1088 字全被 profile 吃掉，defect.total 在偏移 1392、
         # by_group 在 2289——要用的数全在线外，模型拿到的是一份"没有结论的档案"。
-        # 这条把那个形状固化成最小样本：一个大字段在前，两个数值字段紧跟其后，
-        # 后面再堆一批长值把体积撑到"结构压到最紧也装不下"，逼出真正的降级。
+        #
+        # 形状必须按真实返回构造（2026-12-01 核对 inspect_device 实测）：
+        # defect 里键序是 total / false_positive_count / rate / groups[] / samples[] /
+        # **by_group{}**，也就是说 by_group 是 dict、且排在两个数组之后。
+        # 上一版把 by_group 写成顶层 list，测的是个不存在的形状——它在旧实现下
+        # 也能过，于是「by_group 在线外」这个真问题一次都没被这条测试看见。
         res = {"profile": {"note": "说" * 3000},
-               "defect": {"total": 94, "false_positive_count": 20},
-               "by_group": [{"batch": "B20261105", "n": 37, "rate": 48.65}]}
+               "defect": {
+                   "total": 94,
+                   "false_positive_count": 20,
+                   "false_positive_rate": 0.2128,
+                   "groups": [{"key": f"g{i}", "count": 10} for i in range(3)],
+                   "samples": [{"ts": f"2026-11-0{i + 1} 00:0{i}:00"} for i in range(5)],
+                   "by_group": {"batch": [{"key": "B20261105", "count": 37,
+                                           "false_positive": 18, "rate": 0.4865}]},
+               }}
         res.update({f"k{i:02d}": "值" * 200 for i in range(30)})
         head = "[inspect_device{aspects=profile,defect}] "
         text, cut = nodes._payload(res, limit=600, tool="inspect_device",
@@ -1787,7 +1798,8 @@ class PayloadBudgetTest(unittest.TestCase):
         self.assertEqual(obj["raw_chars"],
                          len(json.dumps(res, ensure_ascii=False, default=str)))
         self.assertIn("94", obj["preview"], "靠后的键必须进得了 preview")
-        self.assertIn("B20261105", obj["preview"])
+        self.assertIn("B20261105", obj["preview"],
+                      "by_group 排在 samples 之后，必须靠键重排把它提到前段")
         # 前段确实来自压缩后那份：巨型字符串被 strlen 截断，占不满 preview
         self.assertLess(obj["preview"].count("说"), 120)
 

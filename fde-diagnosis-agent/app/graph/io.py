@@ -248,6 +248,30 @@ def _created_order_ids(evidence):
 # 迟早会被撞破。撞破时正确做法是丢内容，而不是切字符——切字符会让 JSON
 # 不再是 JSON，下游 _load_obj 直接解析失败。
 _SLIM_LEVELS = ((8, 300), (4, 150), (2, 80))
+
+
+def _summary_first(obj):
+    """把同级的数组字段挪到最后，让聚合值先进前段。
+
+    preview 只能取前 n 字，所以**键序就是优先级**。而键序默认是业务代码的插入
+    顺序：通常先铺明细、后放汇总（`groups` 明细在前、`by_group` 汇总在后），
+    预算不够时被截掉的正好是结论那几个数——实测 1600 预算下 preview 停在
+    `samples` 数组中间，`by_group` 整块在线外，`B20261105`（48.65%）读不到。
+
+    这里只调顺序、不动一个值，而且**只在降级路径上用**：装得下就原样送的
+    那条路根本不经过它，所以对正常返回零影响。
+    排序判据用「是不是数组」而不是「字段名白名单」：通用，不会因为某天加了个
+    新工具就失效；数组最占地方，也最可能是可在别处补查的明细，这层判断成立。
+    """
+    if isinstance(obj, dict):
+        scalars = {k: _summary_first(v) for k, v in obj.items() if not isinstance(v, list)}
+        arrays = {k: _summary_first(v) for k, v in obj.items() if isinstance(v, list)}
+        return {**scalars, **arrays}
+    if isinstance(obj, list):
+        return [_summary_first(v) for v in obj]
+    return obj
+
+
 def _slim_result(obj, depth=0, arr=8, strlen=300):
     """压缩送进模型的工具返回。
 
@@ -390,8 +414,12 @@ def _payload(res, limit=None, tool=None, sig=""):
     # 失效条件：若某个工具返回退化成一个巨型字符串字段（压缩对它无效，
     # 截断后仍只有那个字段），preview 仍会回到旧毛病。届时要改成按 key 挑选，
     # TODO 暂无实测样本支撑"该怎么挑"，等真出现再定。
+    # 键序即优先级：先压到最紧档，再把数组挪到同级末尾，让聚合值（误判率、
+    # 分组汇总）落在前段。只调顺序不动值，且只在降级时做，装得下的路径无感。
+    # 失效条件：若某工具把结论也放在数组里（例如只返回一个 groups 列表、没有
+    # 汇总字段），这一步救不回来——那种形状要靠改工具返回，不是改这里。
     full = json.dumps(res, ensure_ascii=False, default=str)
-    compact = json.dumps(_slim_result(res, 0, *_SLIM_LEVELS[-1]),
+    compact = json.dumps(_summary_first(_slim_result(res, 0, *_SLIM_LEVELS[-1])),
                          ensure_ascii=False, default=str)
     out = {
         "_payload_overflow": True,

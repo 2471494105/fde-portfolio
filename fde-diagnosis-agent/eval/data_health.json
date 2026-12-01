@@ -1,7 +1,7 @@
 {
- "checked_at": "2026-11-26 15:22:12",
+ "checked_at": "2026-12-01 10:58:12",
  "contract": {
-  "checked_at": "2026-11-26 15:22:12",
+  "checked_at": "2026-12-01 10:58:12",
   "db": "fde_rag",
   "expect": "clean",
   "prefix": "",
@@ -12,35 +12,21 @@
   "status": "ok"
  },
  "matrix": {
-  "checked_at": "2026-11-26 15:22:11",
+  "checked_at": "2026-12-01 10:58:11",
   "db": "fde_sandbox",
   "forms": [
    {
     "name": "pg",
     "devices": 5,
-    "logs": 9,
-    "b_fail": [
-     "B1",
-     "B2",
-     "B3",
-     "B4",
-     "B5",
-     "B6"
-    ],
+    "logs": 1000,
+    "b_fail": [],
     "a_fail": []
    },
    {
     "name": "csv",
     "devices": 5,
-    "logs": 10,
-    "b_fail": [
-     "B1",
-     "B2",
-     "B3",
-     "B4",
-     "B5",
-     "B6"
-    ],
+    "logs": 1001,
+    "b_fail": [],
     "a_fail": [
      "A1"
     ]
@@ -48,15 +34,8 @@
    {
     "name": "http",
     "devices": 5,
-    "logs": 10,
-    "b_fail": [
-     "B1",
-     "B2",
-     "B3",
-     "B4",
-     "B5",
-     "B6"
-    ],
+    "logs": 1001,
+    "b_fail": [],
     "a_fail": [
      "A1"
     ]
@@ -64,26 +43,49 @@
    {
     "name": "client",
     "devices": 5,
-    "logs": 10,
-    "b_fail": [
-     "B1",
-     "B2",
-     "B3",
-     "B4",
-     "B5",
-     "B6"
-    ],
+    "logs": 1001,
+    "b_fail": [],
     "a_fail": [
      "A1"
     ]
    }
   ],
   "b_consistent": true,
+  "roundtrip": {
+   "devices": {
+    "rows": 5,
+    "cells_diff": 0,
+    "fields": []
+   },
+   "defect_logs": {
+    "rows": 1001,
+    "cells_diff": 1880,
+    "fields": [
+     "confidence",
+     "ts"
+    ]
+   }
+  },
+  "dirty_probe": {
+   "devices": 5,
+   "logs": 10,
+   "b_hit": [
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6"
+   ],
+   "a_hit": [
+    "A1"
+   ]
+  },
   "nomap": "UndefinedColumn: 关系 \"stg_devices\" 的 \"equip_no\" 字段不存在",
   "status": "ok"
  },
  "incremental": {
-  "checked_at": "2026-11-26 15:22:12",
+  "checked_at": "2026-12-01 10:58:12",
   "db": "fde_sandbox",
   "steps": [
    {
@@ -248,7 +250,7 @@
   "status": "ok"
  },
  "delete": {
-  "checked_at": "2026-11-26 15:22:11",
+  "checked_at": "2026-12-01 10:58:11",
   "db": "fde_sandbox",
   "content_hash_cols": {
    "cols": [
@@ -448,8 +450,7 @@
    "rule": "status NOT IN ['已完成', '已合并', '已取消']",
    "ids": [
     "CX-101",
-    "CX-103",
-    "CX-999"
+    "CX-103"
    ]
   },
   "policy": {
@@ -459,7 +460,38 @@
     "已完成",
     "已合并",
     "已取消"
-   ]
+   ],
+   "status_policy": {
+    "client": "client_a",
+    "version": "v5",
+    "registered": true,
+    "closed_states": [
+     "已完成",
+     "已合并",
+     "已取消"
+    ],
+    "known_open_states": [
+     "待处理",
+     "处理中"
+    ],
+    "priority_dropped": null,
+    "unsupported_columns": [],
+    "source_of_truth": "mock_qms/reset.py + data/schema.sql 的 work_orders_open_key 部分唯一索引（同一口径，2026-11-26 起改为读本表；索引谓词因不可参数化仍留字面量，由 scripts/check_status_policy.py 盯漂移）",
+    "clients": [
+     {
+      "name": "client_a",
+      "registered": true
+     },
+     {
+      "name": "client_b_odoo",
+      "registered": true
+     },
+     {
+      "name": "client_c_unregistered",
+      "registered": false
+     }
+    ]
+   }
   },
   "guards": [
    "首次缺席不删（阈值 2）",
@@ -472,7 +504,7 @@
   "status": "ok"
  },
  "facts": {
-  "checked_at": "2026-11-26 15:22:12",
+  "checked_at": "2026-12-01 10:58:12",
   "host_db": {
    "facts": "fde_rag",
    "current": "fde_sandbox"
@@ -579,18 +611,18 @@
    "fact_key": "line",
    "chain": [
     {
-     "id": 1608,
+     "id": 2344,
      "value": "3号线",
-     "valid_from": "2026-11-26 15:22:12",
-     "valid_to": "2026-11-26 15:22:12",
+     "valid_from": "2026-12-01 10:58:12",
+     "valid_to": "2026-12-01 10:58:12",
      "supersedes": null
     },
     {
-     "id": 1639,
+     "id": 2375,
      "value": "1号线B",
-     "valid_from": "2026-11-26 15:22:12",
+     "valid_from": "2026-12-01 10:58:12",
      "valid_to": null,
-     "supersedes": 1608
+     "supersedes": 2344
     }
    ],
    "old_closed": true,

@@ -134,6 +134,68 @@ class Mapping:
             raise MappingError(f"{len(errors)} 处转换失败：{head}{more}")
         return out
 
+    def unapply(self, table: str, rows) -> list:
+        """内部行 → 客户行，`apply` 的逆：列名换回去、日期格式换回去、单位换回去。
+
+        存在的理由不只是「方便造测试数据」：**映射是不是可逆的，本身就是交付时要回答的问题**。
+        客户把字段名、日期格式、单位全换掉之后，数据能不能原样搬进来？只看 `apply` 成功
+        回答不了——它不报错只说明「认得」，不代表「没丢」。`unapply` 把这条路反过来走一遍，
+        才能用 `apply(unapply(x)) == x` 去量差异。
+
+        两处有损，是客户格式本身的表达力上限，不是实现缺陷，比对时必须分开看：
+        - `timestamp` 带 `format` 时按那个格式输出，精度低于内部 `datetime`（本例丢秒）；
+        - `real` 带 `scale` 时输出商，客户侧是整数百分比，小数位在客户那边就不存在。
+
+        另外，内部多出来的列不会出现在结果里（与 `apply` 忽略客户多余列对称），
+        所以往返一致性只对映射覆盖到的字段成立。
+        """
+        if table not in self.tables:
+            raise MappingError(f"映射里没有 {table} 这张表")
+        spec = self.tables[table]["fields"]
+        out = []
+        for rec in rows:
+            raw = {}
+            for target, cfg in spec.items():
+                src = cfg.get("from", target)
+                raw[src] = self._format(rec.get(target), cfg)
+            out.append(raw)
+        return out
+
+    @staticmethod
+    def _format(val, cfg):
+        """内部值 → 客户侧字符串。空值统一成 ""，与 apply 里「空值放行」对称。"""
+        if val is None or (isinstance(val, str) and not val.strip()):
+            return ""
+        typ = cfg.get("type", "text")
+        if typ == "bool":
+            return "Y" if val else "N"
+        if typ in ("date", "timestamp"):
+            if isinstance(val, str):
+                # 调用方可能已经在传「客户格式的字符串」——造测试行、CSV 读回来都是这种。
+                # 先按映射的 format 解析回来，保证输出仍由映射决定，而不是由上游碰巧的写法决定。
+                conv = _CONVERTERS[typ]
+                try:
+                    val = conv(val, cfg.get("format"))
+                except ValueError:
+                    try:
+                        val = conv(val, None)
+                    except ValueError as exc:
+                        raise MappingError(
+                            f"unapply 的 {typ} 值既不符合 {cfg.get('format')!r} "
+                            f"也不是 ISO 写法：{val!r}"
+                        ) from exc
+            fmt = cfg.get("format")
+            return val.strftime(fmt) if fmt else val.isoformat()
+        if typ in ("int", "real"):
+            scale = cfg.get("scale")
+            if scale is not None:
+                # 客户侧是整数百分比：先换回客户单位，再按客户列的实际表示取整。
+                # 这里取整而不是保留小数，是因为样本列里全是整数；若将来出现小数百分比，
+                # 这个取整就是丢精度的地方，必须同步改客户配置而不是改这里。
+                return str(int(round(float(val) / scale)))
+            return str(int(val)) if typ == "int" else str(val)
+        return str(val)
+
     @staticmethod
     def _convert(val, cfg):
         typ = cfg.get("type", "text")

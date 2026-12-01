@@ -39,7 +39,8 @@ from app.graph.nodes import (CONF_OK, STOP_BUDGET_EXHAUSTED,
 from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       grader_hash as _grader_hash, git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
-from eval.conclusion_rules import judge_conclusion, norm as _norm  # noqa: E402
+from eval.conclusion_rules import (judge_conclusion, norm as _norm,
+                                   req_miss as _req_miss)  # noqa: E402
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
 from eval.trajectories import TRAJECTORIES  # noqa: E402
 
@@ -825,8 +826,14 @@ def judge(traj, state):
     # final_required：必须全部出现的关键词，为空则不检查（保持老用例行为不变）
     # 与 final_keywords 的区别：final_keywords 是"同义任选"，阈值 0.5；
     # final_required 是"结论必须落在这些点上"，缺一即判失败。
+    # 2026-12-01：required 支持同义词组写法（[["凹坑","尺寸超差"]] 表示任选其一）。
+    # 起因是 Scanner 的 Validation：A2/A4 原来的 ["划痕","阈值"] 两个词都能从题面
+    # 推出来（"划痕"字面在，"一点点就判不良"就是阈值），整组硬闸等于白送。
+    # 绑具体数修不了：同一条 CX-103 在两种 group_by 下划痕率是 64.81% 与 62.24%，
+    # 绑哪个都会惩罚另一种合法问法。所以改成要求"说出用户没点名的另一种缺陷类型"，
+    # 这只能靠查过 breakdown 才写得出。
     req = traj.get("final_required") or []
-    req_miss = [w for w in req if _norm(w) not in flat]
+    req_miss = _req_miss(req, flat)
 
     # 建单通道的环境归因（2026-11-26，DOC-50）。
     #
@@ -862,7 +869,7 @@ def judge(traj, state):
     # 不该顺手把它整条豁免掉——那会变成"只要调过建单，落点漏了也不判"。
     qms_waive = bool(qms_env) and not qms_fake \
         and (any(str(t).startswith("work_order:create") for t in expect)
-             or any("WO-" in w for w in req))
+             or any("WO-" in str(w) for w in req))
     # 豁免只针对 QMS 造成的两处：结论落点（没有 WO- 可写）与 WO- 这个必含项。
     # 别的落点（比如"必须提到某台设备"）不跟着一起放。
     req_miss_waived = [w for w in req_miss if qms_waive and "WO-" in w]

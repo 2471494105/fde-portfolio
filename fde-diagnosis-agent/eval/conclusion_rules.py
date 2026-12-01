@@ -63,3 +63,31 @@ def judge_conclusion(kws, reversed_phrases, flat):
     rev_hit = [p for p in (reversed_phrases or [])
                if isinstance(p, str) and norm(p) in flat]
     return kw_hit, kw_rate, rev_hit
+
+
+def req_miss(req, flat):
+    """硬闸的缺失项。`flat` 必须已经过 `norm()`。
+
+    两种写法：
+    - "0.42"                      单词，必须在结论里出现
+    - ["凹坑","尺寸超差","污渍"]   词组，出现任意一个即算命中
+
+    词组是给"结论落点"用的：A2/A4 原来要求 ["划痕","阈值"]，两个词都能从
+    题面推出来（用户说"其他缺陷倒还好"、"一点点就判不良"），硬闸等于白送。
+    绑具体数又会随 group_by 变（同一条 CX-103 划痕率 64.81% / 62.24% 两个
+    参考解就不一致），所以改成要求"说出用户没点名的另一种缺陷类型"——
+    这只能靠查过 breakdown 才写得出，而且不锁定某一种合法问法。
+
+    返回缺失项，词组用 "/" 连成一项，便于报表直接打印"缺 A/B/C"。
+    """
+    miss = []
+    for w in req or []:
+        if isinstance(w, str):
+            alts = [w]
+        else:
+            alts = [a for a in (w or []) if isinstance(a, str)]
+        if not alts:
+            continue
+        if not any(norm(a) in flat for a in alts):
+            miss.append("/".join(alts))
+    return miss

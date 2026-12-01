@@ -124,9 +124,10 @@ class RealFixtureTest(unittest.TestCase):
         self.assertEqual(s["n_words_leaked"], 5)
         self.assertEqual(s["n_words"], 60)
         self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 60, 3))
-        # 硬闸口径：26 词，落在题面的只有 A2/A4 的「划痕」
-        self.assertEqual(s["n_required"], 26)
-        self.assertEqual(s["n_required_leaked"], 2)
+        # 硬闸口径：28 词（2026-12-01 起 A2/A4 由 2 词改 3 词语组），
+        # 落在题面的 0 词——A2/A4 原来的「划痕」已从硬闸移到 keywords。
+        self.assertEqual(s["n_required"], 28)
+        self.assertEqual(s["n_required_leaked"], 0)
 
     def test_m1_hard_gate_is_no_longer_free(self):
         """M1 修过：原来 keywords/required 都是题面里的「标定」「漂移」。

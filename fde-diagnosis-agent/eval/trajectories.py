@@ -168,7 +168,13 @@ TRAJECTORIES = [
         "forbid_tools": [],
         "expect_group_by": ["defect_type"],
         "final_keywords": ["划痕", "阈值"],
-        "final_required": ["划痕", "阈值"],
+        # 2026-12-01：原来 required 是 ["划痕","阈值"]，两个词都能从题面推出来
+        # （"划痕"字面在，用户说"其他缺陷倒还好"就是阈值/单缺陷集中的意思），
+        # 硬闸整组白送——和 M1 改之前同一个形态，是 Scanner 的 Validation 抓的。
+        # 不绑划痕率：这条 CX-103 在两种 group_by 下是 64.81% 与 62.24%，
+        # 绑一个就会把另一种合法问法判死。改绑"用户没点名的另一种缺陷类型"：
+        # 题面只说"其他缺陷倒还好"，要写出凹坑/尺寸超差/污渍必须先看 breakdown。
+        "final_required": [["凹坑", "尺寸超差", "污渍"]],
         "expect_ask": False,
         # 上界与同组的 A1 / A5 对齐到 12。原来是 10——那是照"最理想路径"
         # （查一次 defect_log 就下结论）拍的，而它是完整诊断，模型会顺带查
@@ -198,7 +204,10 @@ TRAJECTORIES = [
         "forbid_tools": [],
         "expect_group_by": ["defect_type"],
         "final_keywords": ["划痕", "阈值"],
-        "final_required": ["划痕", "阈值"],
+        # 同 A2：原 required 两词皆可从题面推出（"一点点就判不良"就是阈值太严），
+        # 改绑用户没点名的另一种缺陷类型。这条的诱因更明显——题面已经把现象
+        # 描述成"阈值敏感"了，所以"阈值"这个词连语义推断都不用。
+        "final_required": [["凹坑", "尺寸超差", "污渍"]],
         "expect_ask": False,
         # 同上：与 A1 / A5 的 12 对齐。这是"客户投诉"型完整诊断，
         # 不是"查一次就完"的轻诊断。

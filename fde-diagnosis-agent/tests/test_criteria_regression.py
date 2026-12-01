@@ -140,6 +140,55 @@ class CriteriaHoleTest(unittest.TestCase):
         self.assertFalse(r["semantic_ok"])
         self.assertIn("fc_bad", _codes(r))
 
+    def test_group_by_default_counts_as_used(self):
+        """杀掉变异：_used_group_by 不补工具签名里的默认值。
+
+        evidence 存的是模型传的**原始** args，默认值不会被填进去。
+        不补的话，"没传 group_by"被判成"没按工位聚合"，而工具实际就是按
+        station 查的——判据看不见默认值，把做对的事判成没做。
+        """
+        traj = dict(TRAJ, expect_group_by=["station"])
+        st = state(tool_names=["inspect_device"],
+                   evidence=[{"tool": "inspect_device",
+                              "args": {"aspects": "profile,defect"},
+                              "result": {"profile": {}, "defect": {}}}])
+        r = judge(traj, st)
+        self.assertTrue(r["semantic_ok"], _codes(r))
+
+    def test_group_by_default_not_counted_for_profile_only(self):
+        """只查档案时 group_by 不生效，不许按默认值算命中。
+
+        补默认值是为了修假红，不能顺手放水：只看了 profile 的调用根本没走到
+        defect 聚合，"按工位看过误判日志"就不成立。假红只多查一遍，
+        假绿会让没做过的动作显得做过了。
+        """
+        traj = dict(TRAJ, expect_group_by=["station"])
+        st = state(tool_names=["inspect_device"],
+                   evidence=[{"tool": "inspect_device",
+                              "args": {"aspects": "profile"},
+                              "result": {"profile": {}}}])
+        r = judge(traj, st)
+        self.assertFalse(r["semantic_ok"])
+        self.assertIn("gb_missing", _codes(r))
+
+    def test_group_by_not_counted_when_call_failed(self):
+        """调用报错时 group_by 没生效，一个维度都不许算。
+
+        I3 是现成的形态：问一个不存在的设备，工具返回 device_not_found，
+        但 args 里明明白白写着 group_by=station,batch,...。旧判据照 args
+        记账，等于替一次失败的调用发了"已经查过"的证。
+        """
+        traj = dict(TRAJ, expect_group_by=["station"])
+        st = state(tool_names=["inspect_device"],
+                   evidence=[{"tool": "inspect_device",
+                              "args": {"aspects": "profile,defect",
+                                       "group_by": "station"},
+                              "result": {"error": "设备 CX-106 不存在",
+                                         "state": "device_not_found"}}])
+        r = judge(traj, st)
+        self.assertFalse(r["semantic_ok"])
+        self.assertIn("gb_missing", _codes(r))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -52,20 +52,83 @@ def _cases_hash():
         return ""
 
 
+def _inspect_default_group_by():
+    """`inspect_device` 的 group_by 默认值，取不到返回空串。
+
+    evidence 里存的是模型传的**原始** args（nodes.py 里 `impl(**args)` 之前就
+    存下来了），工具签名里的默认值不会被填进去。于是"没传 group_by"在判据眼里
+    等于"没用这个维度"，而工具实际按 station 聚合了——这是 H1/H4/M1/M2/T2/I6/I8
+    七条假红的机械原因：不是模型没按工位看，是判据看不见默认值。
+
+    从签名现取而不是抄成常量：抄一份就是两处真相，工具默认值一改判据静默失真。
+    取不到（重命名、删参数、import 失败）就返回空串，退化成"没传就不算"的旧行为，
+    不抛异常——一个辅助函数坏掉不该让整批判不出。
+    """
+    try:
+        import inspect as _pyinspect
+        from app.tools.inspect import inspect_device
+        d = _pyinspect.signature(inspect_device).parameters["group_by"].default
+    except Exception:
+        return ""
+    return d.strip() if isinstance(d, str) else ""
+
+
+def _aspects_cover_defect(args):
+    """这次 inspect_device 调用会不会真的走到 defect 聚合。
+
+    没写 aspects = 四面全取（工具默认），含 defect；写了就要求拆开后含 defect。
+    不区分的后果是把"只看了档案"也算成"按工位聚合过误判日志"——那是放水，
+    比假红危险：假红只让人多查一遍，假绿会让一个没做过的动作显得做过了。
+    """
+    raw = args.get("aspects")
+    faces = [x.strip() for x in str(raw or "").split(",") if x.strip()]
+    return "defect" in (faces or _ALL_ASPECTS)
+
+
+def _call_succeeded(e):
+    """这次调用查成了没有。
+
+    工具报错（设备不存在、连接失败、写闸拦下、参数类型不匹配）时 group_by
+    根本没生效，不能算"用了这个维度"。
+    返回 None = 判断不了（返回体被压到装不下，或格式不认识），按未知处理、
+    不据此否定——把压缩造成的缺失当成"没查"会造出一种新的假红。
+    """
+    d = _result_dict(e.get("result"))
+    if not isinstance(d, dict):
+        return None
+    return not ("error" in d)
+
+
 def _used_group_by(state):
     """这一轮用过哪些聚合维度。
 
     2026-11-19 起 group_by 允许逗号分隔的多维（"station,batch"）。原来整串塞进
     set，多维时要么整串 ≠ 期望单维度、要么不可哈希，会漏判；这里按逗号拆开，
     同时兼容数组形式。
+
+    两处补：模型没传 group_by 时按工具默认值算（见 _inspect_default_group_by），
+    但只在这次调用真的查成了、且真的走到 defect 面时才补（见 _call_succeeded /
+    _aspects_cover_defect）。查失败的调用一律不计任何维度，不管它显式传了什么。
     """
+    default_gb = _inspect_default_group_by()
     cols = []
     for e in state.get("evidence", []):
-        gb = e["args"].get("group_by") if isinstance(e["args"], dict) else None
+        if not isinstance(e, dict):
+            continue
+        if _call_succeeded(e) is False:
+            continue
+        args = e.get("args") if isinstance(e.get("args"), dict) else {}
+        gb = args.get("group_by")
         if isinstance(gb, str):
-            cols.extend(x.strip() for x in gb.split(",") if x.strip())
+            parts = [x.strip() for x in gb.split(",") if x.strip()]
         elif isinstance(gb, (list, tuple)):
-            cols.extend(str(x).strip() for x in gb if str(x).strip())
+            parts = [str(x).strip() for x in gb if str(x).strip()]
+        else:
+            parts = []
+        if not parts and default_gb and e.get("tool") == "inspect_device" \
+                and _aspects_cover_defect(args):
+            parts = [default_gb]
+        cols.extend(parts)
     return set(cols)
 
 

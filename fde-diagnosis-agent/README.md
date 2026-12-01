@@ -644,7 +644,7 @@ venv\Scripts\python.exe -X utf8 scripts\raise_alerts.py --quiet=22:00-08:00 --no
 venv\Scripts\python.exe -X utf8 scripts\verify_quiet.py
 ```
 
-实测（2026-11-27 13:5x）：dump 91,157 字节、sha256 `94c83dc0…`、六表 60/302/120/40/16/48、工单指纹 `df7c564b4185077b` 与演示基线一致；`verify_backup` V1–V7 全 PASS（截断 dump 与 `.sql` 冒充都拒、`--target=fde_client` 拒、`keep=1` 只剩一份）；`verify_quiet` Q1–Q5b 全 PASS（窗口内「留在投递箱」且无「外发失败」、窗口外真推并清 `deferred`、`2200`/`22.00` 都 `exit 2`）；全仓单测 **603** 条（当日口径；现为 809 条）、`verify_alerts`/`verify_issues`/`verify_patrol` ALL PASS、`verify_schedule` 9 ok。取舍与局限见 `docs/20261127_35_备份与还原.md`（`DOC-77`）与 `docs/20261127_36_静默窗口.md`（`DOC-78`）。
+实测（2026-11-27 13:5x）：dump 91,157 字节、sha256 `94c83dc0…`、六表 60/302/120/40/16/48、工单指纹 `df7c564b4185077b` 与演示基线一致；`verify_backup` V1–V7 全 PASS（截断 dump 与 `.sql` 冒充都拒、`--target=fde_client` 拒、`keep=1` 只剩一份）；`verify_quiet` Q1–Q5b 全 PASS（窗口内「留在投递箱」且无「外发失败」、窗口外真推并清 `deferred`、`2200`/`22.00` 都 `exit 2`）；全仓单测 **603** 条（当日口径；现为 813 条）、`verify_alerts`/`verify_issues`/`verify_patrol` ALL PASS、`verify_schedule` 9 ok。取舍与局限见 `docs/20261127_35_备份与还原.md`（`DOC-77`）与 `docs/20261127_36_静默窗口.md`（`DOC-78`）。
 
 ### 答辩控制台：现场不敲命令（T39）
 
@@ -665,7 +665,7 @@ http://127.0.0.1:8021/demo
 venv\Scripts\python.exe -X utf8 scripts\verify_demo.py   # 在 mock-mes 目录下
 ```
 
-实测（2026-11-27 14:02）：连点两次 202 / 409；巡检按钮 exit 0、日志含「判据 8 道」、台账 `alert_sweep` 记 `ok`；处置清单出 `待处置清单_20261127_1402.csv`（407 行）；非 loopback 与 `FDE_DEMO_OFF=1` 都 403；`verify_console` / `verify_ui` / `verify_problem` 无回归、单测 603 条（当日口径；现为 809 条）。截图 `demo-console-1280.png`。边界与局限见 `docs/20261127_37_答辩控制台.md`（`DOC-79`）。
+实测（2026-11-27 14:02）：连点两次 202 / 409；巡检按钮 exit 0、日志含「判据 8 道」、台账 `alert_sweep` 记 `ok`；处置清单出 `待处置清单_20261127_1402.csv`（407 行）；非 loopback 与 `FDE_DEMO_OFF=1` 都 403；`verify_console` / `verify_ui` / `verify_problem` 无回归、单测 603 条（当日口径；现为 813 条）。截图 `demo-console-1280.png`。边界与局限见 `docs/20261127_37_答辩控制台.md`（`DOC-79`）。
 
 ## 目录
 
@@ -707,7 +707,7 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              部署落点（DOC-92，`deploy/` 的 systemd + Nginx 最小版：19 条自检、SSE 3000 倍差、七条反证）
               架构欠账回顾（DOC-95，三处层内边界 + 四处欠账 + 三步修复序与验收判据）
               修复①记录（DOC-96，校验链搬进 app/graph/claims.py：nodes.py −1,351 行、verify() 27 行、642 全绿）
-              修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 809 条〕、契约单独 0.39 s）
+              修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 813 条〕、契约单独 0.39 s）
              00_文档索引.md 是全部文档（`DOC-01`–`DOC-97` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 deploy/      交付形态（不是演示脚本）：fde-agent.service（systemd，Restart=on-failure、加固、写权限只开 runs/logs）、
              fde-qms.service（mock QMS 独立成 unit，8010 只绑 127.0.0.1，agent 的 Wants= 目标）、

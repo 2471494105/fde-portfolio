@@ -56,6 +56,40 @@ def latest_report():
     return p, json.loads(p.read_text(encoding="utf-8"))
 
 
+def current_bank_words():
+    """当前题表里 final_keywords 的词总数（现算，不读报告）。
+
+    2026-12-01 发现的盲区：这道闸比的是「README vs 最新报告」，不比「报告 vs
+    当前题表」。于是改完三条判据（词 60→69）之后，首页那几行仍然全绿——
+    它们和一份跑在改判据之前的报告一致。绿得没错，但绿的不是现在。
+
+    把这两个数并排量出来，时差就变成一行能被看见的字。
+    """
+    from eval.fixture_scan import _words
+    from eval.trajectories import TRAJECTORIES
+    return sum(len(_words(t.get("final_keywords"))) for t in TRAJECTORIES)
+
+
+def report_vs_bank(report_n, bank_n):
+    """报告里的词数 vs 当前题表现算：返回 (是否不一致, 提示文本)。
+
+    为什么这里只 warn、不红：
+    - 改词表之后不跑全量是合法中间态（全量约 345 s，只在夜间谷时跑）；
+    - 硬红会逼人去改报告里的数来"对齐"，而那正是这套闸存在的理由。
+    所以让 CI 每次把它打出来，让"首页数字滞后一拍"这件事一直可见。
+
+    失效条件：如果这个 warn 跨过了一次全量还在，说明全量一直没跑——
+    那时该红的是「27×3 未跑」这条欠账，不是这里。
+    """
+    if not report_n or bank_n is None:
+        return False, ""
+    if int(report_n) == int(bank_n):
+        return False, ""
+    return True, (f"报告里的关键词总数 {report_n} 与当前题表现算 {bank_n} 不等："
+                  f"改过 final_keywords 但还没重跑全量。首页的词数与白送比例会滞后一拍，"
+                  f"跑一次全量后自动对齐。")
+
+
 def _per_row_sum(rs, path, default=0):
     """从逐条明细里加总某个嵌套字段（老报告没有汇总字段时的兜底）。"""
     total = 0
@@ -194,6 +228,16 @@ def main(argv):
     no_tc = "--no-test-count" in argv
     path, rep = latest_report()
     data = collect(rep)
+
+    # 报告与当前题表的时差（只 warn，不红；理由见 report_vs_bank 的注释）
+    bank_n = None
+    try:
+        bank_n = current_bank_words()
+    except Exception as e:
+        print(f"[warn] 数不出当前题表的词数（{type(e).__name__}: {e}）")
+    drift, why = report_vs_bank((data.get("leak") or {}).get("n_words"), bank_n)
+    if drift:
+        print(f"[warn] {why}")
     (n, ok, hit, qty, cover, derived, quote_ok, quote_bad,
      fact_checked, fact_refs, fact_bad, kw_rate, kw_n, kw_below, elapsed) = data["report"]
     meta = data["meta"]

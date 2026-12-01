@@ -6,6 +6,17 @@
 它不是一个固定流程的 workflow：代码里没有任何"如果某工位误判率高就查光源"这类分支，
 方向判断完全在模型的推理里。
 
+## 先看一眼（只装 Python，不连库、不要 key）
+
+仓库里带了两条真实轨迹（`eval/demo/`，deepseek-chat、官方端点、commit `0940604`）：
+
+```powershell
+python scripts\replay.py --demo                                        # 现场问题 → 9 次工具取证 → 结论
+python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 → 幂等命中已有工单
+```
+
+`replay.py` 只读 JSONL，不连库、不调模型。第一条结论里那行 `[无出处]` 是个派生比值（34/46），没有工具返回能直接对上——**校验层标出来，而不是编一个出处**；全量口径未溯源 6/345。
+
 ## 为什么做这个
 
 第一个项目（IQC 检验知识问答 + 检验单 Agent）被评为"够得上能把 Agent 上线的工程型候选人，
@@ -193,7 +204,8 @@ START → intake（正则抽候选设备号，不判意图）
 
 ## 怎么跑
 
-前置：PostgreSQL（本例 18.6 + pgvector 0.8.7）+ Ollama（`nomic-embed-text`，只在灌手册和检索向量时用）+ 一个 OpenAI 兼容端点（官方 DeepSeek 或中转站均可）。
+前置：PostgreSQL（本例 18.6 + pgvector 0.8.7）+ Python 3.12+ + Ollama（`nomic-embed-text`，只在灌手册和检索向量时用）+ 一个 OpenAI 兼容端点（官方 DeepSeek 或中转站均可）。
+下文假定你已经在 `fde-diagnosis-agent/` 目录里；从零 clone 的完整命令在仓库根 README。
 
 **当前配置走官方端点**：`.env` 里 `FDE_PROVIDER=deepseek`、`FDE_BASE_URL=https://api.deepseek.com`、`FDE_MODEL=deepseek-chat`。
 11-26 的 `1547` 和 11-29 的 `81d8ebe` 两份基线都是这一配置。
@@ -209,21 +221,29 @@ reasoning token 计入 `max_tokens`——`max_tokens=700` 时 `content` 长度 0
 本项目现在不设 `max_tokens` 所以没踩上，将来谁要加输出上限，先回来读这一行。
 
 ```powershell
-# 1. 建库导数据
+# 0. clone + 虚拟环境（venv/ 在 .gitignore 里，仓库不带，必须自己建）
+python -m venv venv
+& venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 1. 建库导数据。schema.sql 自带 CREATE EXTENSION IF NOT EXISTS vector；
+#    老库里重复执行也安全。psql 不在 PATH 就设 $env:FDE_PSQL=<你本机 psql 路径>
 $env:PGPASSWORD='postgres'
-& 'E:\POSTGRESQL\bin\psql.exe' -h localhost -U postgres -d fde_rag -f data\schema.sql
-& 'E:\POSTGRESQL\bin\psql.exe' -h localhost -U postgres -d fde_rag -f data\seed\002_data.sql
+psql -h localhost -U postgres -d postgres -c "CREATE DATABASE fde_rag"   # 已存在会报错，跳过即可
+psql -h localhost -U postgres -d fde_rag -f data\schema.sql
+psql -h localhost -U postgres -d fde_rag -f data\seed\002_data.sql
 & venv\Scripts\python.exe data\manual_seed.py          # 手册片段 + 向量，需要 Ollama 在跑
 
 # 2. 端点与模型写进项目根 .env（不要提交）
 #    FDE_PROVIDER=deepseek
-#    FDE_MODEL=deepseek-chat                    # 基线 1149 用的就是它
+#    FDE_MODEL=deepseek-chat                    # 基线用的就是它
 #    FDE_BASE_URL=（不写就走官方端点；要用中转站才填 https://...）
 #    FDE_API_KEY=<你的 key>
 
-# 3. 起服务
-& venv\Scripts\python.exe -m uvicorn mock_qms.server:app --port 8010
-& venv\Scripts\python.exe -m uvicorn app.web.server:app --port 8020
+# 3. 起服务（一条命令：健康检查 + 鉴权模式 + 并发闸都会打出来）
+powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Open
+# 等价于手起两个 uvicorn：
+# & venv\Scripts\python.exe -m uvicorn mock_qms.server:app --port 8010
+# & venv\Scripts\python.exe -m uvicorn app.web.server:app --port 8020
 # 浏览器打开 http://127.0.0.1:8020
 ```
 

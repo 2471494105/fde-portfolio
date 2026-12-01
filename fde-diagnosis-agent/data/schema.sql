@@ -1,8 +1,14 @@
 -- 视觉检测设备故障诊断 Agent · 主库 schema
--- 目标库：fde_rag（复用项目一的 PostgreSQL 18.6 + pgvector，手册表 doc_chunks 不重建）
+-- 目标库：fde_rag（复用项目一的 PostgreSQL 18.6 + pgvector，项目一的 doc_chunks 不重建）
 -- 说明：本 schema 只新增表，不修改项目一已有表。
 
 BEGIN;
+
+-- pgvector 是 device_manual_chunks 的前置（下面 embedding vector(768)）。
+-- 原来这一行不存在，靠「复用项目一的库、那边已经装过」绕过——对本机是隐性的，
+-- 对 clone 的人是必挂的：新建的库上跑到建表那行会直接报 type "vector" does not exist。
+-- IF NOT EXISTS 是为了让「已经装过的库」重复执行也安全（本文件本来就是幂等导入口）。
+CREATE EXTENSION IF NOT EXISTS vector;
 
 -- ---------- 设备档案 ----------
 CREATE TABLE IF NOT EXISTS devices (

@@ -44,18 +44,45 @@ function Test-Http([string]$url) {
 
 Write-Host "== 环境检查 ==" -ForegroundColor Cyan
 
-# 1) PostgreSQL
-$pgOk = $false
-try {
-    $env:PGPASSWORD = 'postgres'
-    $pg = & 'E:\POSTGRESQL\bin\psql.exe' -h localhost -p 5432 -U postgres -d fde_rag -t -c "select count(*) from devices;" 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        $pgOk = $true
-        Write-Host "[ok] PostgreSQL 可达，devices 表 $($pg.Trim()) 行"
+# psql 从哪找：显式变量 → PATH → 常见安装位置。
+# 原来这里写死 E:\POSTGRESQL\bin\psql.exe（本机的位置），换台机器第一条检查就红，
+# 而那句红是"我的环境"，会被误读成"项目坏了"。找不到就明说怎么指。
+function Find-Psql {
+    if ($env:FDE_PSQL -and (Test-Path -LiteralPath $env:FDE_PSQL)) { return $env:FDE_PSQL }
+    $cmd = Get-Command psql -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $cand = @('E:\POSTGRESQL\bin\psql.exe')
+    foreach ($v in 18, 17, 16, 15) {
+        $cand += Join-Path $env:ProgramFiles "PostgreSQL\$v\bin\psql.exe"
     }
-} catch { }
-if (-not $pgOk) {
-    Write-Host "[!] PostgreSQL 连不上（fde_rag 库）。先跑 data\schema.sql 与 data\seed\002_data.sql" -ForegroundColor Yellow
+    foreach ($p in $cand) {
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    return $null
+}
+
+# 1) PostgreSQL
+$psql = Find-Psql
+$pgOk = $false
+if (-not $psql) {
+    Write-Host "[!] 找不到 psql：PATH 里没有，常见安装位置也没有。设 `$env:FDE_PSQL=<psql 路径> 后重跑" -ForegroundColor Yellow
+}
+# 密码：外面已经设过就不覆盖（有人用 .pgpass 或非默认库）
+if (-not $env:PGPASSWORD) { $env:PGPASSWORD = 'postgres' }
+if ($psql) {
+    try {
+        $pg = & $psql -h localhost -p 5432 -U postgres -d fde_rag -t -c "select count(*) from devices;" 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $pgOk = $true
+            Write-Host "[ok] PostgreSQL 可达，devices 表 $($pg.Trim()) 行"
+        }
+    } catch { }
+}
+if ($psql -and -not $pgOk) {
+    Write-Host "[!] PostgreSQL 连不上（fde_rag 库）。先建库并导入：" -ForegroundColor Yellow
+    Write-Host "    createdb -h localhost -U postgres fde_rag"
+    Write-Host "    psql -h localhost -U postgres -d fde_rag -f data\schema.sql      # 含 CREATE EXTENSION vector"
+    Write-Host "    psql -h localhost -U postgres -d fde_rag -f data\seed\002_data.sql"
 }
 
 # 2) Ollama（只影响 search_manual）

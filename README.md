@@ -57,20 +57,40 @@ fde-diagnosis-agent/
   tests/             326 条护栏单测（不连库、不发 HTTP）+ 全套共 876 条
 ```
 
-## 10 分钟跑起来
+## 先看一眼（只装 Python，不连库、不要 key）
 
-前置：PostgreSQL（18.6 + pgvector 0.8.7）、Ollama（`nomic-embed-text`，只在灌手册和检索时用）、一个 OpenAI 兼容端点。
+仓库里带了两条真实跑出来的轨迹（`fde-diagnosis-agent/eval/demo/`，deepseek-chat、官方端点、commit `0940604`）。clone 完直接：
+
+```powershell
+cd fde-diagnosis-agent
+python scripts\replay.py --demo                                        # 现场问题 → 9 次工具取证 → 结论
+python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 → 幂等命中已有工单
+```
+
+`replay.py` 只读 JSONL，不连库、不调模型、不要 key。注意第一条结论里那行 `[无出处]`——那是个派生比值（34/46），没有工具返回能直接对上，**校验层把它标出来，而不是编一个出处**；全量口径下未溯源数字是 6/345。
+
+## 跑起来（从 clone 开始，约 15 分钟）
+
+前置三件：PostgreSQL 18 + pgvector、Python 3.12+、一个 OpenAI 兼容端点的 key（`.env.example` 有全部变量）。Ollama 只在灌手册向量时用（`nomic-embed-text`），不装就只能跑诊断主链、`search_manual` 会报错。
 
 配置样例见 `fde-diagnosis-agent/.env.example`，复制成 `.env` 再填 key。
 
 ```powershell
-$env:PGPASSWORD='postgres'
-& 'psql.exe' -h localhost -U postgres -d fde_rag -f data\schema.sql
-& 'psql.exe' -h localhost -U postgres -d fde_rag -f data\seed\002_data.sql
-& venv\Scripts\python.exe data\manual_seed.py
+# 0. clone + 虚拟环境（venv/ 在 .gitignore 里，仓库不带，必须自己建）
+git clone https://github.com/2471494105/fde-portfolio.git
+cd fde-portfolio\fde-diagnosis-agent
+python -m venv venv
+& venv\Scripts\python.exe -m pip install -r requirements.txt
 
-& venv\Scripts\python.exe -m uvicorn mock_qms.server:app --port 8010
-& venv\Scripts\python.exe -m uvicorn app.web.server:app --port 8020
+# 1. 建库导数据（schema.sql 自带 CREATE EXTENSION vector）
+#    psql 不在 PATH 就设 $env:FDE_PSQL=<你本机 psql 的完整路径>
+psql -h localhost -U postgres -d postgres -c "CREATE DATABASE fde_rag"   # 已存在会报错，跳过即可
+psql -h localhost -U postgres -d fde_rag -f data\schema.sql
+psql -h localhost -U postgres -d fde_rag -f data\seed\002_data.sql
+& venv\Scripts\python.exe data\manual_seed.py      # 手册向量，要 Ollama；没装就跳过
+
+# 2. 起服务：8010 模拟 QMS + 8020 Web，鉴权按演示配置关掉，起完做健康检查
+powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Open
 
 & venv\Scripts\python.exe scripts\run_case.py "CX-101 误判率有点高，你看看怎么回事"
 & venv\Scripts\python.exe -m unittest tests.test_guardrails    # 护栏单测，不连库，秒级

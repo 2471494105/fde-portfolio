@@ -73,7 +73,7 @@ $env:PGPASSWORD='postgres'
 & venv\Scripts\python.exe -m uvicorn app.web.server:app --port 8020
 
 & venv\Scripts\python.exe scripts\run_case.py "CX-101 误判率有点高，你看看怎么回事"
-& venv\Scripts\python.exe -m unittest tests.test_guardrails    # 324 条，0.25 秒
+& venv\Scripts\python.exe -m unittest tests.test_guardrails    # 护栏单测，不连库，秒级
 ```
 
 `docs/20261120_项目介绍.pdf` 有 11 页完整拆解：场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语。
@@ -85,6 +85,8 @@ $env:PGPASSWORD='postgres'
 - 终局终态判定靠关键词，模型换个说法或在否定语境里会误判。
 - 未做 docker-compose 一键起环境；checkpoint 清理只有手动脚本。
 - 同一 `thread_id` 并发不设防，两人共享会话会互相覆盖 checkpoint。
+- **数据有时间水位，不是「现在」**：演示数据截止 **2026-11-14**（`data/seed/002_data.sql` 里 1017 处时间戳写死，没有滚动生成）。`inspect_device` 默认以「数据最新时间」往前推 7 天，但题面里的「昨天 / 现在」是模型按墙钟理解的——所以越往后跑，A1 这类用例越容易拿到空结果。12-01 那三轮里模型自选了 26 / 26 / 14 天宽窗，并在结论里写明「数据里看不到昨天」，判据放过了；这条路会越走越窄。clone 后重跑，请按这个前提读 A1。
+- **判据层也有边界**：见 `fde-diagnosis-agent/README.md` 的「判据覆盖边界」一节——覆盖面不均（时间窗 / 反向断言 / 引用阈值各只覆盖 1 条）、阈值离实测值远（抓灾难、抓不到退化）、引用只审结构化 `claims`。这一节比下面那句「终局判定靠关键词」更要紧。
 
 完整清单在 `fde-diagnosis-agent/README.md` 的「已知限制」一节，共 21 条。
 

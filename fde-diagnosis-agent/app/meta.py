@@ -106,13 +106,35 @@ GRADER_FILES = (
     "eval/run_eval.py",
     "eval/conclusion_rules.py",
     "eval/trajectories.py",
-    "eval/fixtures/criteria_cases.json",
-    "eval/fixtures/verdict_cases.json",
     # 聚合层（2026-12-01 补登记）。它不判单条过不过，但它决定 N 轮怎么合成一个数：
     # 三档口径、缺轮记 None、Wilson 区间、以及 12-01 新加的"分母是不是全集"。
     # 改 `aggregate` 之后，历史 `trials_*.json` 里的 pass^k 与新的不是同一把尺子
     # 量出来的，但四轴上原本毫无痕迹——和"数据接入层不在任何轴里"是同一类空洞。
     "eval/trials.py",
+)
+
+# 夹具（判据的"考卷"）：2026-12-01 从 GRADER_FILES 里搬出来，单独一根诊断轴。
+#
+# 为什么要拆：这两份 json 一个字节都不参与 judge() 的决策，只被 check_verdict /
+# check_criteria 拿去重判"这句话该过还是该死"。可它们原来登记在尺子轴上，于是
+# 想补一条反例——**这是判据唯一能证明自己"不会把对的判死"的动作**——就会改掉
+# grader_hash，把基线 2230 判成"尺子不同轴"。
+#
+# 后果是闭环的：补反例 → 基线作废 → 于是没人补（17 条夹具里只有 2 条来自真实
+# 输出，误杀率至今不可估，H2 那种误杀只能等一次 k=3 撞出来）。
+#
+# 拆开之后各归各的：
+#   grader_hash  —— 判法。改它，历史 verdict 可能变，必须重跑全量。
+#   fixture_hash —— 考卷。改它，只改"判据被验证到什么程度"，一条 verdict 都不动。
+# 分界线只有一句：**这个文件参与 judge() 的决策吗**。参与 → 尺子；不参与 → 考卷。
+#
+# 它不是可比性轴，所以**不进 REQUIRED_AXES、不进 trials.AXES**：一份报告缺
+# fixture_hash 仍可与旧报告横比（判法没变），只是看不出"当时补到第几条反例"。
+# 这一点有反证守着（test_guardrails：把它塞进 REQUIRED_AXES 即红）——否则又会
+# 退化成"加一条夹具，所有历史报告不可比"，只是把洞挪了个位置。
+FIXTURE_FILES = (
+    "eval/fixtures/criteria_cases.json",
+    "eval/fixtures/verdict_cases.json",
 )
 
 # 数据库初态指纹的输入。刻意与 BEHAVIOR_FILES 分开，不并进 code_hash：
@@ -138,7 +160,12 @@ SEED_FILES = ("data/seed/002_data.sql",)
 #
 # 失效条件：归一化只处理 CRLF。若将来有人把源文件存成 CR 单行或混入 BOM，
 # 这套归一一概不管，仍会给出"同内容不同 hash"。届时要换成按文本解码再编码。
-HASH_SCHEME = "lf-v1"
+#
+# v2（2026-12-01）：夹具从判据轴搬到 FIXTURE_FILES。这会让 grader_hash 的**值**
+# 换一次，但它换的原因不是"尺子变了"，是"尺子的定义里不再含考卷"——两种原因
+# 在四轴上长得一模一样，所以必须升方案号，让 2230 与之后的报告可判，
+# 而不是靠人记着"那天拆过轴"。
+HASH_SCHEME = "lf-v2"
 
 
 def _bytes_of(rel: str) -> bytes:
@@ -238,14 +265,38 @@ def grader_hash() -> str:
     return h.hexdigest()[:12]
 
 
+@functools.lru_cache(maxsize=1)
+def fixture_hash() -> str:
+    """判据考卷指纹（12 位）：判据被验证到什么程度，不是判据本身变了没。
+
+    它回答的问题：**这次判红之前，有没有人拿真实输出试过它**。
+    2026-12-01 之前这件事只能靠人翻 `eval/fixtures/verdict_cases.json` 数
+    `source: real` 有几条；现在报告 meta 上有一个数，补反例的动作可追溯。
+
+    刻意与 grader_hash 分开的理由见 FIXTURE_FILES 上方那段：两者混在一根轴上，
+    "补一条反例"会伪装成"尺子变了"，于是最该做的动作变成最贵的动作。
+
+    取不到文件时退化成文件名 hash，与 code_hash 一致。
+    """
+    h = hashlib.sha256()
+    for rel in FIXTURE_FILES:
+        h.update(_bytes_of(rel))
+    return h.hexdigest()[:12]
+
+
 def stamp() -> dict:
     """一次 run 要记的版本标识。
 
-    四根轴：代码（commit + code_hash）、数据（seed_hash）、判据（grader_hash）、
-    夹具（cases_hash 在 run_eval 里单独算，因为夹具在 eval/ 下、不随代码走）。
-    `hash_scheme` 不是轴，是"这三根轴的数按哪套算法算的"——换方案会一次性
+    四根**可比性**轴：代码（commit + code_hash）、数据（seed_hash）、
+    判据（grader_hash）、用例（cases_hash 在 run_eval 里单独算，因为用例在
+    eval/ 下、不随代码走）。
+    另加一根**诊断**轴 fixture_hash：判据的考卷补到第几条反例。它不进
+    REQUIRED_AXES——缺它不影响横比，只是看不出"当时验证到哪一步"。
+
+    `hash_scheme` 不是轴，是"这些数按哪套算法算的"——换方案会一次性
     改掉所有指纹值，没有这个字段就无法区分"代码真变了"和"算法换了"。
     """
     commit = git_commit()
     return {"commit": commit, "code_hash": code_hash(), "seed_hash": seed_hash(),
-            "grader_hash": grader_hash(), "hash_scheme": HASH_SCHEME}
+            "grader_hash": grader_hash(), "fixture_hash": fixture_hash(),
+            "hash_scheme": HASH_SCHEME}

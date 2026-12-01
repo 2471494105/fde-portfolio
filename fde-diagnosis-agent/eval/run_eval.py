@@ -37,7 +37,8 @@ from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 from app.graph.nodes import (CONF_OK, STOP_BUDGET_EXHAUSTED,
                              STOP_DEADLINE_EXHAUSTED)  # noqa: E402
 from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
-                      grader_hash as _grader_hash, git_commit as _git_commit,
+                      grader_hash as _grader_hash, fixture_hash as _fixture_hash,
+                      git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
 from eval.conclusion_rules import (judge_conclusion, norm as _norm,
                                    req_miss as _req_miss)  # noqa: E402
@@ -1756,6 +1757,11 @@ def main():
         # 第五根轴：尺子。只有 cases_hash + code_hash 时，"只改判据"会把整份报告
         # 一并宣告不可比，说不出"行为同轴、判定口径变了"。2026-11-30 实测。
         "grader_hash": _grader_hash(),
+        # 诊断轴（2026-12-01 拆出）：尺子的考卷。放这里是为了让"补了几条真反例"
+        # 在报告上看得见——它**不是**可比性轴，缺它不影响横比，也不进 REQUIRED_AXES。
+        # 混进 grader_hash 的后果写在 app/meta.py 的 FIXTURE_FILES 上方：
+        # 补反例 = 基线作废，于是没人补。
+        "fixture_hash": _fixture_hash(),
         # 上面三根轴按哪套算法算的。换方案（bytes-v0 → lf-v1）会一次改掉全部值，
         # 没有这个字段就分不清"代码真变了"和"算法换了"，见 app/meta.py 的 HASH_SCHEME。
         "hash_scheme": _HASH_SCHEME,

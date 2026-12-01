@@ -4203,10 +4203,30 @@ class GraderAxisSeparationTest(unittest.TestCase):
                     "eval/trajectories.py"):
             self.assertIn(rel, GRADER_FILES)
 
-    def test_verdict_fixture_is_in_grader_axis(self):
-        """夹具的期望值也是尺子的一部分：改了它，回归基线就变了。"""
-        from app.meta import GRADER_FILES
-        self.assertIn("eval/fixtures/verdict_cases.json", GRADER_FILES)
+    def test_verdict_fixture_is_not_in_grader_axis(self):
+        """夹具是考卷，不是尺子（2026-12-01 拆）。
+
+        原判据是「夹具的期望值也是尺子的一部分：改了它，回归基线就变了」。
+        听上去对，代价是：**补一条反例就把全部历史报告判成"尺子不同轴"**。
+        而补反例恰恰是判据唯一能证明自己"不会把对的判死"的动作——于是最该做
+        的事变成最贵的事，17 条夹具里只有 2 条来自真实输出，误杀率至今不可估。
+
+        新判据只有一句：参与 judge() 决策的文件才是尺子。夹具只被
+        check_verdict / check_criteria 读，改它一条 verdict 都不动。
+        """
+        from app.meta import FIXTURE_FILES, GRADER_FILES
+        self.assertNotIn("eval/fixtures/verdict_cases.json", GRADER_FILES)
+        self.assertIn("eval/fixtures/verdict_cases.json", FIXTURE_FILES)
+
+    def test_fixture_axis_is_not_required_for_comparability(self):
+        """考卷轴不许进 REQUIRED_AXES，否则等于把死锁换个位置装回去。
+
+        一份缺 fixture_hash 的旧报告，只要判法没变就能横比；硬要求这根轴，
+        2026-12-01 之前的全部报告立刻不可比——那正是这次要拆掉的东西。
+        """
+        from app.meta import fixture_hash
+        self.assertNotIn("fixture_hash", run_eval.REQUIRED_AXES)
+        self.assertTrue(fixture_hash())
 
     def test_claims_module_is_in_behavior_axis(self):
         """判据链必须挂在某根轴上，且挂的是行为轴。
@@ -4255,6 +4275,14 @@ class AxisRegistrationExistenceTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         missing = [f for f in SEED_FILES if not (root / f).is_file()]
         self.assertEqual(missing, [], f"SEED_FILES 登记了不存在的文件：{missing}")
+
+    def test_fixture_files_exist(self):
+        # 2026-12-01 从 GRADER_FILES 拆出来时补的一条：拆走的路径同样要判存在，
+        # 否则夹具改名之后 fixture_hash 会退化成"文件名 hash"，看起来还在工作。
+        from app.meta import FIXTURE_FILES
+        root = Path(__file__).resolve().parents[1]
+        missing = [f for f in FIXTURE_FILES if not (root / f).is_file()]
+        self.assertEqual(missing, [], f"FIXTURE_FILES 登记了不存在的文件：{missing}")
 
 
 class CiteTextTest(unittest.TestCase):

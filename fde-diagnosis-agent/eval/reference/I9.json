@@ -1,6 +1,6 @@
 {
   "id": "I9",
-  "saved_at": "2026-12-01 00:05:46",
+  "saved_at": "2026-12-01 13:56:52",
   "traj_fp": "47a8b5d73371",
   "traj": {
     "id": "I9",
@@ -426,8 +426,10 @@
     ]
   },
   "meta": {
-    "commit": "0940604",
-    "code_hash": "6539de28102b",
-    "cases_hash": "cd2b8595b001"
+    "commit": "adcb981",
+    "code_hash": "79fb37d74581",
+    "cases_hash": "8a2ba9258243",
+    "seed_hash": "d64648786219",
+    "grader_hash": "9d77425b0493"
   }
 }

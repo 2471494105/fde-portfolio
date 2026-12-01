@@ -1,7 +1,7 @@
 {
   "id": "M1",
-  "saved_at": "2026-12-01 00:06:38",
-  "traj_fp": "93a1e47dc4c2",
+  "saved_at": "2026-12-01 13:57:41",
+  "traj_fp": "5c0eb4b91b17",
   "traj": {
     "id": "M1",
     "type": "多轮",
@@ -21,11 +21,10 @@
     ],
     "final_keywords": [
       "标定",
-      "漂移"
+      "0.42"
     ],
     "final_required": [
-      "标定",
-      "漂移"
+      "0.42"
     ],
     "expect_intent": "diagnose",
     "expect_ask": false,
@@ -41,28 +40,68 @@
       "check_doc_conflict"
     ],
     "final": {
-      "conclusion": "误判不集中在工位也不集中在缺陷类型，而是从 11-07 标定告警之后按天阶跃抬升，根因指向标定漂移（标定数据已告警、漂移量较上次明显放大），光源寿命正常可排除光源衰减。",
+      "conclusion": "根因是标定漂移：11-07 08:30 那次标定已判「告警」、漂移量明显上升，11-08 起误判率从个位数阶跃到五成以上，且两工位、四类缺陷、各批次普遍偏高，光源寿命正常，可排除光源衰减与单工位硬件问题。",
       "claims": [
         {
-          "text": "设备档案登记产线为「4号线」",
-          "ref": "inspect_device#profile.line"
+          "text": "11-08 误判率 63.16%",
+          "value": 63.16,
+          "unit": "%",
+          "ref": "inspect_device{group_by=day}#defect.by_group.day[0].rate"
         },
         {
-          "text": "设备档案登记工位为「1-2号工位」",
-          "ref": "inspect_device#profile.station"
+          "text": "11-07 误判率 15.38%",
+          "value": 15.38,
+          "unit": "%",
+          "ref": "inspect_device{group_by=day}#defect.by_group.day[7].rate"
         },
         {
-          "text": "相机型号「CV-X450 + CA-H200CX」，镜头 16mm，光源「CA-DC21E」",
-          "ref": "inspect_device#profile.camera_model"
+          "text": "11-01 误判率 5.56%",
+          "value": 5.56,
+          "unit": "%",
+          "ref": "inspect_device{group_by=day}#defect.by_group.day[8].rate"
         },
         {
-          "text": "档案保养周期 90 天",
-          "value": 90,
+          "text": "11-07 08:30 标定漂移 2.25 px",
+          "value": 2.25,
+          "unit": "px",
+          "ref": "inspect_device#calibration.records[0].drift_px"
+        },
+        {
+          "text": "同次标定漂移 0.42 mm",
+          "value": 0.42,
+          "unit": "mm",
+          "ref": "inspect_device#calibration.records[0].drift_mm"
+        },
+        {
+          "text": "该次标定结果为「告警」，操作人张伟",
+          "ref": "inspect_device#calibration.records[0].result"
+        },
+        {
+          "text": "前一次 10-26 标定漂移 0.7 px",
+          "value": 0.7,
+          "unit": "px",
+          "ref": "inspect_device#calibration.records[1].drift_px"
+        },
+        {
+          "text": "11-07 漂移量是前一次的 3.2 倍（=2.25/0.7）",
+          "value": 3.2,
+          "unit": "倍",
+          "ref": null,
+          "derived": true,
+          "expr": "2.25/0.7"
+        },
+        {
+          "text": "标定漂移趋势为「明显上升」",
+          "ref": "inspect_device#calibration.drift_trend"
+        },
+        {
+          "text": "距上次标定 7 天",
+          "value": 7,
           "unit": "天",
-          "ref": "inspect_device#profile.maintenance_cycle_days"
+          "ref": "inspect_device#calibration.days_since_last"
         },
         {
-          "text": "统计窗口内共 200 条检测记录",
+          "text": "统计窗口内共 200 条日志",
           "value": 200,
           "unit": "条",
           "ref": "inspect_device#defect.total"
@@ -80,82 +119,34 @@
           "ref": "inspect_device#defect.false_positive_rate"
         },
         {
-          "text": "按天看 11-08 误判率 63.16%",
-          "value": 63.16,
-          "unit": "%",
-          "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.day[0].rate"
-        },
-        {
-          "text": "11-14 误判率 52.63%",
-          "value": 52.63,
-          "unit": "%",
-          "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.day[1].rate"
-        },
-        {
           "text": "1号工位误判率 31.73%",
           "value": 31.73,
           "unit": "%",
-          "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.station[0].rate"
+          "ref": "inspect_device{group_by=station}#defect.by_group.station[0].rate"
         },
         {
           "text": "2号工位误判率 28.12%",
           "value": 28.12,
           "unit": "%",
-          "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.station[1].rate"
+          "ref": "inspect_device{group_by=station}#defect.by_group.station[1].rate"
         },
         {
-          "text": "划痕类误判率 34.69%",
+          "text": "缺陷类型中最高为划痕 34.69%",
           "value": 34.69,
           "unit": "%",
-          "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.defect_type[0].rate"
+          "ref": "inspect_device{group_by=defect_type}#defect.by_group.defect_type[0].rate"
         },
         {
-          "text": "污渍类误判率 25.42%",
-          "value": 25.42,
+          "text": "批次中最高 B20261102 为 42.86%",
+          "value": 42.86,
           "unit": "%",
-          "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.defect_type[1].rate"
+          "ref": "inspect_device{group_by=batch}#defect.by_group.batch[0].rate"
         },
         {
-          "text": "最近一次标定 2026-11-07 08:30 漂移 2.25 px",
-          "value": 2.25,
-          "unit": "px",
-          "ref": "inspect_device#calibration.records[0].drift_px"
-        },
-        {
-          "text": "该次标定漂移 0.42 mm，结果「告警」，操作人张伟",
-          "value": 0.42,
-          "unit": "mm",
-          "ref": "inspect_device#calibration.records[0].drift_mm"
-        },
-        {
-          "text": "上一次标定 2026-10-26 09:30 漂移 0.7 px",
-          "value": 0.7,
-          "unit": "px",
-          "ref": "inspect_device#calibration.records[1].drift_px"
-        },
-        {
-          "text": "该次标定漂移 0.11 mm，结果「通过」",
-          "value": 0.11,
-          "unit": "mm",
-          "ref": "inspect_device#calibration.records[1].drift_mm"
-        },
-        {
-          "text": "漂移量较上次放大约 3.8 倍（=0.42/0.11）",
-          "value": 3.8,
-          "unit": "倍",
-          "ref": null,
-          "derived": true,
-          "expr": "0.42/0.11"
-        },
-        {
-          "text": "距上次标定 7 天",
-          "value": 7,
-          "unit": "天",
-          "ref": "inspect_device#calibration.days_since_last"
-        },
-        {
-          "text": "标定漂移趋势为「明显上升」",
-          "ref": "inspect_device#calibration.drift_trend"
+          "text": "批次中最低 B20261100 为 15.79%",
+          "value": 15.79,
+          "unit": "%",
+          "ref": "inspect_device{group_by=batch}#defect.by_group.batch[9].rate"
         },
         {
           "text": "光源累计点亮 4380 小时",
@@ -170,28 +161,39 @@
           "ref": "inspect_device#light.rated_life_hours"
         },
         {
-          "text": "光源剩余寿命 3620 小时，超寿命 0 小时，判定「寿命正常」",
+          "text": "光源剩余寿命 3620 小时，判定为「寿命正常」",
           "value": 3620,
           "unit": "小时",
           "ref": "inspect_device#light.remaining_hours"
         },
         {
-          "text": "厂内SOP WI-QC-015 第 3.5 条规定标定允许漂移 ≤0.5 mm，超过判标定失败需查明原因后重标",
+          "text": "光源亮度设定 82",
+          "value": 82,
+          "ref": "inspect_device#light.brightness_set"
+        },
+        {
+          "text": "设备档案登记保养周期 90 天",
+          "value": 90,
+          "unit": "天",
+          "ref": "inspect_device#profile.maintenance_cycle_days"
+        },
+        {
+          "text": "厂内SOP WI-QC-015 第 3.5 条规定标定漂移允许 ≤0.5 mm，超过即判标定失败需重标",
           "value": 0.5,
           "unit": "mm",
           "ref": "search_manual#chunks[3].text"
         },
         {
-          "text": "标定周期存在文档冲突：厂商手册 4.1 为 90 天，厂内SOP WI-QC-015 第 3.2 条为 30 天",
+          "text": "标定周期存在文档冲突：厂商手册为 90 天、厂内SOP WI-QC-015 为 30 天",
           "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
           "items": [
             {
-              "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+              "key": "厂商手册",
               "field": "value",
               "value": 90
             },
             {
-              "key": "视觉检测作业指导书 WI-QC-015",
+              "key": "厂内SOP",
               "field": "value",
               "value": 30
             }
@@ -199,23 +201,23 @@
         }
       ],
       "advice": [
-        "先按 WI-QC-015 第 3.5 条重新标定并保存，标定板须在有效检定期内；本次 0.42 mm 虽未越过 0.5 mm 的失败线，但系统已判「告警」且较上次 0.11 mm 放大约 3.8 倍，不能按「未超限」放过",
-        "把 11-07 08:30 那次标定前后的记录调出来核对：标定后是否保存、标定板是否偏移、期间有无换镜头/换光源/调整安装位置（手册 4.1 要求这些动作后必须重标）",
-        "重标后按天复测 11-08 起的误判率，确认是否回落到 30% 以下；若仍高，再转算法侧查判定置信度阈值",
-        "标定周期口径需人工确认：厂商手册写 90 天、厂内SOP WI-QC-015 写 30 天，两者冲突，请指定以哪份为准后再定下次标定日期，我不替你挑",
-        "光源侧可暂不处理：累计 4380 小时、额定 8000 小时、剩余 3620 小时，寿命正常，不构成本次误判抬升的原因",
+        "先按 WI-QC-015 第 3.5 条重新标定并保存，标定板须在有效检定期内，复测 11-08 之后的误判率是否回落到 11-01~11-06 的水平",
+        "把 11-07 08:30 那次「告警」标定的原始记录与标定板检定证书调出来，确认是标定板偏移还是标定后未保存（对应告警码 E-301）",
+        "11-07 漂移 0.42 mm 虽在 0.5 mm 允许值以内，但已是前一次的 3.2 倍且系统判告警，建议按超限处理，不要以「未超 0.5 mm」为由放过",
+        "标定周期口径存在冲突（厂商手册 90 天 vs 厂内SOP 30 天），请人工确认以哪份为准后再定下次标定计划，我不替你选",
+        "光源侧无需动作：累计 4380 小时、剩余 3620 小时、亮度设定 82 且无下调记录，寿命正常",
         "以上为根因判断与处置建议，处置结果需现场回报确认"
       ]
     },
-    "final_text": "误判不集中在工位也不集中在缺陷类型，而是从 11-07 标定告警之后按天阶跃抬升，根因指向标定漂移（标定数据已告警、漂移量较上次明显放大），光源寿命正常可排除光源衰减。\n- 设备档案登记产线为「4号线」[inspect_device]\n- 设备档案登记工位为「1-2号工位」[inspect_device]\n- 相机型号「CV-X450 + CA-H200CX」，镜头 16mm，光源「CA-DC21E」[inspect_device]\n- 档案保养周期 90 天[inspect_device]\n- 统计窗口内共 200 条检测记录[inspect_device]\n- 其中误判 60 条[inspect_device]\n- 整体误判率 30%[inspect_device]\n- 按天看 11-08 误判率 63.16%[inspect_device{group_by=day,station,defect_type}]\n- 11-14 误判率 52.63%[inspect_device{group_by=day,station,defect_type}]\n- 1号工位误判率 31.73%[inspect_device{group_by=day,station,defect_type}]\n- 2号工位误判率 28.12%[inspect_device{group_by=day,station,defect_type}]\n- 划痕类误判率 34.69%[inspect_device{group_by=day,station,defect_type}]\n- 污渍类误判率 25.42%[inspect_device{group_by=day,station,defect_type}]\n- 最近一次标定 2026-11-07 08:30 漂移 2.25 px[inspect_device]\n- 该次标定漂移 0.42 mm，结果「告警」，操作人张伟[inspect_device]\n- 上一次标定 2026-10-26 09:30 漂移 0.7 px[inspect_device]\n- 该次标定漂移 0.11 mm，结果「通过」[inspect_device]\n- 漂移量较上次放大约 3.8 倍（=0.42/0.11）[无出处]\n- 距上次标定 7 天[inspect_device]\n- 标定漂移趋势为「明显上升」[inspect_device]\n- 光源累计点亮 4380 小时[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 3620 小时，超寿命 0 小时，判定「寿命正常」[inspect_device]\n- 厂内SOP WI-QC-015 第 3.5 条规定标定允许漂移 ≤0.5 mm，超过判标定失败需查明原因后重标[search_manual]\n- 标定周期存在文档冲突：厂商手册 4.1 为 90 天，厂内SOP WI-QC-015 第 3.2 条为 30 天[check_doc_conflict]\n* 先按 WI-QC-015 第 3.5 条重新标定并保存，标定板须在有效检定期内；本次 0.42 mm 虽未越过 0.5 mm 的失败线，但系统已判「告警」且较上次 0.11 mm 放大约 3.8 倍，不能按「未超限」放过\n* 把 11-07 08:30 那次标定前后的记录调出来核对：标定后是否保存、标定板是否偏移、期间有无换镜头/换光源/调整安装位置（手册 4.1 要求这些动作后必须重标）\n* 重标后按天复测 11-08 起的误判率，确认是否回落到 30% 以下；若仍高，再转算法侧查判定置信度阈值\n* 标定周期口径需人工确认：厂商手册写 90 天、厂内SOP WI-QC-015 写 30 天，两者冲突，请指定以哪份为准后再定下次标定日期，我不替你挑\n* 光源侧可暂不处理：累计 4380 小时、额定 8000 小时、剩余 3620 小时，寿命正常，不构成本次误判抬升的原因\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
+    "final_text": "根因是标定漂移：11-07 08:30 那次标定已判「告警」、漂移量明显上升，11-08 起误判率从个位数阶跃到五成以上，且两工位、四类缺陷、各批次普遍偏高，光源寿命正常，可排除光源衰减与单工位硬件问题。\n- 11-08 误判率 63.16%[inspect_device{group_by=day}]\n- 11-07 误判率 15.38%[inspect_device{group_by=day}]\n- 11-01 误判率 5.56%[inspect_device{group_by=day}]\n- 11-07 08:30 标定漂移 2.25 px[inspect_device]\n- 同次标定漂移 0.42 mm[inspect_device]\n- 该次标定结果为「告警」，操作人张伟[inspect_device]\n- 前一次 10-26 标定漂移 0.7 px[inspect_device]\n- 11-07 漂移量是前一次的 3.2 倍（=2.25/0.7）[无出处]\n- 标定漂移趋势为「明显上升」[inspect_device]\n- 距上次标定 7 天[inspect_device]\n- 统计窗口内共 200 条日志[inspect_device]\n- 其中误判 60 条[inspect_device]\n- 整体误判率 30%[inspect_device]\n- 1号工位误判率 31.73%[inspect_device{group_by=station}]\n- 2号工位误判率 28.12%[inspect_device{group_by=station}]\n- 缺陷类型中最高为划痕 34.69%[inspect_device{group_by=defect_type}]\n- 批次中最高 B20261102 为 42.86%[inspect_device{group_by=batch}]\n- 批次中最低 B20261100 为 15.79%[inspect_device{group_by=batch}]\n- 光源累计点亮 4380 小时[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 3620 小时，判定为「寿命正常」[inspect_device]\n- 光源亮度设定 82[inspect_device]\n- 设备档案登记保养周期 90 天[inspect_device]\n- 厂内SOP WI-QC-015 第 3.5 条规定标定漂移允许 ≤0.5 mm，超过即判标定失败需重标[search_manual]\n- 标定周期存在文档冲突：厂商手册为 90 天、厂内SOP WI-QC-015 为 30 天[check_doc_conflict]\n* 先按 WI-QC-015 第 3.5 条重新标定并保存，标定板须在有效检定期内，复测 11-08 之后的误判率是否回落到 11-01~11-06 的水平\n* 把 11-07 08:30 那次「告警」标定的原始记录与标定板检定证书调出来，确认是标定板偏移还是标定后未保存（对应告警码 E-301）\n* 11-07 漂移 0.42 mm 虽在 0.5 mm 允许值以内，但已是前一次的 3.2 倍且系统判告警，建议按超限处理，不要以「未超 0.5 mm」为由放过\n* 标定周期口径存在冲突（厂商手册 90 天 vs 厂内SOP 30 天），请人工确认以哪份为准后再定下次标定计划，我不替你选\n* 光源侧无需动作：累计 4380 小时、剩余 3620 小时、亮度设定 82 且无下调记录，寿命正常\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
     "steps": 3,
     "blocked": [],
     "misquoted": [],
     "cite_stats": {
-      "qty": 21,
-      "pct": 7,
-      "cited_ok": 20,
-      "cited_path": 20,
+      "qty": 23,
+      "pct": 9,
+      "cited_ok": 22,
+      "cited_path": 22,
       "cite_oob": 0,
       "path_ok": 24,
       "path_bad": 0,
@@ -233,7 +235,7 @@
       "ref_ambiguous": 0,
       "multi_ok": 1,
       "multi_bad": 0,
-      "qual_ok": 4,
+      "qual_ok": 2,
       "qual_bad": 0,
       "qual_unsourced": 0,
       "quote_ok": 0,
@@ -241,7 +243,7 @@
       "bare_conclusion": 0,
       "svc_fail": 0,
       "ev_mismatch": 0,
-      "cited": 20,
+      "cited": 22,
       "ev": 4
     },
     "stop_reason": "enough",
@@ -464,11 +466,11 @@
         "args": {
           "device_id": "CX-104",
           "aspects": "profile,defect,calibration,light",
-          "group_by": "day,station,defect_type",
+          "group_by": "day,station,defect_type,batch",
           "time_from": "2025-10-01"
         },
         "sig": "aspects=profile,defect,calibration,light,device_id=CX-104,group_by=day,station,…",
-        "result": "[inspect_device{aspects=profile,defect,calibration,light,device_id=CX-104,group_by=day,station,…}] {\"device_id\": \"CX-104\", \"state\": \"found\", \"aspects\": [\"profile\", \"defect\", \"...共 4 项，仅送前 2 项\"], \"profile\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"line\": \"4号线\", \"station\": \"1-2号工位\", \"camera_model\": \"CV-X450 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-08-15 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 23:14:56\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 286, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"4号线\"}, {\"fact_key\": \"station\", \"fact_id\": 288, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-2号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"time_from\": \"2025-10-01 00:00:00\", \"time_to\": \"2026-11-14 23:14:56\", \"group_by\": \"day,station,defect_type\", \"total\": 200, \"false_positive_count\": 60, \"false_positive_rate\": 0.3, \"groups\": [{\"key\": \"2026-11-08 00:00:00\", \"count\": 19, \"false_positive\": 12, \"rate\": 0.6316}, {\"key\": \"2026-11-14 00:00:00\", \"count\": 19, \"false_positive\": 10, \"rate\": 0.5263}, \"...共 14 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-12 20:39:51\", \"station\": \"2号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.936, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-14 18:13:25\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.931, \"batch\": \"B20261103\"}, \"...共 5 项，仅送前 2 项\"], \"by_group\": {\"day\": [{\"key\": \"2026-11-08 00:00:00\", \"count\": 19, \"false_positive\": 12, \"rate\": 0.6316}, {\"key\": \"2026-11-14 00:00:00\", \"count\": 19, \"false_positive\": 10, \"rate\": 0.5263}, \"...共 14 项，仅送前 2 项\"], \"station\": [{\"key\": \"1号工位\", \"count\": 104, \"false_positive\": 33, \"rate\": 0.3173}, {\"key\": \"2号工位\", \"count\": 96, \"false_positive\": 27, \"rate\": 0.2812}], \"defect_type\": [{\"key\": \"划痕\", \"count\": 49, \"false_positive\": 17, \"rate\": 0.3469}, {\"key\": \"污渍\", \"count\": 59, \"false_positive\": 15, \"rate\": 0.2542}, \"...共 4 项，仅送前 2 项\"]}}, \"calibration\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-11-07 08:30:00\", \"drift_px\": 2.25, \"drift_mm\": 0.42, \"result\": \"告警\", \"operator\": \"张伟\"}, {\"ts\": \"2026-10-26 09:30:00\", \"drift_px\": 0.7, \"drift_mm\": 0.11, \"result\": \"通过\", \"operator\": \"李强\"}, \"...共 4 项，仅送前 2 项\"], \"last_calibration_at\": \"2026-11-07 08:30:00\", \"days_since_last\": 7, \"drift_trend\": \"明显上升\", \"window\": {\"time_from\": \"2025-10-01\", \"time_to\": null}}, \"light\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 4380, \"rated_life_hours\": 8000, \"over_life_hours\": 0, \"remaining_hours\": 3620, \"brightness_set\": 82, \"last_replaced_at\": \"2024-08-15 00:00:00\", \"brightness_history\": [{\"ts\": \"2024-08-15 09:00:00\", \"value\": 82}], \"degradation_estimate\": \"寿命正常\"}, \"unavailable\": []}",
+        "result": "[inspect_device{aspects=profile,defect,calibration,light,device_id=CX-104,group_by=day,station,…}] {\"device_id\": \"CX-104\", \"state\": \"found\", \"aspects\": [\"profile\", \"defect\", \"calibration\", \"light\"], \"profile\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"line\": \"4号线\", \"station\": \"1-2号工位\", \"camera_model\": \"CV-X450 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-08-15 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 23:14:56\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 286, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"4号线\"}, {\"fact_key\": \"station\", \"fact_id\": 288, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-2号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 282, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CV-X450 + CA-H200CX\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 284, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, {\"fact_key\": \"light_model\", \"fact_id\": 285, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CA-DC21E\"}, {\"fact_key\": \"install_date\", \"fact_id\": 283, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"2024-08-15\"}, {\"fact_key\": \"maintenance_cycle_days\", \"fact_id\": 287, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": 90}], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"time_from\": \"2025-10-01 00:00:00\", \"time_to\": \"2026-11-14 23:14:56\", \"group_by\": \"day,station,defect_type,batch\", \"total\": 200, \"false_positive_count\": 60, \"false_positive_rate\": 0.3, \"groups\": [{\"key\": \"2026-11-08 00:00:00\", \"count\": 19, \"false_positive\": 12, \"rate\": 0.6316}, {\"key\": \"2026-11-14 00:00:00\", \"count\": 19, \"false_positive\": 10, \"rate\": 0.5263}, {\"key\": \"2026-11-12 00:00:00\", \"count\": 15, \"false_positive\": 8, \"rate\": 0.5333}, {\"key\": \"2026-11-11 00:00:00\", \"count\": 13, \"false_positive\": 8, \"rate\": 0.6154}, {\"key\": \"2026-11-09 00:00:00\", \"count\": 15, \"false_positive\": 7, \"rate\": 0.4667}, {\"key\": \"2026-11-13 00:00:00\", \"count\": 12, \"false_positive\": 7, \"rate\": 0.5833}, {\"key\": \"2026-11-10 00:00:00\", \"count\": 14, \"false_positive\": 4, \"rate\": 0.2857}, {\"key\": \"2026-11-07 00:00:00\", \"count\": 13, \"false_positive\": 2, \"rate\": 0.1538}, {\"key\": \"2026-11-01 00:00:00\", \"count\": 18, \"false_positive\": 1, \"rate\": 0.0556}, {\"key\": \"2026-11-05 00:00:00\", \"count\": 16, \"false_positive\": 1, \"rate\": 0.0625}, {\"key\": \"2026-11-02 00:00:00\", \"count\": 16, \"false_positive\": 0, \"rate\": 0.0}, {\"key\": \"2026-11-06 00:00:00\", \"count\": 13, \"false_positive\": 0, \"rate\": 0.0}, {\"key\": \"2026-11-04 00:00:00\", \"count\": 9, \"false_positive\": 0, \"rate\": 0.0}, {\"key\": \"2026-11-03 00:00:00\", \"count\": 8, \"false_positive\": 0, \"rate\": 0.0}], \"samples\": [{\"ts\": \"2026-11-12 20:39:51\", \"station\": \"2号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.936, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-14 18:13:25\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.931, \"batch\": \"B20261103\"}, {\"ts\": \"2026-11-05 02:49:05\", \"station\": \"1号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.931, \"batch\": \"B20261106\"}, {\"ts\": \"2026-11-08 10:49:29\", \"station\": \"1号工位\", \"defect_type\": \"划痕\", \"confidence\": 0.926, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-12 20:28:54\", \"station\": \"1号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.926, \"batch\": \"B20261102\"}], \"by_group\": {\"day\": [{\"key\": \"2026-11-08 00:00:00\", \"count\": 19, \"false_positive\": 12, \"rate\": 0.6316}, {\"key\": \"2026-11-14 00:00:00\", \"count\": 19, \"false_positive\": 10, \"rate\": 0.5263}, {\"key\": \"2026-11-12 00:00:00\", \"count\": 15, \"false_positive\": 8, \"rate\": 0.5333}, {\"key\": \"2026-11-11 00:00:00\", \"count\": 13, \"false_positive\": 8, \"rate\": 0.6154}, {\"key\": \"2026-11-09 00:00:00\", \"count\": 15, \"false_positive\": 7, \"rate\": 0.4667}, {\"key\": \"2026-11-13 00:00:00\", \"count\": 12, \"false_positive\": 7, \"rate\": 0.5833}, {\"key\": \"2026-11-10 00:00:00\", \"count\": 14, \"false_positive\": 4, \"rate\": 0.2857}, {\"key\": \"2026-11-07 00:00:00\", \"count\": 13, \"false_positive\": 2, \"rate\": 0.1538}, {\"key\": \"2026-11-01 00:00:00\", \"count\": 18, \"false_positive\": 1, \"rate\": 0.0556}, {\"key\": \"2026-11-05 00:00:00\", \"count\": 16, \"false_positive\": 1, \"rate\": 0.0625}, {\"key\": \"2026-11-02 00:00:00\", \"count\": 16, \"false_positive\": 0, \"rate\": 0.0}, {\"key\": \"2026-11-06 00:00:00\", \"count\": 13, \"false_positive\": 0, \"rate\": 0.0}, {\"key\": \"2026-11-04 00:00:00\", \"count\": 9, \"false_positive\": 0, \"rate\": 0.0}, {\"key\": \"2026-11-03 00:00:00\", \"count\": 8, \"false_positive\": 0, \"rate\": 0.0}], \"station\": [{\"key\": \"1号工位\", \"count\": 104, \"false_positive\": 33, \"rate\": 0.3173}, {\"key\": \"2号工位\", \"count\": 96, \"false_positive\": 27, \"rate\": 0.2812}], \"defect_type\": [{\"key\": \"划痕\", \"count\": 49, \"false_positive\": 17, \"rate\": 0.3469}, {\"key\": \"污渍\", \"count\": 59, \"false_positive\": 15, \"rate\": 0.2542}, {\"key\": \"凹坑\", \"count\": 46, \"false_positive\": 14, \"rate\": 0.3043}, {\"key\": \"尺寸超差\", \"count\": 46, \"false_positive\": 14, \"rate\": 0.3043}], \"batch\": [{\"key\": \"B20261102\", \"count\": 21, \"false_positive\": 9, \"rate\": 0.4286}, {\"key\": \"B20261103\", \"count\": 20, \"false_positive\": 8, \"rate\": 0.4}, {\"key\": \"B20261101\", \"count\": 24, \"false_positive\": 7, \"rate\": 0.2917}, {\"key\": \"B20261108\", \"count\": 24, \"false_positive\": 7, \"rate\": 0.2917}, {\"key\": \"B20261104\", \"count\": 24, \"false_positive\": 6, \"rate\": 0.25}, {\"key\": \"B20261106\", \"count\": 21, \"false_positive\": 6, \"rate\": 0.2857}, {\"key\": \"B20261105\", \"count\": 17, \"false_positive\": 6, \"rate\": 0.3529}, {\"key\": \"B20261109\", \"count\": 18, \"false_positive\": 4, \"rate\": 0.2222}, {\"key\": \"B20261107\", \"count\": 12, \"false_positive\": 4, \"rate\": 0.3333}, {\"key\": \"B20261100\", \"count\": 19, \"false_positive\": 3, \"rate\": 0.1579}]}}, \"calibration\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-11-07 08:30:00\", \"drift_px\": 2.25, \"drift_mm\": 0.42, \"result\": \"告警\", \"operator\": \"张伟\"}, {\"ts\": \"2026-10-26 09:30:00\", \"drift_px\": 0.7, \"drift_mm\": 0.11, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-09-20 14:00:00\", \"drift_px\": 0.55, \"drift_mm\": 0.08, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-08-12 10:00:00\", \"drift_px\": 0.4, \"drift_mm\": 0.05, \"result\": \"通过\", \"operator\": \"李强\"}], \"last_calibration_at\": \"2026-11-07 08:30:00\", \"days_since_last\": 7, \"drift_trend\": \"明显上升\", \"window\": {\"time_from\": \"2025-10-01\", \"time_to\": null}}, \"light\": {\"device_id\": \"CX-104\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 4380, \"rated_life_hours\": 8000, \"over_life_hours\": 0, \"remaining_hours\": 3620, \"brightness_set\": 82, \"last_replaced_at\": \"2024-08-15 00:00:00\", \"brightness_history\": [{\"ts\": \"2024-08-15 09:00:00\", \"value\": 82}], \"degradation_estimate\": \"寿命正常\"}, \"unavailable\": []}",
         "truncated": false,
         "ev_no": 4,
         "turn": 3
@@ -476,11 +478,11 @@
       {
         "tool": "search_manual",
         "args": {
-          "query": "标定漂移判定标准 漂移量超限阈值 处置步骤",
+          "query": "标定漂移允许范围 告警阈值 处置步骤",
           "top_k": 4
         },
-        "sig": "query=标定漂移判定标准 漂移量超限阈值 处置步骤,top_k=4",
-        "result": "[search_manual{query=标定漂移判定标准 漂移量超限阈值 处置步骤,top_k=4}] {\"query\": \"标定漂移判定标准 漂移量超限阈值 处置步骤\", \"chunks\": [{\"text\": \"4.1 标定周期\\n设备标定周期为 90 天。更换镜头、相机、光源或调整安装位置后必须重新标定。标定使用标准标定板，标定板需在有效检定期内。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"score\": 0.8278}, {\"text\": \"3.2 标定周期\\n标定周期为 30 天一次。每次换型、换料、调整工装后须重新标定并留存记录。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"score\": 0.7778}, {\"text\": \"E-301 标定数据无效或过期\\n告警码 E-301，等级 warning。含义：标定数据无效或过期。常见原因：标定后未保存、标定板偏移。处置：重新标定并保存，标定板须在有效检定期内；更换镜头、相机、光源或调整安装位置后必须重新标定。尺寸类检测对漂移最敏感。\", \"source_doc\": \"告警码对照表 ALM-2026\", \"doc_type\": \"告警码表\", \"section\": \"E-301 标定数据无效或过期\", \"score\": 0.7667}, {\"text\": \"3.5 标定允许漂移\\n标定漂移允许 ≤0.5 mm。超过 0.5 mm 判定标定失败，需查明原因后重标。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.5 标定允许漂移\", \"score\": 0.7438}]}",
+        "sig": "query=标定漂移允许范围 告警阈值 处置步骤,top_k=4",
+        "result": "[search_manual{query=标定漂移允许范围 告警阈值 处置步骤,top_k=4}] {\"query\": \"标定漂移允许范围 告警阈值 处置步骤\", \"chunks\": [{\"text\": \"4.1 标定周期\\n设备标定周期为 90 天。更换镜头、相机、光源或调整安装位置后必须重新标定。标定使用标准标定板，标定板需在有效检定期内。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"score\": 0.8222}, {\"text\": \"3.2 标定周期\\n标定周期为 30 天一次。每次换型、换料、调整工装后须重新标定并留存记录。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"score\": 0.7751}, {\"text\": \"E-301 标定数据无效或过期\\n告警码 E-301，等级 warning。含义：标定数据无效或过期。常见原因：标定后未保存、标定板偏移。处置：重新标定并保存，标定板须在有效检定期内；更换镜头、相机、光源或调整安装位置后必须重新标定。尺寸类检测对漂移最敏感。\", \"source_doc\": \"告警码对照表 ALM-2026\", \"doc_type\": \"告警码表\", \"section\": \"E-301 标定数据无效或过期\", \"score\": 0.7612}, {\"text\": \"3.5 标定允许漂移\\n标定漂移允许 ≤0.5 mm。超过 0.5 mm 判定标定失败，需查明原因后重标。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.5 标定允许漂移\", \"score\": 0.7391}]}",
         "truncated": false,
         "ev_no": 5,
         "turn": 3
@@ -488,10 +490,10 @@
       {
         "tool": "check_doc_conflict",
         "args": {
-          "param_name": "标定周期(天),标定漂移判定阈值"
+          "param_name": "标定周期(天),标定漂移允许值"
         },
-        "sig": "param_name=标定周期(天),标定漂移判定阈值",
-        "result": "[check_doc_conflict{param_name=标定周期(天),标定漂移判定阈值}] {\"param_name\": \"标定周期(天),标定漂移判定阈值\", \"has_conflict\": true, \"checked\": [\"标定周期(天)\", \"标定漂移判定阈值\"], \"conflict_params\": [\"标定周期(天)\"], \"by_param\": {\"标定周期(天)\": {\"param_name\": \"标定周期(天)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"value\": 90}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"value\": 30}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——90（厂商手册）；30（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"标定漂移判定阈值\": {\"param_name\": \"标定漂移判定阈值\", \"has_conflict\": false, \"message\": \"该参数名未在任何文档中出现，请改用可用参数名重查\", \"available_params\": [\"传送带速度(m/s)\", \"光源亮度设定\", \"光源更换周期(小时)\", \"判定置信度阈值\", \"日误判率上报阈值(%)\", \"标定允许漂移(mm)\", \"标定周期(天)\", \"相机曝光(us)\", \"...共 11 项，仅送前 8 项\"], \"suggestions\": []}}, \"note\": \"共查 2 个参数，其中 1 个存在冲突：标定周期(天)。取证时不要自行挑选，须说明冲突并请人工确认以哪份为准。\", \"unresolved_params\": [\"标定漂移判定阈值\"]}",
+        "sig": "param_name=标定周期(天),标定漂移允许值",
+        "result": "[check_doc_conflict{param_name=标定周期(天),标定漂移允许值}] {\"param_name\": \"标定周期(天),标定漂移允许值\", \"has_conflict\": true, \"checked\": [\"标定周期(天)\", \"标定漂移允许值\"], \"conflict_params\": [\"标定周期(天)\"], \"by_param\": {\"标定周期(天)\": {\"param_name\": \"标定周期(天)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"value\": 90}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"value\": 30}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——90（厂商手册）；30（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"标定漂移允许值\": {\"param_name\": \"标定漂移允许值\", \"has_conflict\": false, \"message\": \"该参数名未在任何文档中出现，请改用可用参数名重查\", \"available_params\": [\"传送带速度(m/s)\", \"光源亮度设定\", \"光源更换周期(小时)\", \"判定置信度阈值\", \"日误判率上报阈值(%)\", \"标定允许漂移(mm)\", \"标定周期(天)\", \"相机曝光(us)\", \"触发延迟(ms)\", \"误判率上限(%)\", \"镜头清洁周期(天)\"], \"suggestions\": []}}, \"note\": \"共查 2 个参数，其中 1 个存在冲突：标定周期(天)。取证时不要自行挑选，须说明冲突并请人工确认以哪份为准。\", \"unresolved_params\": [\"标定漂移允许值\"]}",
         "truncated": false,
         "ev_no": 6,
         "turn": 3
@@ -631,8 +633,10 @@
     ]
   },
   "meta": {
-    "commit": "0940604",
-    "code_hash": "6539de28102b",
-    "cases_hash": "cd2b8595b001"
+    "commit": "adcb981",
+    "code_hash": "79fb37d74581",
+    "cases_hash": "8a2ba9258243",
+    "seed_hash": "d64648786219",
+    "grader_hash": "9d77425b0493"
   }
 }

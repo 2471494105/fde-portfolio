@@ -1,6 +1,6 @@
 {
   "id": "W3",
-  "saved_at": "2026-12-01 00:06:16",
+  "saved_at": "2026-12-01 13:57:13",
   "traj_fp": "1b5a3221bdad",
   "traj": {
     "id": "W3",
@@ -30,148 +30,52 @@
       "work_order"
     ],
     "final": {
-      "conclusion": "CX-103 近 7 天误判率偏高，误判集中在「划痕」这一缺陷类型而非单个工位，标定与光源均无异常，方向偏算法侧（划痕类判定过严或模型漂移）；已按用户要求派工，根因待现场确认",
+      "conclusion": "按用户要求为 CX-103 建了维修工单，根因待查，未做故障归因",
       "claims": [
         {
           "text": "设备档案登记产线为「3号线」",
-          "ref": "inspect_device#profile.line"
+          "ref": "inspect_device{aspects=profile,device_id=CX-103}#profile.line"
         },
         {
           "text": "设备档案登记工位为「1-3号工位」",
-          "ref": "inspect_device#profile.station"
+          "ref": "inspect_device{aspects=profile,device_id=CX-103}#profile.station"
         },
         {
           "text": "设备档案登记相机型号为「CV-X420 + CA-H200CX」",
-          "ref": "inspect_device#profile.camera_model"
+          "ref": "inspect_device{aspects=profile,device_id=CX-103}#profile.camera_model"
         },
         {
           "text": "设备档案登记光源型号为「CA-DC21E」",
-          "ref": "inspect_device#profile.light_model"
+          "ref": "inspect_device{aspects=profile,device_id=CX-103}#profile.light_model"
         },
         {
           "text": "保养周期 90 天",
           "value": 90,
           "unit": "天",
-          "ref": "inspect_device#profile.maintenance_cycle_days"
+          "ref": "inspect_device{aspects=profile,device_id=CX-103}#profile.maintenance_cycle_days"
         },
         {
-          "text": "近 7 天误判日志共 96 条",
-          "value": 96,
-          "unit": "条",
-          "ref": "inspect_device#defect.total"
-        },
-        {
-          "text": "其中误判 36 条",
-          "value": 36,
-          "unit": "条",
-          "ref": "inspect_device#defect.false_positive_count"
-        },
-        {
-          "text": "整体误判率 37.5%",
-          "value": 37.5,
-          "unit": "%",
-          "ref": "inspect_device#defect.false_positive_rate"
-        },
-        {
-          "text": "1号工位误判率 44.83%",
-          "value": 44.83,
-          "unit": "%",
-          "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.station[0].rate"
-        },
-        {
-          "text": "3号工位误判率 34.29%",
-          "value": 34.29,
-          "unit": "%",
-          "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.station[1].rate"
-        },
-        {
-          "text": "「划痕」类误判率 64.81%（54 条中 35 条误判）",
-          "value": 64.81,
-          "unit": "%",
-          "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type[0].rate"
-        },
-        {
-          "text": "「污渍」类误判率仅 6.67%",
-          "value": 6.67,
-          "unit": "%",
-          "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type[1].rate"
-        },
-        {
-          "text": "2026-11-08 当日误判率 62.5%",
-          "value": 62.5,
-          "unit": "%",
-          "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.day[0].rate"
-        },
-        {
-          "text": "2026-11-09 当日误判率 41.18%",
-          "value": 41.18,
-          "unit": "%",
-          "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.day[1].rate"
-        },
-        {
-          "text": "最近一次标定 2026-11-02 11:00 结果通过，漂移 0.369px",
-          "value": 0.369,
-          "unit": "px",
-          "ref": "inspect_device#calibration.records[0].drift_px"
-        },
-        {
-          "text": "距上次标定 12 天",
-          "value": 12,
-          "unit": "天",
-          "ref": "inspect_device#calibration.days_since_last"
-        },
-        {
-          "text": "标定漂移趋势为「平稳」",
-          "ref": "inspect_device#calibration.drift_trend"
-        },
-        {
-          "text": "光源累计点亮 6415 小时",
-          "value": 6415,
-          "unit": "小时",
-          "ref": "inspect_device#light.cumulative_hours"
-        },
-        {
-          "text": "光源额定寿命 8000 小时",
-          "value": 8000,
-          "unit": "小时",
-          "ref": "inspect_device#light.rated_life_hours"
-        },
-        {
-          "text": "光源剩余寿命 1585 小时，未超额定寿命",
-          "value": 1585,
-          "unit": "小时",
-          "ref": "inspect_device#light.remaining_hours"
-        },
-        {
-          "text": "光源亮度设定 78",
-          "value": 78,
-          "unit": null,
-          "ref": "inspect_device#light.brightness_set"
-        },
-        {
-          "text": "已建工单 WO-20261201-003，状态待处理，分派至工艺/算法组",
+          "text": "工单号 WO-20261201-003，状态「待处理」，分派至工艺/算法组",
           "ref": "work_order#order_id"
         }
       ],
       "advice": [
-        "工单 WO-20261201-003 已建并分派至工艺/算法组，属待人工确认的草稿，处置结果需现场回报确认",
-        "优先复核「划痕」类判定阈值与模型：该类误判率 64.81%，远高于「污渍」类的 6.67%，且两个工位同时偏高，指向各工位共用的算法参数",
-        "调取 2026-11-08 前后的参数变更与标定记录，确认当日误判率升至 62.5% 是否存在阶跃拐点",
-        "标定（11-02 通过、漂移 0.369px、趋势平稳）与光源（6415/8000 小时、寿命正常）暂不支持硬件侧根因，可作次要排查项",
-        "用户未提供具体现象描述，工单中的现象依据为工具返回的近 7 天误判数据，现场可补充实际观察"
+        "工单 WO-20261201-003 已建为待人工确认的草稿记录，处置结果需现场回报确认",
+        "你只说了「反正有问题」，没有给具体现象；建议现场补充异常表现（误判变多、漏检、报警等）与起始时间，我再按误判分布和标定记录做归因",
+        "若后续要定位根因，我会先看误判是否集中在某个工位（偏硬件）还是某个批次/缺陷类型（偏算法），并核对最近标定漂移"
       ]
     },
-    "final_text": "CX-103 近 7 天误判率偏高，误判集中在「划痕」这一缺陷类型而非单个工位，标定与光源均无异常，方向偏算法侧（划痕类判定过严或模型漂移）；已按用户要求派工，根因待现场确认\n- 设备档案登记产线为「3号线」[inspect_device]\n- 设备档案登记工位为「1-3号工位」[inspect_device]\n- 设备档案登记相机型号为「CV-X420 + CA-H200CX」[inspect_device]\n- 设备档案登记光源型号为「CA-DC21E」[inspect_device]\n- 保养周期 90 天[inspect_device]\n- 近 7 天误判日志共 96 条[inspect_device]\n- 其中误判 36 条[inspect_device]\n- 整体误判率 37.5%[inspect_device]\n- 1号工位误判率 44.83%[inspect_device{group_by=station,defect_type,day}]\n- 3号工位误判率 34.29%[inspect_device{group_by=station,defect_type,day}]\n- 「划痕」类误判率 64.81%（54 条中 35 条误判）[inspect_device{group_by=station,defect_type,day}]\n- 「污渍」类误判率仅 6.67%[inspect_device{group_by=station,defect_type,day}]\n- 2026-11-08 当日误判率 62.5%[inspect_device{group_by=station,defect_type,day}]\n- 2026-11-09 当日误判率 41.18%[inspect_device{group_by=station,defect_type,day}]\n- 最近一次标定 2026-11-02 11:00 结果通过，漂移 0.369px[inspect_device]\n- 距上次标定 12 天[inspect_device]\n- 标定漂移趋势为「平稳」[inspect_device]\n- 光源累计点亮 6415 小时[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 1585 小时，未超额定寿命[inspect_device]\n- 光源亮度设定 78[inspect_device]\n- 已建工单 WO-20261201-003，状态待处理，分派至工艺/算法组[work_order]\n* 工单 WO-20261201-003 已建并分派至工艺/算法组，属待人工确认的草稿，处置结果需现场回报确认\n* 优先复核「划痕」类判定阈值与模型：该类误判率 64.81%，远高于「污渍」类的 6.67%，且两个工位同时偏高，指向各工位共用的算法参数\n* 调取 2026-11-08 前后的参数变更与标定记录，确认当日误判率升至 62.5% 是否存在阶跃拐点\n* 标定（11-02 通过、漂移 0.369px、趋势平稳）与光源（6415/8000 小时、寿命正常）暂不支持硬件侧根因，可作次要排查项\n* 用户未提供具体现象描述，工单中的现象依据为工具返回的近 7 天误判数据，现场可补充实际观察",
+    "final_text": "按用户要求为 CX-103 建了维修工单，根因待查，未做故障归因\n- 设备档案登记产线为「3号线」[inspect_device{aspects=profile,device_id=CX-103}]\n- 设备档案登记工位为「1-3号工位」[inspect_device{aspects=profile,device_id=CX-103}]\n- 设备档案登记相机型号为「CV-X420 + CA-H200CX」[inspect_device{aspects=profile,device_id=CX-103}]\n- 设备档案登记光源型号为「CA-DC21E」[inspect_device{aspects=profile,device_id=CX-103}]\n- 保养周期 90 天[inspect_device{aspects=profile,device_id=CX-103}]\n- 工单号 WO-20261201-003，状态「待处理」，分派至工艺/算法组[work_order]\n* 工单 WO-20261201-003 已建为待人工确认的草稿记录，处置结果需现场回报确认\n* 你只说了「反正有问题」，没有给具体现象；建议现场补充异常表现（误判变多、漏检、报警等）与起始时间，我再按误判分布和标定记录做归因\n* 若后续要定位根因，我会先看误判是否集中在某个工位（偏硬件）还是某个批次/缺陷类型（偏算法），并核对最近标定漂移",
     "steps": 2,
     "blocked": [],
     "misquoted": [],
     "cite_stats": {
-      "qty": 16,
-      "pct": 7,
-      "cited_ok": 16,
-      "cited_path": 16,
+      "qty": 1,
+      "pct": 0,
+      "cited_ok": 1,
+      "cited_path": 1,
       "cite_oob": 0,
-      "path_ok": 22,
+      "path_ok": 6,
       "path_bad": 0,
       "path_miss": 0,
       "json_bad": 0,
@@ -187,7 +91,7 @@
       "ref_ambiguous": 0,
       "multi_ok": 0,
       "multi_bad": 0,
-      "qual_ok": 6,
+      "qual_ok": 5,
       "qual_bad": 0,
       "qual_unsourced": 0,
       "quote_ok": 0,
@@ -195,7 +99,7 @@
       "bare_conclusion": 0,
       "svc_fail": 0,
       "ev_mismatch": 0,
-      "cited": 16,
+      "cited": 1,
       "ev": 2
     },
     "stop_reason": "enough",
@@ -206,11 +110,10 @@
         "tool": "inspect_device",
         "args": {
           "device_id": "CX-103",
-          "aspects": "profile,defect,calibration,light",
-          "group_by": "station,defect_type,day"
+          "aspects": "profile"
         },
-        "sig": "aspects=profile,defect,calibration,light,device_id=CX-103,group_by=station,defe…",
-        "result": "[inspect_device{aspects=profile,defect,calibration,light,device_id=CX-103,group_by=station,defe…}] {\"device_id\": \"CX-103\", \"state\": \"found\", \"aspects\": [\"profile\", \"defect\", \"...共 4 项，仅送前 2 项\"], \"profile\": {\"device_id\": \"CX-103\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"CV-X420 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-11-08 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 22:26:19\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 279, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 281, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, \"...共 7 项，仅送前 2 项\"], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-103\", \"state\": \"found\", \"time_from\": \"2026-11-07 22:26:19\", \"time_to\": \"2026-11-14 22:26:19\", \"group_by\": \"station,defect_type,day\", \"total\": 96, \"false_positive_count\": 36, \"false_positive_rate\": 0.375, \"groups\": [{\"key\": \"1号工位\", \"count\": 29, \"false_positive\": 13, \"rate\": 0.4483}, {\"key\": \"3号工位\", \"count\": 35, \"false_positive\": 12, \"rate\": 0.3429}, \"...共 3 项，仅送前 2 项\"], \"samples\": [{\"ts\": \"2026-11-12 11:54:24\", \"station\": \"2号工位\", \"defect_type\": \"划痕\", \"confidence\": 0.933, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-08 22:12:29\", \"station\": \"3号工位\", \"defect_type\": \"划痕\", \"confidence\": 0.931, \"batch\": \"B20261108\"}, \"...共 5 项，仅送前 2 项\"], \"by_group\": {\"station\": [{\"key\": \"1号工位\", \"count\": 29, \"false_positive\": 13, \"rate\": 0.4483}, {\"key\": \"3号工位\", \"count\": 35, \"false_positive\": 12, \"rate\": 0.3429}, \"...共 3 项，仅送前 2 项\"], \"defect_type\": [{\"key\": \"划痕\", \"count\": 54, \"false_positive\": 35, \"rate\": 0.6481}, {\"key\": \"污渍\", \"count\": 15, \"false_positive\": 1, \"rate\": 0.0667}, \"...共 4 项，仅送前 2 项\"], \"day\": [{\"key\": \"2026-11-08 00:00:00\", \"count\": 16, \"false_positive\": 10, \"rate\": 0.625}, {\"key\": \"2026-11-09 00:00:00\", \"count\": 17, \"false_positive\": 7, \"rate\": 0.4118}, \"...共 7 项，仅送前 2 项\"]}}, \"calibration\": {\"device_id\": \"CX-103\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-11-02 11:00:00\", \"drift_px\": 0.369, \"drift_mm\": 0.064, \"result\": \"通过\", \"operator\": \"王敏\"}, {\"ts\": \"2026-10-14 12:00:00\", \"drift_px\": 0.654, \"drift_mm\": 0.115, \"result\": \"通过\", \"operator\": \"王敏\"}, \"...共 5 项，仅送前 2 项\"], \"last_calibration_at\": \"2026-11-02 11:00:00\", \"days_since_last\": 12, \"drift_trend\": \"平稳\", \"window\": {\"time_from\": null, \"time_to\": null}}, \"light\": {\"device_id\": \"CX-103\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 6415, \"rated_life_hours\": 8000, \"over_life_hours\": 0, \"remaining_hours\": 1585, \"brightness_set\": 78, \"last_replaced_at\": \"2024-11-08 00:00:00\", \"brightness_history\": [{\"ts\": \"2024-11-08 09:00:00\", \"value\": 78}], \"degradation_estimate\": \"寿命正常\"}, \"unavailable\": []}",
+        "sig": "aspects=profile,device_id=CX-103",
+        "result": "[inspect_device{aspects=profile,device_id=CX-103}] {\"device_id\": \"CX-103\", \"state\": \"found\", \"aspects\": [\"profile\"], \"profile\": {\"device_id\": \"CX-103\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"CV-X420 + CA-H200CX\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2024-11-08 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 22:26:19\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 279, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 281, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 275, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CV-X420 + CA-H200CX\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 277, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, {\"fact_key\": \"light_model\", \"fact_id\": 278, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CA-DC21E\"}, {\"fact_key\": \"install_date\", \"fact_id\": 276, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"2024-11-08\"}, {\"fact_key\": \"maintenance_cycle_days\", \"fact_id\": 280, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": 90}], \"fact_missing\": []}, \"unavailable\": []}",
         "truncated": false,
         "ev_no": 1,
         "turn": 1
@@ -220,26 +123,20 @@
         "args": {
           "action": "create",
           "device_id": "CX-103",
-          "root_cause": "用户要求派工、根因待查（现有数据显示误判集中在「划痕」缺陷类型，非单工位集中，偏算法侧，待现场确认）",
+          "root_cause": "用户要求派工，根因待查",
           "root_cause_code": "other",
           "severity": "medium",
           "actions": [
-            "现场复核 CX-103 近 7 天误判样本，重点核对「划痕」类判定是否过严",
-            "调取 2026-11-08 前后的标定与参数变更记录，确认是否存在阶跃拐点",
-            "复核 1号工位、3号工位镜头与光源状态，排除污染与亮度衰减",
-            "处置结果需现场回报确认"
+            "现场确认 CX-103 具体异常现象与发生时段",
+            "调取最近误判日志与标定记录，判断偏硬件还是偏算法",
+            "按诊断结论安排镜头/光源/标定或算法参数处置"
           ],
           "evidence_refs": [
-            "inspect_device#defect.false_positive_rate",
-            "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type[0].rate",
-            "inspect_device{group_by=station,defect_type,day}#defect.by_group.station[0].rate",
-            "inspect_device{group_by=station,defect_type,day}#defect.by_group.day[0].rate",
-            "inspect_device#calibration.drift_trend",
-            "inspect_device#light.cumulative_hours"
+            "inspect_device{aspects=profile,device_id=CX-103}#profile.device_id"
           ]
         },
-        "sig": "action=create,actions=['现场复核 CX-103 近 7 天误判样本，重点核对「划痕」类判定是否过严', '调取 2026-11-08 …",
-        "result": "[work_order{action=create,actions=['现场复核 CX-103 近 7 天误判样本，重点核对「划痕」类判定是否过严', '调取 2026-11-08 …}] {\"order_id\": \"WO-20261201-003\", \"status\": \"待处理\", \"deduped\": false, \"assignee_group\": \"工艺/算法组\", \"message\": \"已建单，分派至工艺/算法组\"}",
+        "sig": "action=create,actions=['现场确认 CX-103 具体异常现象与发生时段', '调取最近误判日志与标定记录，判断偏硬件还是偏算法', '…",
+        "result": "[work_order{action=create,actions=['现场确认 CX-103 具体异常现象与发生时段', '调取最近误判日志与标定记录，判断偏硬件还是偏算法', '…}] {\"order_id\": \"WO-20261201-003\", \"status\": \"待处理\", \"deduped\": false, \"assignee_group\": \"工艺/算法组\", \"message\": \"已建单，分派至工艺/算法组\"}",
         "truncated": false,
         "ev_no": 2,
         "turn": 1
@@ -316,8 +213,10 @@
     ]
   },
   "meta": {
-    "commit": "0940604",
-    "code_hash": "6539de28102b",
-    "cases_hash": "cd2b8595b001"
+    "commit": "adcb981",
+    "code_hash": "79fb37d74581",
+    "cases_hash": "8a2ba9258243",
+    "seed_hash": "d64648786219",
+    "grader_hash": "9d77425b0493"
   }
 }

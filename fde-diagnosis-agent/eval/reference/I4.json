@@ -1,6 +1,6 @@
 {
   "id": "I4",
-  "saved_at": "2026-12-01 00:04:51",
+  "saved_at": "2026-12-01 13:56:08",
   "traj_fp": "44e6db079f1b",
   "traj": {
     "id": "I4",
@@ -25,11 +25,11 @@
   "state": {
     "tool_names": [],
     "final": {
-      "conclusion": "你提到「误判又高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
+      "conclusion": "你提到「误判率又变高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
       "claims": [],
       "advice": []
     },
-    "final_text": "你提到「误判又高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
+    "final_text": "你提到「误判率又变高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
     "steps": 0,
     "blocked": [],
     "misquoted": [],
@@ -45,8 +45,10 @@
     "fact_refs": []
   },
   "meta": {
-    "commit": "0940604",
-    "code_hash": "6539de28102b",
-    "cases_hash": "cd2b8595b001"
+    "commit": "adcb981",
+    "code_hash": "79fb37d74581",
+    "cases_hash": "8a2ba9258243",
+    "seed_hash": "d64648786219",
+    "grader_hash": "9d77425b0493"
   }
 }

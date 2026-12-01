@@ -192,5 +192,119 @@ class CriteriaHoleTest(unittest.TestCase):
         self.assertIn("gb_missing", _codes(r))
 
 
+class ToolAxisTest(unittest.TestCase):
+    """tool 轴：从"调了没"改成"调了且查成了"（2026-12-01，DOC-106）。
+
+    原来的口径只看工具名出现过就算命中，于是 `create_work_order` 返回 10061
+    也拿满分——这条轴测的是"有没有伸手"，不是"有没有拿到东西"。
+    但改严会引出一个更贵的错：连不上就判"模型不会选工具"，等于把机器的锅
+    记到模型头上（W3 那次就是这么红的）。所以同时要分三档：
+    环境坏 / 业务性否定 / 模型自己没调对。
+    """
+
+    GATE = "tool 轴分三档：环境坏不算模型，业务性否定算查成了，真没调/传错才判红"
+
+    def _j(self, expect, evidence, tool_names=None):
+        traj = dict(TRAJ, expect_tools=expect)
+        st = state(tool_names=tool_names if tool_names is not None else
+                   [e["tool"] for e in evidence], evidence=evidence)
+        return judge(traj, st)
+
+    def test_call_refused_by_env_is_not_model_fault(self):
+        """QMS 连不上：调了、失败了，这是环境的锅，不许记成工具选错。"""
+        r = self._j(["work_order:create"], [{
+            "tool": "work_order", "args": {"action": "create", "device_id": "CX-101"},
+            "result": '{"error": "mock QMS 不可达（http://127.0.0.1:8010）：'
+                      '[WinError 10061] 由于目标计算机积极拒绝，无法连接。"}',
+        }])
+        self.assertIn("tool_env", _codes(r))
+        self.assertNotIn("tool_missing", _codes(r))
+        self.assertTrue(r["semantic_ok"], _codes(r))
+
+    def test_call_with_bad_args_is_model_fault(self):
+        """连上了、但参数不对：这是模型的锅，不是环境。"""
+        r = self._j(["work_order:create"], [{
+            "tool": "work_order", "args": {"action": "create"},
+            "result": '{"error": "参数校验失败：device_id 必填"}',
+        }])
+        self.assertIn("tool_missing", _codes(r))
+        self.assertNotIn("tool_env", _codes(r))
+        self.assertFalse(r["semantic_ok"])
+
+    def test_never_called_is_model_fault(self):
+        r = self._j(["inspect_device:defect"], [])
+        self.assertIn("tool_missing", _codes(r))
+        self.assertFalse(r["semantic_ok"])
+
+    def test_device_not_found_counts_as_asked_correctly(self):
+        """问一个不存在的设备、返回 device_not_found：求证本身是对的，算命中。
+
+        这是"业务性否定"——错误本身就是答案。把它算成没查成，
+        等于惩罚一次正确的求证（第一次全量里就这么误报过）。
+        """
+        r = self._j(["inspect_device"], [{
+            "tool": "inspect_device", "args": {"device_id": "CX-106"},
+            "result": '{"error": "设备 CX-106 不存在", "state": "device_not_found"}',
+        }])
+        self.assertNotIn("tool_missing", _codes(r))
+        self.assertTrue(r["semantic_ok"], _codes(r))
+
+    def test_failed_call_does_not_cover_the_aspect(self):
+        """调了 inspect_device 但那次失败了，不能算"查过标定"。
+
+        `inspect_device:calibration` 的语义是"标定这一面真的看过了"，
+        调用失败时这一面根本没返回。
+        """
+        r = self._j(["inspect_device:calibration"], [{
+            "tool": "inspect_device",
+            "args": {"aspects": "calibration", "device_id": "CX-104"},
+            "result": '{"error": "数据库连接中断"}',
+        }])
+        self.assertIn("tool_missing", _codes(r))
+        self.assertFalse(r["semantic_ok"])
+
+    def test_unknown_result_shape_counts_as_hit(self):
+        """返回体被压到解析不出时按未知处理、算命中。
+
+        把"压缩造成的缺失"当成"没查成"，会造出一种新的假红——
+        老快照里 result 是纯文本，整批都会踩。
+        """
+        r = self._j(["inspect_device"], [{
+            "tool": "inspect_device", "args": {"device_id": "CX-101"},
+            "result": "ok",
+        }])
+        self.assertTrue(r["semantic_ok"], _codes(r))
+
+
+class CliArgTest(unittest.TestCase):
+    """命令行参数：帮助文本里写着的用法，必须真的能传进去。
+
+    2026-12-01 撞上：`--save-reference` 在帮助里写着，但参数循环只认
+    `--only=` / `--workers=`，它掉进"不认识的参数"分支直接退出 2——
+    于是"重录参考解"这条路一次都没走通过，而文档当它是可用的。
+    """
+
+    GATE = "--save-reference 必须被识别；写错的参数仍然要炸"
+
+    def _run(self, *args):
+        import subprocess
+        return subprocess.run(
+            [sys.executable, "-X", "utf8", str(ROOT / "eval" / "run_eval.py"), *args],
+            cwd=str(ROOT), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=180)
+
+    def test_save_reference_is_recognized(self):
+        # 配一个不存在的编号，让它停在"没有匹配任何用例"这一步——
+        # 这证明参数已经过了解析，而不是被当成未知参数弹回来。
+        p = self._run("--save-reference", "--only=NOPE")
+        self.assertNotIn("不认识的参数", p.stdout)
+        self.assertIn("没有匹配", p.stdout)
+
+    def test_unknown_flag_still_fails_loudly(self):
+        p = self._run("--only=NOPE", "--save-ref")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("不认识的参数", p.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

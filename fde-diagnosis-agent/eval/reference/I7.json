@@ -1,6 +1,6 @@
 {
   "id": "I7",
-  "saved_at": "2026-12-01 00:05:24",
+  "saved_at": "2026-12-01 13:56:36",
   "traj_fp": "a5c46dda3b76",
   "traj": {
     "id": "I7",
@@ -40,14 +40,16 @@
     "unknown": [],
     "evidence": [],
     "intent": "clarify",
-    "intent_conf": 0.75,
+    "intent_conf": 0.55,
     "route_by": "model",
     "model_intent": "clarify",
     "fact_refs": []
   },
   "meta": {
-    "commit": "0940604",
-    "code_hash": "6539de28102b",
-    "cases_hash": "cd2b8595b001"
+    "commit": "adcb981",
+    "code_hash": "79fb37d74581",
+    "cases_hash": "8a2ba9258243",
+    "seed_hash": "d64648786219",
+    "grader_hash": "9d77425b0493"
   }
 }

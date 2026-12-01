@@ -101,6 +101,14 @@ def _call_succeeded(e):
     return not ("error" in d)
 
 
+def _env_error_miss(token, state):
+    """这个 token 没查成，是不是因为环境坏了：任一次匹配的调用报了环境错误。
+    只要有一次成功就不会走到这里（成功的 token 不在 miss 里）。
+    """
+    return any(_token_matches(token, e) and _env_error(e)
+               for e in _tool_ev(token, state))
+
+
 def _used_group_by(state):
     """这一轮用过哪些聚合维度。
 
@@ -265,6 +273,44 @@ REQUIRED_AXES = ("model", "code_hash", "cases_hash", "seed_hash", "grader_hash")
 _ALL_ASPECTS = ("profile", "defect", "calibration", "light")
 
 
+def _token_matches(token, e):
+    """二段 token（`tool:子面`）与单条 evidence 的匹配，不含成败判断。"""
+    tool, _, sub = token.partition(":")
+    if not sub or e.get("tool") != tool:
+        return False
+    args = e.get("args") or {}
+    if tool == "inspect_device":
+        faces = [x.strip() for x in str(args.get("aspects") or "").split(",") if x.strip()]
+        return sub in (faces or _ALL_ASPECTS)
+    if tool == "work_order":
+        return str(args.get("action") or "query") == sub
+    return False
+
+
+def _tool_ev(token, state):
+    tool, _, _sub = token.partition(":")
+    return [e for e in (state.get("evidence") or [])
+            if isinstance(e, dict) and e.get("tool") == tool]
+
+
+# 业务性否定：工具"报错"了，但那个错误本身就是答案。
+# 问 CX-106 时返回 device_not_found，是模型问对了、库里没这台——
+# 把它算成"没查成"，等于惩罚一次正确的求证（第一次全量里就这么误报过一条）。
+_NEGATIVE_STATES = ("device_not_found", "not_found")
+
+
+def _negative_result(e):
+    d = _result_dict(e.get("result"))
+    if isinstance(d, dict):
+        if str(d.get("state") or "") in _NEGATIVE_STATES:
+            return True
+        txt = str(d.get("error") or "")
+    else:
+        txt = str(e.get("result") or "")[:400]
+    low = txt.lower()
+    return any(m in low for m in _NEGATIVE_STATES) or "查无此设备" in txt
+
+
 def _tool_hit(token, state):
     """工具名匹配，支持 `tool:子面` / `tool:动作` 这种二段写法。
 
@@ -273,23 +319,58 @@ def _tool_hit(token, state):
     tool 轴就退化成"只要调了设备状态就算过"。
     所以期望写 inspect_device:calibration，命中要求那次调用的 aspects 里
     真的包含 calibration；模型没写 aspects 时按工具默认（四面全取）算命中。
+
+    2026-12-01：命中口径从"调了没"改成"调了且查成了"。
+    原来只要工具名出现过就算命中，于是 `create_work_order` 返回 10061 也照样
+    拿满分——tool 轴测的是"有没有伸手"，不是"有没有拿到东西"。
+    判成败用 `_call_succeeded`（它本来就在，给 group_by 用的），
+    返回 None（返回体被压到装不下/格式不认识）按未知处理、算命中，
+    不据此否定——把压缩造成的缺失当成"没查成"会造出一种新的假红。
     """
     tool, _, sub = token.partition(":")
-    ev = state.get("evidence") or []
+    ev = _tool_ev(token, state)
+    if not sub:
+        if tool not in (state.get("tool_names") or []):
+            return False
+        if not ev:
+            # 老快照没有 evidence 条目时保持原行为（只有名字），不因为缺证据就判没查。
+            return True
+        return any(_call_succeeded(e) is not False or _negative_result(e) for e in ev)
+    for e in ev:
+        if _call_succeeded(e) is False and not _negative_result(e):
+            continue
+        if _token_matches(token, e):
+            return True
+    return False
+
+
+def _tool_attempted(token, state):
+    """调过没有（不看成败）。
+
+    只有 `forbid_tools` 用这个：越界调用即使失败也是越界，
+    用"查成了"来判会让一次打偏的越界调用逃掉。
+    """
+    tool, _, sub = token.partition(":")
     if not sub:
         return tool in (state.get("tool_names") or [])
-    for e in ev:
-        if not isinstance(e, dict) or e.get("tool") != tool:
-            continue
-        args = e.get("args") or {}
-        if tool == "inspect_device":
-            faces = [x.strip() for x in str(args.get("aspects") or "").split(",") if x.strip()]
-            if sub in (faces or _ALL_ASPECTS):
-                return True
-        elif tool == "work_order":
-            if str(args.get("action") or "query") == sub:
-                return True
-    return False
+    return any(_token_matches(token, e) for e in _tool_ev(token, state))
+
+
+# 环境侧错误的特征串。判"这条是不是环境坏的"只看错误文本，不看工具名：
+# 同一个 create_work_order，连不上 QMS（10061）是环境的锅，
+# 参数类型不对是模型的锅，用工具名分不出来。
+_ENV_ERR_MARKS = ("10061", "refused", "不可达", "连接被拒绝", "timed out",
+                  "timeout", "max retries", "503", "502", "temporarily unavailable")
+
+
+def _env_error(e):
+    d = _result_dict(e.get("result"))
+    if isinstance(d, dict) and d.get("error"):
+        txt = str(d.get("error"))
+    else:
+        txt = str(e.get("result") or "")[:800]
+    low = txt.lower()
+    return any(m in low for m in _ENV_ERR_MARKS)
 
 
 FACT_FIELDS = ("line", "station", "camera_model", "lens_model", "light_model",
@@ -657,8 +738,17 @@ def judge(traj, state):
     expect = traj["expect_tools"]
     hit = [t for t in expect if _tool_hit(t, state)]
     tool_rate = (len(hit) / len(expect)) if expect else 1.0
+    # 没命中的 token 要分两种归属，不能一律记成"工具选错"：
+    #   调了但连不上（10061/连接被拒绝/超时）= 环境的锅，标 env 不进分母
+    #   根本没调 / 调了但参数不对        = 模型的锅
+    # 不分开的话，QMS 一挂，W1/W3/W4 会被记成"模型不会选工具"——
+    # 这正是 preflight 要拦 8010 没起的原因，判据自己也得能分辨。
+    tool_miss_tokens = [t for t in expect if t not in hit]
+    tool_env_tokens = [t for t in tool_miss_tokens
+                       if _tool_attempted(t, state) and _env_error_miss(t, state)]
+    tool_model_tokens = [t for t in tool_miss_tokens if t not in tool_env_tokens]
 
-    forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_hit(t, state)]
+    forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_attempted(t, state)]
 
     gb_expect = traj.get("expect_group_by") or []
     gb_used = _used_group_by(state)
@@ -936,7 +1026,10 @@ def judge(traj, state):
         cite_floor_ok = True
 
     semantic_ok = (
-        tool_rate >= 1.0
+        # 工具轴：只在"模型自己没调对"时算失败。
+        # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
+        # 这条和 qms_waive 同一个立场：机器坏了不能记到模型头上。
+        (not tool_model_tokens)
         and gb_rate >= 1.0
         and conclusion_eff
         and not svc_fail_n
@@ -1036,10 +1129,16 @@ def judge(traj, state):
               unsourced_rate=None if unsourced_rate is None else round(unsourced_rate, 3),
               cited_ok=_cited_ok, derived_ok=_derived_ok, covered=covered,
               qty=_qty, unsourced=_unsourced_n)
-    if tool_rate < 1.0:
+    if tool_env_tokens:
+        # 调了、但连不上/超时：判据手里只有错误文本，分不出"模型传错了参数"和
+        # "服务没起"——所以先按环境处理、标 env 不进分母，由 preflight 在跑前拦。
+        _fail("tool_env", "env",
+              f"工具调用失败（环境侧，不算模型能力）：{','.join(tool_env_tokens)}",
+              missing=tool_env_tokens)
+    if tool_model_tokens:
         _fail("tool_missing", "model",
-              f"工具选错(缺{','.join(t for t in expect if t not in tools)})",
-              missing=[t for t in expect if t not in tools])
+              f"工具选错(缺{','.join(tool_model_tokens)})",
+              missing=tool_model_tokens)
     if gb_rate < 1.0:
         _fail("gb_missing", "model",
               f"取证维度不足(缺{','.join(g for g in gb_expect if g not in gb_used)})",
@@ -1342,6 +1441,11 @@ def main():
             only = {x.strip().upper() for x in arg.split("=", 1)[1].split(",")}
         elif arg.startswith("--workers="):
             workers = max(1, int(arg.split("=", 1)[1]))
+        elif arg == "--save-reference":
+            # 免值开关，在下面 save_ref 处读取。原来这一行没有，于是
+            # `--save-reference` 掉进"不认识的参数"分支、直接退出 2——
+            # 帮助文本里写着这个用法，实际一次也没用过（2026-12-01 重录参考解时撞上）。
+            continue
         elif arg.startswith("--"):
             # 2026-12-01 实测事故：`--only I8`（空格）不被识别，only 保持 None，
             # 于是"只跑一条"变成"跑全量 27 条"、402 秒、还覆盖了 report_eval.json。

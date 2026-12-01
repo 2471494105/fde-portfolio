@@ -66,7 +66,8 @@
 
 三句必须一起说，否则这个 100% 会被读成"稳定满分"：
 
-1. **这是一次 `pass@1`，不是稳定性。** 同一套夹具前六轮在 23–24/26 之间摆动；
+1. **单次跑是 `pass@1`，不是稳定性；现在有 k=3 了。** 12-01 晚三轮里语义 / 工具命中 / 维度覆盖 / 结论一次没掉，
+   但引用率 0.973–0.983、覆盖度 0.982–0.991 会晃，报数按区间说。更早同一套 26 条夹具在 23–24/26 之间摆动过；
    拿到 26/26 之前修掉了三条假红（`terminal_claim`、`cite_wrong`、I9 无单可答）。
 2. **`report_20261120_1141_1f5671e.json`（25/26）不能引用**：那次 mock QMS 全程没起，
    W3 那条红是环境——模型自己在结论里写了"工单系统（mock QMS）连接被拒绝"。
@@ -647,7 +648,7 @@ venv\Scripts\python.exe -X utf8 scripts\raise_alerts.py --quiet=22:00-08:00 --no
 venv\Scripts\python.exe -X utf8 scripts\verify_quiet.py
 ```
 
-实测（2026-11-27 13:5x）：dump 91,157 字节、sha256 `94c83dc0…`、六表 60/302/120/40/16/48、工单指纹 `df7c564b4185077b` 与演示基线一致；`verify_backup` V1–V7 全 PASS（截断 dump 与 `.sql` 冒充都拒、`--target=fde_client` 拒、`keep=1` 只剩一份）；`verify_quiet` Q1–Q5b 全 PASS（窗口内「留在投递箱」且无「外发失败」、窗口外真推并清 `deferred`、`2200`/`22.00` 都 `exit 2`）；全仓单测 **603** 条（当日口径；现为 813 条）、`verify_alerts`/`verify_issues`/`verify_patrol` ALL PASS、`verify_schedule` 9 ok。取舍与局限见 `docs/20261127_35_备份与还原.md`（`DOC-77`）与 `docs/20261127_36_静默窗口.md`（`DOC-78`）。
+实测（2026-11-27 13:5x）：dump 91,157 字节、sha256 `94c83dc0…`、六表 60/302/120/40/16/48、工单指纹 `df7c564b4185077b` 与演示基线一致；`verify_backup` V1–V7 全 PASS（截断 dump 与 `.sql` 冒充都拒、`--target=fde_client` 拒、`keep=1` 只剩一份）；`verify_quiet` Q1–Q5b 全 PASS（窗口内「留在投递箱」且无「外发失败」、窗口外真推并清 `deferred`、`2200`/`22.00` 都 `exit 2`）；全仓单测 **603** 条（当日口径；现为 843 条）、`verify_alerts`/`verify_issues`/`verify_patrol` ALL PASS、`verify_schedule` 9 ok。取舍与局限见 `docs/20261127_35_备份与还原.md`（`DOC-77`）与 `docs/20261127_36_静默窗口.md`（`DOC-78`）。
 
 ### 答辩控制台：现场不敲命令（T39）
 
@@ -668,7 +669,7 @@ http://127.0.0.1:8021/demo
 venv\Scripts\python.exe -X utf8 scripts\verify_demo.py   # 在 mock-mes 目录下
 ```
 
-实测（2026-11-27 14:02）：连点两次 202 / 409；巡检按钮 exit 0、日志含「判据 8 道」、台账 `alert_sweep` 记 `ok`；处置清单出 `待处置清单_20261127_1402.csv`（407 行）；非 loopback 与 `FDE_DEMO_OFF=1` 都 403；`verify_console` / `verify_ui` / `verify_problem` 无回归、单测 603 条（当日口径；现为 813 条）。截图 `demo-console-1280.png`。边界与局限见 `docs/20261127_37_答辩控制台.md`（`DOC-79`）。
+实测（2026-11-27 14:02）：连点两次 202 / 409；巡检按钮 exit 0、日志含「判据 8 道」、台账 `alert_sweep` 记 `ok`；处置清单出 `待处置清单_20261127_1402.csv`（407 行）；非 loopback 与 `FDE_DEMO_OFF=1` 都 403；`verify_console` / `verify_ui` / `verify_problem` 无回归、单测 603 条（当日口径；现为 843 条）。截图 `demo-console-1280.png`。边界与局限见 `docs/20261127_37_答辩控制台.md`（`DOC-79`）。
 
 ## 目录
 
@@ -710,8 +711,8 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              部署落点（DOC-92，`deploy/` 的 systemd + Nginx 最小版：19 条自检、SSE 3000 倍差、七条反证）
               架构欠账回顾（DOC-95，三处层内边界 + 四处欠账 + 三步修复序与验收判据）
               修复①记录（DOC-96，校验链搬进 app/graph/claims.py：nodes.py −1,351 行、verify() 27 行、642 全绿）
-              修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 813 条〕、契约单独 0.39 s）
-             00_文档索引.md 是全部文档（`DOC-01`–`DOC-97` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+              修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 843 条〕、契约单独 0.39 s）
+             00_文档索引.md 是全部文档（`DOC-01`–`DOC-112` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 deploy/      交付形态（不是演示脚本）：fde-agent.service（systemd，Restart=on-failure、加固、写权限只开 runs/logs）、
              fde-qms.service（mock QMS 独立成 unit，8010 只绑 127.0.0.1，agent 的 Wants= 目标）、
              fde-agent-nginx.conf（SSE 关缓冲、read_timeout 400s、limit_conn 20 让应用先拒）、
@@ -729,11 +730,11 @@ w0/          W0 模型选型验证（独立于主链路，刻意不套框架）
 
 1. **数据是造的**，`random.Random(42)` 确定性生成；相机/控制器型号是真的（Cognex In-Sight 2800 系列、
    Keyence CV-X450 + CA-H200CX、CA-DC21E），告警码与额定寿命是仿真实格式自编，没有抄任何厂商手册原文
-2. **27 条样本量小，且单次全量的数字只是 `pass@1`**：有整份全量基线（27/27、345.5 s、四轴齐全，
-   `adcb981` / `79fb37d74581`，库健康检查 `status: ok`），同一套夹具历史上在 23–24/26 之间摆动过，
+2. **27 条样本量小，单次全量只是 `pass@1`**：当前基线是 12-01 晚的 `1841`（27/27、383.5 s、四轴齐全，
+   `ca0e855` / `79fb37d74581`，库健康检查 `status: ok`），同一套夹具历史上在 23–24/26 之间摆动过，
    所以不能对外说"稳定 100%"。上一版引用的 11-29 那份 `81d8ebe` 是脏库假绿，已作废不再引用。
-   稳定性现在靠 `eval\trials.py --n=3` 报 `pass^k`：同一份夹具连跑 3 轮、每轮之间复位库，
-   报"3 轮全过"的比例，并在报告里列出抖动（`flaky`）与稳定红（`stable_red`）两份名单。
+   稳定性目前是**整批跑三遍（k=3）**：能力四轴三轮不动、引用类 0.97–0.99（DOC-112）。
+   注意这不是 `pass^k`——`pass^k` 指同一题连跑 k 次都过，那条路是 `eval\trials.py --n=3`，全量还没跑过。
 3. **H5 曾经稳定失败，已于 2026-11-19 修掉**：用户说"是不是阈值太严"，模型当时接受这个前提、
    只在算法侧取证，没查标定（`drift_mm=0.42` 就在返回里）、也没按天看（11-07 是 15.4%，11-08 跳到 63.2%）。
    修法是在 `query_defect_log` 的工具描述里加两条约束（时间线是必查维度、用户带来的猜测不构成证据），

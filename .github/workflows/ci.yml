@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 846 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 848 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 846 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 848 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -160,3 +160,11 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/audit_gates.py
+      # DOC-113 的修法（撤掉重复的措辞尺）要有人守：同一个用例不许既要求
+      # 「结构事实=查无」又要求「结论里写不在台账」。默认口径就红，不设 --strict——
+      # 现在基线 0 条，新增一条即回归（反证：给 I3 注回 final_keywords 会红）。
+      - name: 一条用例不许用两把尺子判同一件事
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_dual_rulers.py

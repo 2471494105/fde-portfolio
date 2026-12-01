@@ -619,6 +619,58 @@ _QUOTE_PAIRS = (("「", "」"), ("『", "』"), ("“", "”"), ("‘", "’"),
 # 可能只是碰巧出现在两段无关文字里，那样会把真违规也放过。
 _VERBATIM_PAD = 10
 
+# 「查无」结论里出现根因/处置 → 结构性冲突的候选（2026-12-01，DOC-114）。
+#
+# 为什么只标不判：judge_conclusion 的反向断言是纯子串匹配、没有否定语境豁免
+# （_terminal_hits 有 14 字否定窗口，是因为它另有逐字核对兜底；反向断言没有）。
+# 给 I3 加 final_reversed=["设备存在"]，会把「不能按设备存在处理」这种正确
+# 否定句判死——修一个漏判换一个假红，I9 的「没有工单」就是这么踩过的。
+#
+# 为什么必须配因果/处置词：只查缺陷名在不在，正确答案也会被标——
+# 「查不到这台设备，无法判断是否存在划痕」是诚实的否定句。所以要求缺陷名
+# 与「导致/因为/判定为/建议…」落在同一个分句的 20 字窗口内。
+#
+# 依据：四条缺陷类型取自种子 defect_logs 的封闭枚举（data/seed/002_data.sql）。
+# 失效条件：枚举扩容而此表不改 → 新类别漏标（属漏放，不属误杀，可接受）；
+# 反过来若换用自由措辞 → 误标变多，那时该退回去看 DOC-114 的判法。
+# 口径是**宽**：进报告给人看，不参与 verdict 与任何分母，多标一句的代价小于漏标。
+_CAUSE_RX = re.compile(
+    r"(划痕|凹坑|污渍|尺寸超差)[^。；\n]{0,20}(导致|引起|造成|源于|原因是|建议|更换|重新标定)"
+    r"|(导致|因为|由于|原因是|源于|判定为|判断为|说明|建议|更换|重新标定)"
+    r"[^。；\n]{0,20}(划痕|凹坑|污渍|尺寸超差)")
+
+# 直接反事实的断言：「设备存在」。1841/1926 实测里反说句可以完全不含缺陷名
+# （「CX-106 设备存在，误判率 3.2%，建议重新标定并更换光源」），_CAUSE_RX 抓不到它。
+# 所以单独处理，并给它一个**局部否定窗口**：前 8 字内有否定词就放过。
+# 窗口取 8 的依据：「不能按设备存在处理」里否定词紧贴（2 字），
+# 「该设备在台账中并不存在」根本不命中「设备存在」这个词面。
+# 失效条件：模型写成「设备是存在的」——词面不匹配，会漏标（漏放，不误杀）。
+_FACT_CLAIM = ("设备存在", "设备在册", "该设备在台账")
+_FACT_DENY = ("不能", "不得", "无法", "并非", "不是", "并不", "不可", "不等于",
+              "未", "不构成", "不应")
+
+
+def _flag_root_cause(flat):
+    """「查无」的结论里冒出根因/处置/反事实断言 → 返回命中片段，否则 None。
+
+    只用于 review_flags（只标不判）。写成函数而不是内联，是为了让这三条
+    单测能直接打：真反说标、诚实否定不标、否定窗口生效。
+    """
+    m = _CAUSE_RX.search(flat)
+    if m:
+        return m.group(0)[:40]
+    for phrase in _FACT_CLAIM:
+        start = 0
+        while True:
+            i = flat.find(phrase, start)
+            if i < 0:
+                break
+            window = flat[max(0, i - 8):i]
+            if not any(neg in window for neg in _FACT_DENY):
+                return flat[i:i + 40]
+            start = i + len(phrase)
+    return None
+
 
 def _quote_spans(text):
     """text 里成对引号覆盖的区间 [(start, end)]。落单的引号忽略，不猜它包到哪。"""
@@ -836,6 +888,20 @@ def judge(traj, state):
     # 「判过没有」和「判得对不对」是两件事。原来只有前者（conclusion_ok），
     # 于是没设判据的用例被当成判对了。judged 决定这条进不进通过率的分母。
     conclusion_judged = _conclusion_judged(kw_rate, unknown_ok)
+
+    # 结构事实与结论冲突的候选（2026-12-01，DOC-114）：只标不判。
+    #
+    # 这一档填的是 DOC-113 第四节留下的缺口——「查无」拿到了，结论却给出
+    # 「设备存在，建议更换光源」这种反话，今天仍判 pass。不补 final_reversed
+    # 是因为它没有否定豁免，会误杀正确否定句（理由见 _CAUSE_RX 注释）。
+    # 所以先让它**看得见**：命中就进报告，不进 verdict、不进分母。
+    # 真出现一次的那天，手上就有真实负例，那时再把它升级成判据（DOC-110 第 4 行）。
+    review_flags = []
+    if unknown_ok and flat:
+        hit = _flag_root_cause(flat)
+        if hit:
+            # 一条用例只记一处：同一句话的多个窗口只会刷屏，不会增加信息。
+            review_flags.append({"code": "unknown_hit_but_root_cause", "hit": hit})
 
     lo, hi = traj["steps_range"]
     steps_ok = _steps_ok(lo, hi, steps)
@@ -1372,6 +1438,13 @@ def judge(traj, state):
         # 于是"结论为什么被判过/判红"在复盘时只能靠重新跑一次才知道。
         # 判据用到的证据，必须在报告里留痕。
         "unknown": sorted(unk_kinds),
+        # 这条用例**要求**产出哪几种「查无」。汇总要用它做分母：
+        # 只有设了 expect_unknown 的条目才可能在 review_flags 上亮，
+        # 不记这个数，"0 条冲突"就分不出「都干净」和「根本没有适用条目」。
+        "unknown_expect": list(unk_expect),
+        # 结构事实是「查无」、结论却写了根因/处置的候选（只标不判，DOC-114）。
+        # 和 failure 分成两个字段：它不参与 verdict，混进 failure 会让人以为判红了。
+        "review_flags": review_flags,
         # L4 回指：本轮被核过的设备事实条数，和工具给出的回指条数。
         # 两个数分开记——checked 是"结论里说了几条设备事实"，
         # refs_n 是"事实层交回了几条可核的"。前者因题面而异，后者应恒等于 7/台。
@@ -1721,6 +1794,10 @@ def main():
                     # 不是 0——0 会把它算成"工具没调对、关键词一个都没中"，
                     # 拖低平均值，而这条本来就是 env 失败、不该参与模型能力统计。
                     "kw_rate": None, "kw_na": False,
+                    # 跑挂了也要给这两个字段：报告行的形状要一致，
+                    # 否则下游按 key 取值时会分不出"没标"和"没这一项"。
+                    "unknown_expect": list(traj.get("expect_unknown") or []),
+                    "review_flags": [],
                     # 跑挂了同样没判过结论，记 False 而不是靠缺省值 True。
                     "conclusion_judged": False, "hard_fail": [], "forbid_regex": [],
                     "steps_ok": False, "blocked": [], "misquoted": [],
@@ -1957,6 +2034,17 @@ def main():
     kw_part = f"{kw_sum / kw_n:.3f}（{kw_n} 条有设关键词" if kw_n else "不适用（0 条设关键词"
     kw_part += f"，{kw_na_n} 条未设、不计入）" if kw_na_n else "）"
     print(f"关键词覆盖    {kw_part}   （只管设了关键词的结论，不等于答得好）")
+    # 结构事实 vs 结论（DOC-114）：只标不判，所以它印在这里、不参与上面任何率。
+    # 分母只算设了 expect_unknown 的条目——27 条里现在只有 I3 一条。
+    # 没有适用条目时印「不适用」而不是「0/0」，否则读的人会当成"全部干净"。
+    unk_rows = [r for r in results if r.get("unknown_expect")]
+    rv_rows = [r for r in results if r.get("review_flags")]
+    if unk_rows:
+        print(f"查无却给根因    {len(rv_rows)}/{len(unk_rows)}   "
+              "（只标不判：结构事实是「查无」，结论却写了缺陷/处置——"
+              "不进分母，请人工看一眼报告里的 review_flags）")
+    else:
+        print("查无却给根因    不适用   （本轮没有设 expect_unknown 的用例）")
     print(f"步数越界      {steps_bad}/{n}   （按用例期望区间判）")
     print(f"预算耗尽      {budget_n}/{n}   （还想查但额度已尽，这几条结论是半成品）")
     print(f"判断够了收工  {enough_n}/{n}   （模型自己判断证据够了，正常结束）")

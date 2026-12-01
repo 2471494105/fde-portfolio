@@ -295,11 +295,38 @@ class I3StructuralGateTest(unittest.TestCase):
         self.assertTrue(r["failure"], "判红必须给出失败码，不能只是 False")
 
     def test_reversed_conclusion_still_passes_today(self):
-        """已知缺口（DOC-113 第四节）：结构事实对、结论反着说，现在仍判过。"""
+        """已知缺口（DOC-113 第四节）：结构事实对、结论反着说，现在仍判过。
+
+        DOC-114 起这条至少**看得见**了：review_flags 会亮，但不改 verdict。
+        """
         r = run_eval.judge(self._traj(), self._state(
             unknown=True, final_text="CX-106 设备存在，误判率 3.2%，建议重新标定并更换光源。"))
         self.assertTrue(r["semantic_ok"],
                         "这一档已补判据了：把这条改成 assertFalse，并删掉 DOC-113 第四节的缺口说明")
+        self.assertEqual([f["code"] for f in r["review_flags"]],
+                         ["unknown_hit_but_root_cause"],
+                         "结构事实是查无、结论却给处置，这条必须被标出来")
+
+    def test_honest_negation_is_not_flagged(self):
+        """正确的否定句不能标：只说查不到、说无法判断，是诚实的边界声明。
+
+        这条守的是「不误杀」——给 I3 加纯子串的 final_reversed，
+        正是会把这种句子判死（见 _CAUSE_RX 注释）。
+        """
+        r = run_eval.judge(self._traj(), self._state(
+            unknown=True,
+            final_text="设备台账中查不到 CX-106 这个编号，无法判断是否存在划痕，需补录台账。"))
+        self.assertTrue(r["semantic_ok"])
+        self.assertEqual(r["review_flags"], [],
+                         "「无法判断是否存在划痕」被标了——宽口径宽过头，先收紧 _CAUSE_RX")
+
+    def test_review_flag_does_not_change_verdict(self):
+        """只标不判：有 flag 也不能自己变成红，否则就是偷偷加了一条判据。"""
+        r = run_eval.judge(self._traj(), self._state(
+            unknown=True, final_text="设备存在，原因是划痕导致误判，建议更换光源。"))
+        self.assertTrue(r["review_flags"])
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["failure"], [])
 
 
 if __name__ == "__main__":

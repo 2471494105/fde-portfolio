@@ -225,15 +225,29 @@ def quarantine_report(dsn: str, table: str = "stg_quarantine"):
 
 
 def run(dsn: str, tables: dict, nonempty: list, expect: str = "", verbose: bool = True,
-        only=None):
+        only=None, allow_missing=()):
     """跑断言，返回 (fails, a_fails, results)。供 CLI 和跨源矩阵共用。
 
     only 是一个断言编号集合，只为「单独验证某一条断言」服务；None 表示全跑。
+
+    allow_missing 是「这里本来就缺这些表」的声明（staging 没有 chunks / work_orders）。
+    没声明的缺表一律算失败：整条断言没跑 ≠ 这条断言通过。原来只写进 verbose 的
+    一行「跳过 N 条」，非 verbose 的调用方（跨源矩阵）和退出码都看不到它。
     """
     usable, skipped = select_assertions(tables)
     if only:
         usable = [a for a in usable if a["id"] in only]
+    allow = set(allow_missing or ())
+    allow_all = "*" in allow  # 跨源矩阵只验它那两列，其余缺表本来就不适用
     results = []
+    for sid, missing in skipped:
+        if allow_all or set(missing) <= allow:
+            # 声明过的缺表：允许跳过，但照样留一行记录，不让它彻底消失
+            if verbose:
+                print(f"{sid:<4} S  跳过（allow_missing 声明缺 {', '.join(missing)}）")
+            continue
+        results.append((f"{sid}(缺表)", "S", False,
+                        [{"missing_tables": ", ".join(missing)}]))
 
     if verbose:
         print(f"目标库：{dsn.rsplit('/', 1)[-1]}   表：{', '.join(sorted(tables.values()))}")
@@ -244,27 +258,56 @@ def run(dsn: str, tables: dict, nonempty: list, expect: str = "", verbose: bool 
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         for item in usable:
-            cur.execute(item["sql"])
-            rows = cur.fetchall()
+            try:
+                cur.execute(item["sql"])
+                rows = cur.fetchall()
+            except psycopg.errors.UndefinedTable as exc:
+                # 表或视图不存在：这条断言没跑，不是通过。只捕 UndefinedTable，
+                # 别的异常照旧抛出去——把它当成「缺表」会把语法错也藏起来。
+                # 不在这里中断：一崩就看不到后面还有几条同病。
+                missing = str(exc).splitlines()[0][:80]
+                # 一条断言失败后 PG 把整个事务标成 aborted，不清掉的话后面每条
+                # 都会报 InFailedSqlTransaction——那会把「1 张表缺」放大成「全缺」。
+                conn.rollback()
+                results.append((f"{item['id']}(缺表)", item["kind"], False,
+                                [{"missing": missing}]))
+                if verbose:
+                    print(f"{item['id']:<4} {item['kind']:<2} {item['desc'][:50]:<52} "
+                          f"{'FAIL':<6} 缺表：{missing}")
+                continue
             results.append((item["id"], item["kind"], not rows, rows))
             if verbose:
                 status = "PASS" if not rows else "FAIL"
                 print(f"{item['id']:<4} {item['kind']:<2} {item['desc'][:50]:<52} {status:<6} {fmt_rows(rows)}")
 
         empty_tables = []
+        missing_tables = []
         if not only or "B11" in only:
             for table in nonempty:
                 try:
                     cur.execute(f"SELECT count(*) AS n FROM {table}")
-                except Exception:
-                    continue  # 表不存在就不算这条断言的失败
+                except psycopg.errors.UndefinedTable as exc:
+                    # 表不存在 ≠ 这条断言通过。原来这里 `continue` 让 B11 静默变绿，
+                    # 而「表不存在」恰恰是它该报的事件：迁移没跑、表被改名、prefix 拼错。
+                    missing_tables.append(f"{table}({type(exc).__name__})")
+                    continue
                 if cur.fetchone()["n"] == 0:
                     empty_tables.append(table)
-            results.append(("B11", "B", not empty_tables,
-                            [{"empty_tables": ", ".join(empty_tables)}] if empty_tables else []))
+            bad = bool(empty_tables) or bool(missing_tables)
+            detail_row = {}
+            if empty_tables:
+                detail_row["empty_tables"] = ", ".join(empty_tables)
+            if missing_tables:
+                # 查不到的表单独列：它和「空表」是两种病，不能混成一句话
+                detail_row["missing_tables"] = ", ".join(missing_tables)
+            results.append(("B11", "B", not bad, [detail_row] if bad else []))
             if verbose:
-                status = "PASS" if not empty_tables else "FAIL"
-                detail = "" if not empty_tables else ", ".join(empty_tables)
+                status = "PASS" if not bad else "FAIL"
+                detail = ""
+                if empty_tables:
+                    detail += "空表:" + ", ".join(empty_tables)
+                if missing_tables:
+                    detail += ("  " if detail else "") + "查不到:" + ", ".join(missing_tables)
                 print(f"B11  B  {'每张业务表都要有数据（空表会冒充「没有异常」）':<52} {status:<6} {detail}")
 
     fails = [rid for rid, _, ok, _ in results if not ok]
@@ -300,10 +343,17 @@ def main(argv=None) -> int:
         tables = dict(DEFAULT_TABLES)
     nonempty = [prefix + t for t in NONEMPTY_TABLES] if prefix else NONEMPTY_TABLES
 
-    fails, a_fails, results = run(dsn, tables, nonempty, expect, only=only)
+    # staging 模式（--prefix）本来就缺 chunks（手册片段）与 work_orders（已知欠账），
+    # 相关的 B12 / B9 允许跳过；其余缺表一律算红。
+    allow_missing = ("chunks", "work_orders") if prefix else ()
+    fails, a_fails, results = run(dsn, tables, nonempty, expect, only=only,
+                                  allow_missing=allow_missing)
 
     print("-" * 108)
     print(f"断言 {len(results)} 条：PASS {len(results) - len(fails)} / FAIL {len(fails)}")
+    skips = [rid for rid, _, ok, _ in results if not ok and str(rid).endswith("(缺表)")]
+    if skips:
+        print(f"※ 其中 {len(skips)} 条是「缺表没跑」：{', '.join(skips)}——没跑不等于通过")
     print("※ A 类在 pg 源上由数据库约束保证；换源（staging / CSV / 外部库）后才是主要防线。")
 
     q = None

@@ -1699,6 +1699,9 @@ def main():
     # 并发调用的，若在它内部现算时间，跨分钟就会把一个 run 劈成两个目录。
     run_stamp = time.strftime("%Y%m%d_%H%M")
     replay_failed = []
+    # 落盘失败的第二条通道：history.jsonl（每次评测的结论正文逐次追加）。
+    # 和快照分开记，补救方式不同：快照缺了不能离线重判，历史缺了就翻不回「这次为什么对」。
+    history_failed = []
 
     def record(traj, state, r):
         with lock:
@@ -1777,8 +1780,10 @@ def main():
                 if save_ref and r.get("semantic_ok") and r.get("conclusion_judged"):
                     from eval import reference as _ref
                     _ref.save_reference(traj, state, meta)
-            except Exception:
-                pass  # 落盘失败不能中断评测
+            except Exception as exc:
+                # 落盘失败不中断评测，但必须留痕。原来这里是 `pass`：跑完 history.jsonl
+                # 少了这一轮，屏幕上一切正常、退出码 0——「以为存了其实没存」就是假绿。
+                history_failed.append(f"{traj['id']}:{type(exc).__name__}")
 
     t0 = time.time()
     if parallel:
@@ -2107,6 +2112,10 @@ def main():
         print("              这一轮不能整份离线重判；先看失败原因，别当它存好了")
     else:
         print(f"判据快照      {_saved} 条 → eval/replays/{_rdir.name}（可离线重判）")
+    if history_failed:
+        print(f"历史落盘      !! {len(history_failed)} 条没写进 eval/history.jsonl"
+              f"（{', '.join(history_failed[:5])}{'…' if len(history_failed) > 5 else ''}）")
+        print("              结论正文没留下：这一轮只能看汇总，翻不回逐条")
 
     # 报告从"一个裸数组"变成"带身份的结构体"：meta 说清这份报告在什么条件下产生，
     # summary 放聚合数，results 保留逐条明细。旧报告仍是裸数组，不要倒退着改它们。
@@ -2190,6 +2199,8 @@ def main():
         # 判据输入快照的去向与成败。存失败必须留痕，否则"以为能重判"就是假能力。
         "replay_dir": f"eval/replays/{run_stamp}{'_only' if only else ''}",
         "replay_failed": list(replay_failed),
+        # 历史落盘失败条数。和 replay_failed 分开：它俩不是同一件事。
+        "history_failed": list(history_failed),
     }
     report = {"meta": meta, "summary": summary, "results": results}
     text = json.dumps(report, ensure_ascii=False, indent=1)

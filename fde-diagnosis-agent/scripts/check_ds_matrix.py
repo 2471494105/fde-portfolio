@@ -267,7 +267,8 @@ def probe_client_dirty(conn) -> dict:
         n_dev = cur.fetchone()["n"]
         cur.execute("SELECT count(*) AS n FROM stg_defect_logs")
         n_logs = cur.fetchone()["n"]
-    fails, a_fails, _ = cdc.run(DSN, STG_TABLES, STG_NONEMPTY, verbose=False)
+    fails, a_fails, _ = cdc.run(DSN, STG_TABLES, STG_NONEMPTY, verbose=False,
+                                allow_missing=("*",))
     truncate_stg(conn)
     conn.commit()
     return {
@@ -341,7 +342,8 @@ def main(argv=None) -> int:
                 cur.execute("SELECT count(*) AS n FROM stg_devices")
                 n_dev = cur.fetchone()["n"]
 
-            fails, a_fails, _ = cdc.run(DSN, STG_TABLES, STG_NONEMPTY, verbose=False)
+            fails, a_fails, _ = cdc.run(DSN, STG_TABLES, STG_NONEMPTY, verbose=False,
+                                allow_missing=("*",))
             b_fails = sorted(set(fails) - set(a_fails))
             summary.append((name, n_dev, n_logs, b_fails, sorted(set(a_fails))))
 

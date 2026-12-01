@@ -221,7 +221,7 @@ reasoning token 计入 `max_tokens`——`max_tokens=700` 时 `content` 长度 0
 本项目现在不设 `max_tokens` 所以没踩上，将来谁要加输出上限，先回来读这一行。
 
 ```powershell
-# 0. clone + 虚拟环境（venv/ 在 .gitignore 里，仓库不带，必须自己建）
+# 0. 虚拟环境（venv/ 在 .gitignore 里，仓库不带，必须自己建）
 python -m venv venv
 & venv\Scripts\python.exe -m pip install -r requirements.txt
 

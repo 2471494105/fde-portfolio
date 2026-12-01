@@ -24,6 +24,15 @@ CI 的 `numbers` job 跑同一条命令。
 口径主要是 `summary` 里没有、只能从逐条明细加总的那些（`fact_checked`、`fact_refs_n`、
 `quote_ok`）：它们现在也写进 `summary` 了，就是为了不再有人去「找个数顶替」。
 
+**它会打一行 `[warn]`：报告里的词数 ≠ 当前题表。** 那不是故障，是「改过判据、还没重跑全量」
+的合法中间态。三条路，没有第四条：
+
+1. 接受它，并在这份 DOC 里写明「报告未重跑、首页数字滞后一拍」；
+2. 夜里跑一次全量，warn 自己消失；
+3. **不许为了消 warn 去改报告里的数字**——那正是这道闸存在的理由。
+
+失效条件：这行 warn 跨过了一次全量还在，说明全量根本没跑；那时该红的是「27×3 未跑」这条欠账。
+
 ## 二、指标的中文定义在代码里，不在嘴里
 
 `fde-diagnosis-agent/eval/metrics_glossary.py` 是唯一来源：每个字段有中文名（≤12 字）、
@@ -76,6 +85,7 @@ README 里两类数字要分开处理：
 ```powershell
 cd fde-diagnosis-agent
 .\venv\Scripts\python.exe -X utf8 -m unittest discover -s tests   # 全量单测
+.\venv\Scripts\python.exe -X utf8 eval\check_verdict.py           # 动过判据/夹具就跑这个
 cd ..
 .\fde-diagnosis-agent\venv\Scripts\python.exe -X utf8 fde-diagnosis-agent\scripts\check_readme_numbers.py
 .\fde-diagnosis-agent\venv\Scripts\python.exe -X utf8 fde-diagnosis-agent\scripts\check_docs_index.py
@@ -94,4 +104,20 @@ cd ..
 - 「基本没问题」——要么给数，要么说没测。
 - 「再多跑几轮就能到 100%」——没跑就不推演。
 - 「这条不影响主流程」——影响与否由判据说，不由人判。
-- 「27/27」旁边必须带「单次，不是稳定性」。
+- 「27/27」旁边必须带「单次，不是稳定性」
+
+## 九、加一道闸之前，先找有没有现成的那道
+
+2026-12-01 又踩了一次：看见首页闸不比对「报告 vs 当前题表」，就动手重新写一遍。
+函数早就在脚本里（`current_bank_words` / `report_vs_bank`），连 4 条看守测试都齐了。
+多写的那一份不会更可靠，只会让单测从 813 变 817，再逼着去改首页的数。
+
+以后冒出「我要加个检查 / 告警 / 断言」的念头，先搜两遍再动手：
+
+```powershell
+Select-String -Path fde-diagnosis-agent\scripts\*.py  -Pattern "词数|bank|drift|warn"
+Select-String -Path fde-diagnosis-agent\tests\test_*.py -Pattern "bank|drift|warn"
+```
+
+找到了就先用它、先信它；只有它确实没接线（函数写好了但 `main()` 没调）才补接线——
+补接线比重写一遍有用，而且不会动单测总数。**「我刚才加了个东西」要先证明它原来不在。**。

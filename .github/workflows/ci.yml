@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 848 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 851 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 848 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 851 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -64,7 +64,7 @@ jobs:
   # 2026-11-30 补：结论层夹具原来只写在本机、没进任何自动路径，等于闸装了没拉线。
   grader:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: fde-diagnosis-agent
@@ -94,6 +94,15 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python eval/reference.py --verify
+      # 变异表：把每条闸真弄坏一次，看它红不红。每一条都先跑控制组（不改时必须绿），
+      # 再改**副本**、断言退出码非零且红在预期那一处。工作区一个字都不动。
+      # 为什么放在这个 job：表里有要 import 运行模块的闸（结论/引用夹具），
+      # gates job 不装依赖，放那儿跑不起来。
+      - name: 变异表（每条闸都要真红过一次）
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/prove_gates.py
 
   # 文档索引闸：标题篇数 / 表格行数 / docs 里的文件数，三方必须一致。
   # 为什么值得单独一个 job：索引唯一的职责是回答「哪篇能信」，而它骗过一次人
@@ -142,8 +151,8 @@ jobs:
   # 闸的门面：43 个 check_/verify_ 脚本，每个都必须有非零出口，且要能说清"怎么被证明会红"。
   # 为什么值得单独一个 job：单测、契约、判据、索引、数字五关都在看"结果对不对"，
   # 没有一关在看"闸本身还是不是闸"。节点 3 就是这么发现 3 个脚本算完只 print 的。
-  # 它不做什么：不判反证句缺失（那要逐条读脚本，只列清单）；不报"单测是否间接跑到"，
-  # 名字对不上，静态看不出来就别猜。纯标准库、无依赖，一秒。
+  # 它不做什么：默认不判「没进变异表」为红（44 个里 5 个有条目，--strict 才红），
+  # 只列清单；不报"单测是否间接跑到"，名字对不上，静态看不出来就别猜。纯标准库、无依赖，一秒。
   gates:
     runs-on: ubuntu-latest
     timeout-minutes: 2

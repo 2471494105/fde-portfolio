@@ -8,7 +8,9 @@
 这里不连库、不调模型，只喂坏样本。
 """
 
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -188,6 +190,47 @@ class CiStaleCountTest(unittest.TestCase):
     def test_absent_sentence_is_silent(self):
         # 没写这句就不管——这是注释，不是契约；但不能因为它不在就报错
         self.assertEqual(crn.ci_stale_counts("# 跑单测\nrun: python -m unittest", 832), [])
+
+
+# ============================ 变异表（G 类） ============================
+# 「每条闸都证明过会红」现在靠的是 prove_gates.py 的 TABLE。表自己也会坏：
+# 条目缺字段、名字重复、变异函数名写错、或某个 mutate 根本没改到文件。
+# 这里只钉表的结构与「没改到就炸」，真跑闸（控制组 + 变异组）在 CI 的 grader job。
+
+import prove_gates as pg  # noqa: E402
+
+
+class ProveTableTest(unittest.TestCase):
+    def test_entries_are_complete_and_unique(self):
+        names = [e["name"] for e in pg.TABLE]
+        self.assertEqual(len(names), len(set(names)), f"条目名重复：{names}")
+        for e in pg.TABLE:
+            for k in ("name", "gate", "args", "touch", "stdout", "why"):
+                self.assertIn(k, e, f"{e.get('name')} 缺字段 {k}")
+            self.assertIn(e["touch"], pg._MUTATORS, f"{e['name']} 指向不存在的变异函数")
+            self.assertTrue((pg.REPO / e["gate"]).exists(), f"{e['gate']} 不存在")
+
+    def test_mutation_that_does_not_land_is_loud(self):
+        # 2026-12-01 两次假绿都是 str.replace 没匹配上、文件一个字没改。
+        # _mutate_text 必须在「没改到」时炸，而不是安静返回原文。
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            p = tmp / "x.txt"
+            p.write_text("alpha", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                pg._mutate_text(p, r"beta", "gamma", "测试用")
+            pg._mutate_text(p, r"alpha", "gamma", "测试用")
+            self.assertEqual(p.read_text(encoding="utf-8"), "gamma")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_audit_reads_the_same_set(self):
+        proven, note = ag.proven_gates()
+        self.assertEqual(note, "", f"变异表读不出来：{note}")
+        self.assertEqual(proven, set(pg.proven_gate_names()))
+        missing, why = ag.proven_gates(Path("不存在的表.py"))
+        self.assertEqual(missing, set(), "表不在时必须返回空集，不能假装全都有")
+        self.assertIn("找不到", why)
 
 
 if __name__ == "__main__":

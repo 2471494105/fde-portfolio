@@ -1,0 +1,349 @@
+# -*- coding: utf-8 -*-
+"""变异表：每条闸都要真的红过一次，才算「证明过自己」。
+
+为什么要有这个文件
+------------------
+`audit_gates.py` 判「反证句」用的是 docstring 里有没有「反证」/「反例」两个字。
+那条判据只测「写没写字」：抄一句话就过，跟这闸到底会不会红没有关系。
+2026-12-01 晚的清单是 44 个闸里 10 个有句子、34 个没有——补 34 句人的话，
+是给形式判据灌形式答案。
+
+所以把「反证」从一句话变成一次执行：
+    ① 在临时副本里把闸要看的东西弄坏（只动副本，不动工作区）；
+    ② 跑那条闸，它必须退出非零；
+    ③ 同一份副本不改之前先跑一次，必须是绿的（控制组）。
+只有 ②③ 同时成立，这条闸才算「证明过」。
+
+控制组不能省。少了它，一条本来就常红的闸（比如环境坏了）会被记成
+「反证成功」——那是把故障当证据。
+
+三个坑，都在这里拦
+------------------
+1. **替换串没匹配上**：`str.replace` 匹配不到时静默返回原文，闸于是照样绿，
+   看起来像「弄坏了它也不红」。本文件每个 mutate 函数都自己断言「内容变了」，
+   变了才继续；没变就当场 raise，报「变异没落到文件上」。
+2. **闸红在别的地方**：控制组只保证「不改时绿」，不保证「改了就因为这件事红」。
+   所以每条还带 `stdout_has`——红的时候必须打出预期的那个词，否则算没证明。
+3. **在真实工作区里弄坏**：绝不在仓库里改。副本建在系统临时目录，退出时删。
+
+覆盖边界（写出来，免得「表里有 N 条」被读成「N 个闸都安全」）
+- 只证明「能被这条变异弄红」，不证明「能抓住所有缺陷」——一张变异表不是
+  完备性证明，它是「至少有一种坏法它会叫」。
+- 需要库 / 需要 8010 / 需要模型 key 的闸（`check_data_contract`、
+  `verify_patrol`、`check_db_floor` 等）在副本里跑不出真结论，本表**不收**，
+  由 `audit_gates` 单独计为「需环境，未证」，不混进分子。
+- 副本只拷仓库文件，不拷 `.git`/`venv`/`__pycache__`；闸若依赖这些路径会失败，
+  那是闸自己的问题，不是表的问题。
+
+反证（这张表自己怎么被证明会红，真跑过）
+--------------------------------------
+把 `TABLE` 里任意一条的 `stdout_has` 改成一个不会出现的词（如 `zzz-不会出现`），
+→ 该条红，报「红了，但没说 expected」。把某条的 mutate 换成不改内容（直接
+`return []`）→ 红，报「变异没落到文件上」。两步都在 2026-12-01 晚真跑过。
+
+用法
+----
+    python -X utf8 scripts/prove_gates.py              # 跑全表
+    python -X utf8 scripts/prove_gates.py --list       # 只列条目
+    python -X utf8 scripts/prove_gates.py --only dual  # 按子串挑
+    python -X utf8 scripts/prove_gates.py --keep       # 留着副本给人看
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parent
+
+# 副本里不要的东西：版本库、虚拟环境、缓存、构建产物。
+# 失效条件：哪天某条闸开始依赖 .git 里的东西（比如读 commit 号），
+# 这里就会把它弄红——那时要显式把需要的那一小块拷进来，不是把整个 .git 拷进来。
+_SKIP = {".git", "venv", "__pycache__", ".idea", ".pytest_cache",
+         "node_modules", "chroma_db", "dist", "build", ".mypy_cache"}
+
+
+def _mutate_text(path: Path, pattern: str, repl, what: str) -> None:
+    """按正则改一处文本，并断言真的改动了。
+
+    这就是「str.replace 静默不改」那个坑的补丁：改完立刻比一遍，
+    没变就 raise。没有这一步，一次没匹配上的变异会被读成「闸抓不住缺陷」。
+    """
+    text = path.read_text(encoding="utf-8")
+    new, n = re.subn(pattern, repl, text, count=1)
+    if n != 1 or new == text:
+        raise RuntimeError(f"变异没落到文件上（{what}）：{path.name} 里找不到 {pattern!r}")
+    path.write_text(new, encoding="utf-8", newline="\n")
+
+
+# ---- 变异函数：每个只负责把一处改成「明显该红」的样子 -------------------
+# 全部用正则/结构改，不写死当前数字：写死 114 篇的话，文档加到 115 篇这天
+# 变异就静默失效——那时红的是表，而不是被证明的闸。
+
+def mut_docs_index_drop_one(root: Path) -> list[str]:
+    """索引标题的篇数减 1：表格行数与 docs 文件数都对不上，必须红。"""
+    p = root / "fde-diagnosis-agent" / "docs" / "00_文档索引.md"
+    _mutate_text(p, r"(## docs/（)(\d+)( 篇）)",
+                 lambda m: f"{m.group(1)}{int(m.group(2)) - 1}{m.group(3)}",
+                 "索引篇数 -1")
+    return ["fde-diagnosis-agent/docs/00_文档索引.md"]
+
+
+def mut_readme_unit_tests(root: Path) -> list[str]:
+    """首页「单元测试」那一行的条数 -1：与现数的条数不符，必须红。"""
+    p = root / "README.md"
+    _mutate_text(p, r"(\| 单元测试 \| )(\d+)( 条)",
+                 lambda m: f"{m.group(1)}{int(m.group(2)) - 1}{m.group(3)}",
+                 "README 单测条数 -1")
+    return ["README.md"]
+
+
+def mut_dual_ruler_reinstate(root: Path) -> list[str]:
+    """给 I3 注回一组措辞尺：结构尺与措辞尺讲同一件事，必须红。
+
+    这就是 DOC-113 撤掉的那一行。注回去等于把修法回滚，闸应该当场叫。
+    """
+    p = root / "fde-diagnosis-agent" / "eval" / "trajectories.py"
+    _mutate_text(
+        p,
+        r'(\n\s*"expect_unknown": \["device_not_found"\],)',
+        lambda m: m.group(1) + '\n        "final_keywords": [["不在台账", "查无此设备"]],',
+        "I3 注回措辞尺")
+    return ["fde-diagnosis-agent/eval/trajectories.py"]
+
+
+def _mutate_json(root: Path, rel: str, pick, what: str) -> list[str]:
+    """改夹具里的一个期望值：判据对不上期望，必须红。"""
+    p = root / rel
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not pick(data):
+        raise RuntimeError(f"变异没落到文件上（{what}）：夹具里找不到可改的期望值")
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    return [rel]
+
+
+def mut_verdict_expect_rate(root: Path) -> list[str]:
+    """把一条结论夹具的期望 kw_rate 改成一个必然不等于实测的值。"""
+    def pick(data):
+        for c in data["cases"]:
+            exp = c.get("expect") or {}
+            v = exp.get("kw_rate")
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                # 0.0 与 1.0 互换：不管实测是哪个，都必然不等
+                exp["kw_rate"] = 0.0 if v else 1.0
+                return True
+        return False
+    return _mutate_json(root, "fde-diagnosis-agent/eval/fixtures/verdict_cases.json",
+                        pick, "结论夹具期望 kw_rate")
+
+
+def mut_criteria_expect_stat(root: Path) -> list[str]:
+    """把一条引用夹具的期望计数 +1：实测计数不变，必须红。"""
+    def pick(data):
+        for c in data["cases"]:
+            exp = c.get("expect") or {}
+            for k in ("qty", "cited_ok", "multi_ok"):
+                v = exp.get(k)
+                if isinstance(v, int) and not isinstance(v, bool):
+                    exp[k] = v + 1
+                    return True
+        return False
+    return _mutate_json(root, "fde-diagnosis-agent/eval/fixtures/criteria_cases.json",
+                        pick, "引用夹具期望计数")
+
+
+def _mutate_broken(root: Path) -> list[str]:
+    """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
+    return []
+
+
+# ---- 表 -------------------------------------------------------------------
+# gate    闸脚本（相对仓库根）
+# args    跑它的参数
+# touch   变异函数
+# stdout  红的时候必须出现的词（证明它是因为这件事红的）
+# why     一句话：这条变异在验什么
+TABLE = [
+    {
+        "name": "docs_index",
+        "gate": "fde-diagnosis-agent/scripts/check_docs_index.py",
+        "args": [],
+        "touch": "mut_docs_index_drop_one",
+        "stdout": "处不一致",
+        "why": "索引标题篇数 -1：三方核对必须当场红",
+    },
+    {
+        "name": "readme_numbers",
+        "gate": "fde-diagnosis-agent/scripts/check_readme_numbers.py",
+        "args": [],
+        "touch": "mut_readme_unit_tests",
+        "stdout": "不一致",
+        "why": "首页单测条数 -1：数字必须从现算来，不能靠记性",
+    },
+    {
+        "name": "dual_rulers",
+        "gate": "fde-diagnosis-agent/scripts/check_dual_rulers.py",
+        "args": [],
+        "touch": "mut_dual_ruler_reinstate",
+        "stdout": "两把尺子",
+        "why": "把 DOC-113 撤掉的措辞尺注回 I3：重复判据必须被点名",
+    },
+    {
+        "name": "verdict_fixture",
+        "gate": "fde-diagnosis-agent/eval/check_verdict.py",
+        "args": [],
+        "touch": "mut_verdict_expect_rate",
+        "stdout": "退化",
+        "why": "结论夹具期望值改错：判据与期望对不上必须红",
+    },
+    {
+        "name": "criteria_fixture",
+        "gate": "fde-diagnosis-agent/eval/check_criteria.py",
+        "args": [],
+        "touch": "mut_criteria_expect_stat",
+        "stdout": "退化",
+        "why": "引用夹具期望计数 +1：判据空转不能安静通过",
+    },
+]
+
+_MUTATORS = {
+    "mut_docs_index_drop_one": mut_docs_index_drop_one,
+    "mut_readme_unit_tests": mut_readme_unit_tests,
+    "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
+    "mut_verdict_expect_rate": mut_verdict_expect_rate,
+    "mut_criteria_expect_stat": mut_criteria_expect_stat,
+    "_mutate_broken": _mutate_broken,
+}
+
+
+def proven_gate_names() -> list[str]:
+    """表里已经证明过的闸文件名（供 audit_gates 静态读取，不 import）。"""
+    return sorted({Path(e["gate"]).name for e in TABLE})
+
+
+def _run_gate(copy_root: Path, entry: dict, timeout: int = 600) -> subprocess.CompletedProcess:
+    """在副本里跑一次闸。
+
+    cwd 设成副本根：闸的 ROOT 由 `__file__` 算，所以它会去看副本里的文件，
+    而不是工作区里的——这正是「不改工作区」的关键。
+    """
+    return subprocess.run(
+        [sys.executable, "-X", "utf8", entry["gate"], *entry["args"]],
+        cwd=str(copy_root), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout)
+
+
+def run_one(copy_root: Path, entry: dict) -> dict:
+    """控制组 + 变异组。返回 {name, ok, why_fail, control_rc, mutant_rc}。"""
+    res = {"name": entry["name"], "gate": entry["gate"], "ok": False, "why_fail": ""}
+
+    ctrl = _run_gate(copy_root, entry)
+    res["control_rc"] = ctrl.returncode
+    if ctrl.returncode != 0:
+        # 控制组红：副本里的副本本身就不干净，这条变异证明不了任何事
+        res["why_fail"] = (f"控制组就红了（退出码 {ctrl.returncode}）："
+                           f"{_tail(ctrl)}——先修副本，别拿它当证据")
+        return res
+
+    fn = _MUTATORS[entry["touch"]]
+    touched: list[str] = []
+    try:
+        try:
+            touched = fn(copy_root)
+        except Exception as exc:
+            res["why_fail"] = f"变异失败：{type(exc).__name__}: {exc}"
+            return res
+        if not touched:
+            res["why_fail"] = "变异没落到文件上（改完内容与原文一致）"
+            return res
+
+        mut = _run_gate(copy_root, entry)
+        res["mutant_rc"] = mut.returncode
+        if mut.returncode == 0:
+            res["why_fail"] = f"弄坏了它还是绿的（退出码 0）：{_tail(mut)}"
+            return res
+        if entry["stdout"] not in (mut.stdout + mut.stderr):
+            res["why_fail"] = (f"红了，但没说 expected「{entry['stdout']}」（退出码 {mut.returncode}）："
+                               f"{_tail(mut)}")
+            return res
+        res["ok"] = True
+        return res
+    finally:
+        # 一定要还原：副本是全表共用的，上一条的变异留着会让下一条的控制组
+        # 红在一个跟它无关的地方——「控制组就红了」的第一版就是这么来的。
+        for rel in touched:
+            src, dst = REPO / rel, copy_root / rel
+            if src.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+
+
+def _tail(p: subprocess.CompletedProcess, n: int = 400) -> str:
+    txt = ((p.stdout or "") + (p.stderr or "")).strip()
+    return txt[-n:] if txt else "（无输出）"
+
+
+def _copy_repo(dest: Path) -> None:
+    def ignore(_dir, names):
+        return [n for n in names if n in _SKIP]
+    shutil.copytree(REPO, dest, ignore=ignore)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="变异表：每条闸都要真红过一次")
+    ap.add_argument("--list", action="store_true", help="只列条目，不跑")
+    ap.add_argument("--only", default="", help="按名字子串筛选")
+    ap.add_argument("--keep", action="store_true", help="跑完不删副本")
+    ap.add_argument("--json", action="store_true", help="机器可读")
+    args = ap.parse_args(argv)
+
+    picked = [e for e in TABLE if not args.only or args.only in e["name"]]
+    if args.list:
+        for e in TABLE:
+            print(f"{e['name']:18} {e['gate']}")
+            print(f"{'':18} 变异：{e['why']}")
+        print(f"\n共 {len(TABLE)} 条（都已证明过：控制组绿 + 变异后红）")
+        return 0
+    if not picked:
+        print(f"!! --only={args.only!r} 一条都没选中，表不背这个锅")
+        return 2
+
+    tmp = Path(tempfile.mkdtemp(prefix="prove_gates_"))
+    copy_root = tmp / "repo"
+    print(f"副本: {copy_root}")
+    results = []
+    try:
+        _copy_repo(copy_root)
+        for e in picked:
+            r = run_one(copy_root, e)
+            results.append(r)
+            mark = "OK  " if r["ok"] else "FAIL"
+            print(f"[{mark}] {r['name']:18} 控制组={r.get('control_rc')} "
+                  f"变异后={r.get('mutant_rc')}  {e['why']}")
+            if not r["ok"]:
+                print(f"        {r['why_fail']}")
+    finally:
+        if args.keep:
+            print(f"保留副本: {copy_root}")
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    bad = [r for r in results if not r["ok"]]
+    if args.json:
+        print(json.dumps({"total": len(results), "failed": len(bad), "rows": results},
+                         ensure_ascii=False, indent=1))
+    if bad:
+        print(f"\n[FAIL] {len(bad)}/{len(results)} 条没证明：这些闸「说自己会红」这件事还不成立")
+        return 1
+    print(f"\n[OK] {len(results)}/{len(results)} 条：控制组绿、弄坏后红、红在预期的那一处")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

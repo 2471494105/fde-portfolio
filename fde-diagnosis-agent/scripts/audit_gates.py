@@ -21,8 +21,13 @@ DOC-111 节点 3 扫出 3 个脚本「判断在、出口没接上」：算完只
 硬（会红，退出码 1）：闸脚本里找不到任何一条非零退出路径。
     只认 `sys.exit(非零)`、`raise SystemExit(...)`，**不认 `sys.exit(0)` 和裸 `sys.exit()`**——
     那两条和不写出口是一回事。
-软（只列，不红）：文件头 docstring 里没有「反证」或「反例」二字。用 `--strict` 时也判红。
-附（只报数）：CI 覆盖几个。把它印出来是为了挡住「43 个闸」被读成「43 个都在跑」。
+硬（`--strict` 时才红）：变异表 `scripts/prove_gates.py` 里没有这条闸的条目。
+    2026-12-01 晚改过口径：原来判的是「文件头 docstring 里有没有『反证』二字」，
+    那句话抄一句就过，跟这闸会不会红没有关系。现在判的是「表里有可执行条目」——
+    `prove_gates.py` 会在临时副本里把它弄坏一次，控制组绿、弄坏后红、红在预期那处。
+    补一句话不算证明，跑得出来才算。
+软（只列，不红）：没有写 docstring 反证句。这一列降级成参考信息，不再判红。
+附（只报数）：CI 覆盖几个。把它印出来是为了挡住「44 个闸」被读成「44 个都在跑」。
 
 反证（这条闸自己怎么被证明会红，三个都真跑过）
 ------------------------------------------------
@@ -31,8 +36,9 @@ DOC-111 节点 3 扫出 3 个脚本「判断在、出口没接上」：算完只
 2. 把那一行整行删掉（留下空的 `if __name__` 块，语法坏）→ 还是红，但不抛 traceback：
    报「第 129 行: expected an indented block」，指名道姓。
    第一版反证没做出来过——替换串没匹配上，文件一个字没改，于是「绿」得毫无意义。
-3. 把 `scripts/check_alarm_ack.py` 文件头那句「反例」改成「例子」→ 有反证句的条数 9→8，
-   它落进清单（默认不红）；`--strict` 下红（现状 34 个缺句子，所以 CI 先只跑默认口径）。
+   同一个坑 2026-12-01 晚又在变异表里出现一次（见 prove_gates.py 的 `_mutate_text`）。
+3. 从变异表里删掉一条（如 docs_index）→ 「有可执行反证」从 5/44 变 4/44，它落进清单；
+   `--strict` 下红。这条 2026-12-01 晚真跑过。
 
 用法
 ----
@@ -51,6 +57,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]        # fde-diagnosis-agent
 REPO = ROOT.parent                                # 仓库根
 CI_YML = REPO / ".github" / "workflows" / "ci.yml"
+PROVE_PY = ROOT / "scripts" / "prove_gates.py"
 
 # 闸的命名约定：scripts/ 下 check_/verify_，eval/ 下 check_ + reference。
 # 不按「文件里有 exit」猜，按名字收——名字是约定，猜出来的边界下次就漂了。
@@ -107,6 +114,32 @@ def gate_files() -> list[Path]:
     return out
 
 
+def proven_gates(path: Path = PROVE_PY) -> tuple[set[str], str]:
+    """从变异表里读出「已经被真弄红过」的闸文件名；返回 (名字集合, 读不出的原因)。
+
+    静态读，不 import：CI 的 gates job 不装运行依赖，这条闸不能绑在运行环境上。
+    读不出来时返回空集而不是抛错——空集会让「有可执行反证」这一列归零、清单变长，
+    不会把「表坏了」读成「全都有」。为什么不用空表当成功：一个读不懂表的审计
+    报绿，比报红危险（DOC-111 节点 3 的「判断在、出口没接上」）。
+    """
+    if not path.exists():
+        return set(), f"找不到 {path.name}"
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except SyntaxError as e:
+        return set(), f"{path.name} 第 {e.lineno} 行语法坏：{e.msg}"
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "TABLE" for t in node.targets):
+            try:
+                rows = ast.literal_eval(node.value)
+            except Exception as e:                    # noqa: BLE001
+                return set(), f"TABLE 不是字面量（{type(e).__name__}），读不出条目"
+            return ({Path(r["gate"]).name for r in rows
+                    if isinstance(r, dict) and r.get("gate")}, "")
+    return set(), f"{path.name} 里找不到 TABLE = [...] 字面量"
+
+
 def ci_covered(name: str, ci_text: str) -> bool:
     """这个脚本名在 ci.yml 里出现过。
 
@@ -117,12 +150,15 @@ def ci_covered(name: str, ci_text: str) -> bool:
     return name in ci_text
 
 
-def audit(ci_text: str) -> list[dict]:
+def audit(ci_text: str, proven: set[str] | None = None) -> list[dict]:
+    proven = proven or set()
     rows = []
     for p in gate_files():
         src = p.read_text(encoding="utf-8")
         row = {"file": p.relative_to(REPO).as_posix(), "name": p.name,
                "lines": len(src.splitlines()), "red_exits": [], "inverse": False,
+               # 这条闸在变异表里有没有可执行条目。只有它为真才算「证明过会红」。
+               "proven": p.name in proven,
                # 单测里是否间接跑到这个闸，静态看不出来（test_* 与 check_* 名字不对应），
                # 所以这一列只报「CI 里点名了」。
                "in_ci": ci_covered(p.name, ci_text)}
@@ -147,38 +183,45 @@ def main(argv=None) -> int:
         # CI 文件没了，覆盖数就是假的；先说清楚，别拿 0 当结论
         print(f"!! 找不到 {CI_YML.relative_to(REPO)}，CI 覆盖数无法统计")
         return 1
-    rows = audit(CI_YML.read_text(encoding="utf-8"))
+    proven, prove_note = proven_gates()
+    if prove_note:
+        print(f"!! 变异表读不出来：{prove_note}（「有可执行反证」这一列按 0 计）")
+    rows = audit(CI_YML.read_text(encoding="utf-8"), proven)
 
     no_exit = [r for r in rows if not r["red_exits"]]
     no_inv = [r for r in rows if not r["inverse"]]
+    no_prove = [r for r in rows if not r["proven"]]
     in_ci = [r for r in rows if r["in_ci"]]
 
     if args.json:
         print(json.dumps({"total": len(rows), "no_exit": [r["file"] for r in no_exit],
                           "no_inverse": [r["file"] for r in no_inv],
+                          "no_proven": [r["file"] for r in no_prove],
                           "in_ci": [r["file"] for r in in_ci], "rows": rows},
                          ensure_ascii=False, indent=1))
     else:
         print(f"闸脚本 {len(rows)} 个（scripts/check_* + verify_* + eval/check_* + reference）")
         print(f"  有非零出口   {len(rows) - len(no_exit)}/{len(rows)}")
-        print(f"  写了反证句   {len(rows) - len(no_inv)}/{len(rows)}")
+        print(f"  有可执行反证 {len(rows) - len(no_prove)}/{len(rows)}（变异表里有条目，真弄红过）")
+        print(f"  写了反证句   {len(rows) - len(no_inv)}/{len(rows)}（只说明有人写过一句话，不算证明）")
         print(f"  在 CI 里点名 {len(in_ci)}/{len(rows)}（单测是否间接跑到静态看不出来，不猜）")
         if no_exit:
             print("\n没有非零出口（和没有出口是一回事，跑完永远绿）：")
             for r in no_exit:
                 print(f"  - {r['file']}" + (f"   ← {r['error']}" if r.get("error") else ""))
-        if no_inv:
-            print(f"\n没写「这条闸怎么被证明会红」（{len(no_inv)} 个，只列不红）：")
-            for r in no_inv:
+        if no_prove:
+            print(f"\n变异表里没有它（{len(no_prove)} 个，没被真的弄红过一次）：")
+            for r in no_prove:
                 print(f"  - {r['file']}")
-            print("  写这句要具体到「改哪个常量、会红在哪一行」，编不出来就别编——"
-                  "空的比编的好，清单本身就是待办。")
+            print("  补一句话不算：要往 scripts/prove_gates.py 的 TABLE 加一条"
+                  "（控制组绿 + 弄坏后红 + 红在预期那处）。需要库或 8010 的闸跑不进副本，"
+                  "那是「本轮没证」，不是「不用证」——清单本身就是待办。")
 
-    bad = list(no_exit) + ([r for r in no_inv] if args.strict else [])
+    bad = list(no_exit) + ([r for r in no_prove] if args.strict else [])
     if bad:
         print(f"\n[FAIL] {len(bad)} 个闸不满足({'硬 + --strict' if args.strict else '硬'})判据")
         return 1
-    print("\n[OK] 每个闸都有非零出口" + ("，且都写了反证句" if args.strict else ""))
+    print("\n[OK] 每个闸都有非零出口" + ("，且都在变异表里证明过" if args.strict else ""))
     return 0
 
 

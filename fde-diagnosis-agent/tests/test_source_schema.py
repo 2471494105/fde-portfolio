@@ -101,6 +101,20 @@ class TestDiff(unittest.TestCase):
         self.assertEqual(len(reasons), 1)
         self.assertIn("equip_no", reasons[0])
 
+    def test_short_column_form_is_supported(self):
+        """登记允许简写 `"col"`（见 `_norm_col`）。简写喂进来不许抛 TypeError。
+
+        2026-12-01：`diff()` 原来写 `c["name"] if isinstance(c, str) else c["name"]`，
+        两个分支一模一样——简写一进来就是 `"equip_no"["name"]`，当场 TypeError。
+        类型普查显示这 40 次调用全走 else 分支，简写从没被喂过，所以一直没红。
+        """
+        reg = dict(REG, columns=["equip_no", "prod_line", "cam_model"])
+        obs = ss.observe_csv_header(_write_csv(tempfile.mkdtemp(), ["equip_no", "prod_line", "cam_model"]))
+        d = ss.diff(reg, obs)
+        self.assertTrue(d["clean"])
+        self.assertEqual(d["removed"], [])
+        self.assertEqual(ss.breaking(d, REG), [])
+
     def test_type_and_required_change(self):
         reg = dict(REG, columns=[{"name": "equip_no", "type": "bigint", "required": False},
                                  {"name": "prod_line", "type": "text"}])

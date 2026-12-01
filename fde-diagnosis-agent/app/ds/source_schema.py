@@ -148,8 +148,16 @@ def diff(registry: dict, observed: dict[str, dict]) -> dict:
     其余「一加一减」一律按 suspects 报出来——Avro 的教训是 rename 会被当成
     add+drop 静默吞掉，我们不猜。
     """
-    reg = {c["name"] if isinstance(c, str) else c["name"]: _norm_col(c)
-           for c in registry.get("columns", [])}
+    # 列名一律从 `_norm_col` 的归一结果里取：登记允许简写 `"col"`
+    # 与全写 `{"name": "col"}` 两种（见 `_norm_col`），简写取 `c["name"]`
+    # 会当场 TypeError——字符串下标不是键名。
+    # 2026-12-01：原来这里写成 `c["name"] if isinstance(c, str) else c["name"]`，
+    # 两个分支一模一样，于是「支持简写」这句承诺只在全写时成立；
+    # 类型普查（全量单测里 40 次调用全走 else）从没喂过 str，所以一直没红。
+    reg = {}
+    for c in registry.get("columns", []):
+        col = _norm_col(c)
+        reg[col["name"]] = col
     seen = dict(observed)
     renames = registry.get("renames") or {}
 

@@ -53,6 +53,10 @@ fde-diagnosis-agent/eval/stab_*.log
 # 要复现某个结论，照 eval/reports 里的 replays 目录名在本机找。
 fde-diagnosis-agent/eval/replays/
 
+# 巡检"上次结果"：data_health.py 每跑一次就覆盖，是运行状态不是数据。
+# 真值在种子与报告里，这个文件入库只会每跑一次就脏一次工作区。
+fde-diagnosis-agent/eval/data_health.last.json
+
 # 种子改动的备份与调试临时文件
 fde-diagnosis-agent/data/seed/*.bak_*
 fde-diagnosis-agent/eval/cache_probe*

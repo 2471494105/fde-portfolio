@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+"""F 判据：闸的门面——每个闸脚本有没有出口、有没有写清怎么反证、在不在自动路径上。
+
+为什么要有这个文件
+------------------
+DOC-111 节点 3 扫出 3 个脚本「判断在、出口没接上」：算完只 print，退出码恒 0。
+节点 6 换一个问法，不再逐个读：**这 43 个闸里，有几个会在有人改坏代码时真的叫一声？**
+拆成三个可以静态看出来的问题：
+
+    ① 出口：没有非零退出路径 → 永远绿，跑完只是打印了一份报表；
+    ② 反证：没写「弄坏什么会红」→ 真红了也没人敢信，分不清是闸坏了还是代码坏了；
+    ③ 自动：既不在 CI、也不在单测里 → 只有人记得手跑才会跑，忘了就等于没有。
+
+排查得出的现状（2026-12-01）：43 个闸全部有非零出口（节点 3 修完），
+只有 9 个在文件头写了反证句，5 个在 CI 里。②③ 的缺口是结构性的，
+所以②只列清单不判红——「反证」这句得写「把阈值 2 改成 1 会红」这种具体事实，
+批量生成就是编，编出来的句子比没有更坏。
+
+判据
+----
+硬（会红，退出码 1）：闸脚本里找不到任何一条非零退出路径。
+    只认 `sys.exit(非零)`、`raise SystemExit(...)`，**不认 `sys.exit(0)` 和裸 `sys.exit()`**——
+    那两条和不写出口是一回事。
+软（只列，不红）：文件头 docstring 里没有「反证」或「反例」二字。用 `--strict` 时也判红。
+附（只报数）：CI 覆盖几个。把它印出来是为了挡住「43 个闸」被读成「43 个都在跑」。
+
+反证（这条闸自己怎么被证明会红，三个都真跑过）
+------------------------------------------------
+1. 把 `scripts/check_summary.py` 结尾的 `sys.exit(main())` 换成裸 `sys.exit()`（语法合法，
+   但等于没有出口）→ 红，报「有非零出口 42/43」并点出 `check_summary.py`。
+2. 把那一行整行删掉（留下空的 `if __name__` 块，语法坏）→ 还是红，但不抛 traceback：
+   报「第 129 行: expected an indented block」，指名道姓。
+   第一版反证没做出来过——替换串没匹配上，文件一个字没改，于是「绿」得毫无意义。
+3. 把 `scripts/check_alarm_ack.py` 文件头那句「反例」改成「例子」→ 有反证句的条数 9→8，
+   它落进清单（默认不红）；`--strict` 下红（现状 34 个缺句子，所以 CI 先只跑默认口径）。
+
+用法
+----
+    python scripts/audit_gates.py            # 硬问题才红
+    python scripts/audit_gates.py --strict   # 反证句缺失也红（补齐后再开）
+    python scripts/audit_gates.py --json     # 机器可读
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]        # fde-diagnosis-agent
+REPO = ROOT.parent                                # 仓库根
+CI_YML = REPO / ".github" / "workflows" / "ci.yml"
+
+# 闸的命名约定：scripts/ 下 check_/verify_，eval/ 下 check_ + reference。
+# 不按「文件里有 exit」猜，按名字收——名字是约定，猜出来的边界下次就漂了。
+GLOBS = [("scripts", "check_*.py"), ("scripts", "verify_*.py"),
+         ("eval", "check_*.py"), ("eval", "reference.py")]
+
+
+def _is_zero(node) -> bool:
+    """这条 exit 的参数算不算「零/没给」——零与裸 exit() 都不是红路径。"""
+    if node is None:
+        return True
+    if isinstance(node, ast.Constant):
+        return node.value in (0, False, None, "")
+    return False
+
+
+def red_exits(src: str) -> list[dict]:
+    """找出所有**可能返回非零**的退出点：sys.exit(x) 与 raise SystemExit(x)。
+
+    参数是表达式（`raise SystemExit(main())`）时按「可能非零」算——静态看不出
+    main 返回什么，硬判成零会把最常见的那种写法全标红。这条局限写在模块头里。
+    """
+    tree = ast.parse(src)
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
+                and n.func.attr == "exit" and isinstance(n.func.value, ast.Name) \
+                and n.func.value.id == "sys":
+            arg = n.args[0] if n.args else None
+            if not _is_zero(arg):
+                out.append({"kind": "sys.exit", "arg": ast.unparse(arg), "line": n.lineno})
+        if isinstance(n, ast.Raise) and n.exc is not None and "SystemExit" in ast.unparse(n.exc):
+            arg = n.exc.args[0] if getattr(n.exc, "args", ()) else None
+            if not _is_zero(arg):
+                out.append({"kind": "SystemExit",
+                            "arg": ast.unparse(arg) if arg is not None else "", "line": n.lineno})
+    return out
+
+
+def has_inverse_sentence(src: str) -> bool:
+    """文件头 docstring 里有没有「反证」或「反例」二字。
+
+    只认模块 docstring，不认函数里的注释：这句要回答的是「这条闸怎么被证明会红」，
+    属于闸的身份说明，不属于某一次判断。
+    """
+    doc = ast.get_docstring(ast.parse(src)) or ""
+    return ("反证" in doc) or ("反例" in doc)
+
+
+def gate_files() -> list[Path]:
+    out: list[Path] = []
+    for sub, pat in GLOBS:
+        out.extend(sorted((ROOT / sub).glob(pat)))
+    return out
+
+
+def ci_covered(name: str, ci_text: str) -> bool:
+    """这个脚本名在 ci.yml 里出现过。
+
+    只做名字匹配，所以这一列量的是「CI 里点名了几个」，**不是「有几个被真的跑过」**：
+    单测里也可能间接跑到某个闸（`test_readme_guard` 就会跑 `check_readme_numbers`），
+    但 `test_*` 与 `check_*` 名字不对应，静态看不出来。宁可少报，不要猜。
+    """
+    return name in ci_text
+
+
+def audit(ci_text: str) -> list[dict]:
+    rows = []
+    for p in gate_files():
+        src = p.read_text(encoding="utf-8")
+        row = {"file": p.relative_to(REPO).as_posix(), "name": p.name,
+               "lines": len(src.splitlines()), "red_exits": [], "inverse": False,
+               # 单测里是否间接跑到这个闸，静态看不出来（test_* 与 check_* 名字不对应），
+               # 所以这一列只报「CI 里点名了」。
+               "in_ci": ci_covered(p.name, ci_text)}
+        try:
+            row["red_exits"] = red_exits(src)
+            row["inverse"] = has_inverse_sentence(src)
+        except SyntaxError as e:
+            # 脚本语法都坏了：不崩、不猜，指名道姓报出来。
+            # 反证 1 就是先撞到这里——把出口那一行删掉会留下空的 `if __name__` 块。
+            row["error"] = f"第 {e.lineno} 行: {e.msg}"
+        rows.append(row)
+    return rows
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="闸的门面：出口 / 反证句 / 自动路径")
+    ap.add_argument("--strict", action="store_true", help="反证句缺失也判红")
+    ap.add_argument("--json", action="store_true", help="机器可读")
+    args = ap.parse_args(argv)
+
+    if not CI_YML.exists():
+        # CI 文件没了，覆盖数就是假的；先说清楚，别拿 0 当结论
+        print(f"!! 找不到 {CI_YML.relative_to(REPO)}，CI 覆盖数无法统计")
+        return 1
+    rows = audit(CI_YML.read_text(encoding="utf-8"))
+
+    no_exit = [r for r in rows if not r["red_exits"]]
+    no_inv = [r for r in rows if not r["inverse"]]
+    in_ci = [r for r in rows if r["in_ci"]]
+
+    if args.json:
+        print(json.dumps({"total": len(rows), "no_exit": [r["file"] for r in no_exit],
+                          "no_inverse": [r["file"] for r in no_inv],
+                          "in_ci": [r["file"] for r in in_ci], "rows": rows},
+                         ensure_ascii=False, indent=1))
+    else:
+        print(f"闸脚本 {len(rows)} 个（scripts/check_* + verify_* + eval/check_* + reference）")
+        print(f"  有非零出口   {len(rows) - len(no_exit)}/{len(rows)}")
+        print(f"  写了反证句   {len(rows) - len(no_inv)}/{len(rows)}")
+        print(f"  在 CI 里点名 {len(in_ci)}/{len(rows)}（单测是否间接跑到静态看不出来，不猜）")
+        if no_exit:
+            print("\n没有非零出口（和没有出口是一回事，跑完永远绿）：")
+            for r in no_exit:
+                print(f"  - {r['file']}" + (f"   ← {r['error']}" if r.get("error") else ""))
+        if no_inv:
+            print(f"\n没写「这条闸怎么被证明会红」（{len(no_inv)} 个，只列不红）：")
+            for r in no_inv:
+                print(f"  - {r['file']}")
+            print("  写这句要具体到「改哪个常量、会红在哪一行」，编不出来就别编——"
+                  "空的比编的好，清单本身就是待办。")
+
+    bad = list(no_exit) + ([r for r in no_inv] if args.strict else [])
+    if bad:
+        print(f"\n[FAIL] {len(bad)} 个闸不满足({'硬 + --strict' if args.strict else '硬'})判据")
+        return 1
+    print("\n[OK] 每个闸都有非零出口" + ("，且都写了反证句" if args.strict else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

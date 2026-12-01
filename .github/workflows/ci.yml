@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 813 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 843 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 813 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 843 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -138,3 +138,25 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_readme_numbers.py
+
+  # 闸的门面：43 个 check_/verify_ 脚本，每个都必须有非零出口，且要能说清"怎么被证明会红"。
+  # 为什么值得单独一个 job：单测、契约、判据、索引、数字五关都在看"结果对不对"，
+  # 没有一关在看"闸本身还是不是闸"。节点 3 就是这么发现 3 个脚本算完只 print 的。
+  # 它不做什么：不判反证句缺失（那要逐条读脚本，只列清单）；不报"单测是否间接跑到"，
+  # 名字对不上，静态看不出来就别猜。纯标准库、无依赖，一秒。
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 闸的出口与反证句
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/audit_gates.py

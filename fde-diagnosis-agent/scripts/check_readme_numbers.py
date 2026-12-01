@@ -224,6 +224,23 @@ def count_tests():
     return total, guard
 
 
+def ci_stale_counts(ci_text, total):
+    """ci.yml 注释里写死的用例数，必须等于现算的条数。
+
+    为什么管到 CI 文件：它的头注释写着「再跑 N 个用例」「在 N 条输出里翻」。
+    这个 N 没人核对，于是从 813 一路落后到 832——而那条注释正是用来解释
+    「这个 job 的覆盖范围有多大」的。过期注释比没注释更坑：它让人以为闸的
+    覆盖面比实际小（或大），而且读的人不会去数。
+    """
+    import re
+    errs = []
+    for pat in (r"再跑\s*(\d+)\s*个用例", r"(\d+)\s*条输出"):
+        for m in re.finditer(pat, ci_text):
+            if int(m.group(1)) != total:
+                errs.append(f"ci.yml: 「{m.group(0)}」与实际 {total} 条不符")
+    return errs
+
+
 def main(argv):
     no_tc = "--no-test-count" in argv
     path, rep = latest_report()
@@ -257,6 +274,7 @@ def main(argv):
     }
     expect["单元测试"] = []   # 先登记这一行：数不出来时只要求它存在，不比对值
     guard_want = None
+    total = None
     if not no_tc:
         try:
             total, guard = count_tests()
@@ -270,6 +288,10 @@ def main(argv):
                           meta["cases_hash"], meta["seed_hash"], meta["commit"]]
 
     errs = check_table(ROOT_README.read_text(encoding="utf-8"), "README.md", expect)
+    if total is not None:
+        # ci.yml 的注释里也有用例数，一并核对（理由见 ci_stale_counts）
+        ci_text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        errs.extend(ci_stale_counts(ci_text, total))
 
     # 正文里的数字（不在表格里，但同样会被外人核对）
     root_flat = flat(ROOT_README.read_text(encoding="utf-8"))

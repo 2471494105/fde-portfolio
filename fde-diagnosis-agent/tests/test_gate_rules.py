@@ -133,5 +133,62 @@ class CtxExitTest(unittest.TestCase):
         self.assertEqual(check_ctx.exit_code(True, False, True), 1)
 
 
+# ============================ 闸的门面（F 类） ============================
+# 扫「闸脚本本身」的闸，前提是它自己别误判：把 exit(0) 当红会天天喊狼来了，
+# 把裸 exit() 当红会误伤「走默认成功」的写法。
+
+import audit_gates as ag  # noqa: E402
+import check_readme_numbers as crn  # noqa: E402
+
+
+class RedExitTest(unittest.TestCase):
+    def test_nonzero_exit_is_red_path(self):
+        self.assertEqual(len(ag.red_exits("import sys\nsys.exit(1)\n")), 1)
+
+    def test_zero_and_bare_exit_are_not_red_paths(self):
+        # 这两个和不写出口是一回事：一个永远绿，一个按参数默认（None→0）
+        self.assertEqual(ag.red_exits("import sys\nsys.exit(0)\n"), [])
+        self.assertEqual(ag.red_exits("import sys\nsys.exit()\n"), [])
+
+    def test_raise_system_exit_counts(self):
+        for src in ("raise SystemExit(2)\n", "raise SystemExit(main())\n",
+                    "raise SystemExit('boom')\n"):
+            self.assertEqual(len(ag.red_exits(src)), 1, src)
+
+    def test_expression_argument_is_not_guessed_as_zero(self):
+        # 静态看不出 main() 返回什么，硬判成零会把「raise SystemExit(main())」全标红
+        self.assertEqual(len(ag.red_exits("import sys\nsys.exit(main())\n")), 1)
+
+    def test_syntax_error_is_loud(self):
+        with self.assertRaises(SyntaxError):
+            ag.red_exits("def f(:\n")
+
+
+class InverseSentenceTest(unittest.TestCase):
+    def test_docstring_sentence_recognised(self):
+        self.assertTrue(ag.has_inverse_sentence('"""反证：把 2 改成 1 会红。"""\n'))
+        self.assertTrue(ag.has_inverse_sentence('"""反例：阈值 0。"""\n'))
+
+    def test_body_comment_does_not_count(self):
+        # 只看模块 docstring：这句是闸的身份说明，不是某次判断的注释
+        self.assertFalse(ag.has_inverse_sentence('"""闸的说明。"""\n# 反证：改这里会红\n'))
+
+    def test_no_docstring_is_false(self):
+        self.assertFalse(ag.has_inverse_sentence("import os\n"))
+
+
+class CiStaleCountTest(unittest.TestCase):
+    def test_stale_number_is_caught(self):
+        errs = crn.ci_stale_counts("再跑 813 个用例；失败时不用在 813 条输出里翻", 832)
+        self.assertEqual(len(errs), 2)
+
+    def test_matching_number_passes(self):
+        self.assertEqual(crn.ci_stale_counts("再跑 832 个用例", 832), [])
+
+    def test_absent_sentence_is_silent(self):
+        # 没写这句就不管——这是注释，不是契约；但不能因为它不在就报错
+        self.assertEqual(crn.ci_stale_counts("# 跑单测\nrun: python -m unittest", 832), [])
+
+
 if __name__ == "__main__":
     unittest.main()

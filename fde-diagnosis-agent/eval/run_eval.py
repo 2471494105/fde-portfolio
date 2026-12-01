@@ -1285,6 +1285,14 @@ def main():
         "hash_scheme": _HASH_SCHEME,
         "cases_total": len(TRAJECTORIES),
         "evaluated": len(targets),
+        # 这份报告到底跑了哪几条（2026-12-01 补）。
+        #
+        # 上面两个数只说了"跑了几条"，没说"是不是全量"：`--only=I8` 的报告
+        # `cases_hash` 仍是 27 条的哈希，与全量报告在四轴上完全同形，只有
+        # evaluated=1 这一个数不同。任何按轴比对报告的东西都会把这条 1 条的
+        # 当成那批 27 条的，答辩时也会被读成"这份是全量"。
+        "scope": "full" if len(targets) == len(TRAJECTORIES) else "subset",
+        "only": sorted(only) if only else [],
         "workers": workers,
         "use_checkpoint": workers == 1,
         # G6：这轮读的是哪份数据。seed_hash 只能说明「种子文件没变」，

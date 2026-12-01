@@ -47,6 +47,29 @@ BEHAVIOR_FILES = (
     "app/tools/manual.py",
     # hint 文案随响应回给模型，改它就改了模型下一轮看到的东西。
     "app/tools/hints.py",
+    # 数据接入层（2026-12-01 补）：映射与装载决定「进库的每一个值」。
+    #
+    # 判断标准还是本元组第一句「改它之后同一批用例跑出来的数字可能变」。映射一改
+    # （equip_no→device_id、日期格式、scale 0.01），库里就是另一批数据，agent 查到
+    # 的档案和误判率跟着变，而 code_hash 曾经纹丝不动——报告继续声称与旧基线同轴。
+    # 这正是 G4 那段注释担心的「data/ 之外的新输入」，只是它以代码形态出现：
+    # 比 prompt 模板更隐蔽，因为没人会想到去看数据层。
+    #
+    # 刻意只登记**决定进库内容**的那几份：读取形态（pg/csv/rows）、翻译（mapping）、
+    # 三个决策纯函数（incremental 谁进主表 / facts 谁开谁关 / delete_sync 谁标删）。
+    # 同目录下的 checks / issues / alerts / runlog 是检查与观测，不改进库值，
+    # 登记它们只会让"调一句告警文案"把整条基线判成不可比。
+    "app/ds/pg.py",
+    "app/ds/csv.py",
+    "app/ds/rows.py",
+    "app/ds/mapping.py",
+    "app/ds/incremental.py",
+    "app/ds/facts.py",
+    "app/ds/delete_sync.py",
+    # 映射配置与映射代码同权：字段名、日期格式、scale 全在这份 json 里，
+    # 改它等于改 mapping.py。不登记的话，「换一家客户的格式」这种改动在四轴上
+    # 完全不可见——而它恰恰是最常发生的那类改动。
+    "data/mapping/client_a.json",
     # 2026-11-30 修复②：判据口径从这条轴里**搬出去了**，见下面的 GRADER_FILES。
     # 原来 eval/run_eval.py 登记在这里，于是"只改判据"也会让 code_hash 变，
     # 整份报告被宣告不可横比——哪怕模型行为一个字没动。那一天就是这么来的：

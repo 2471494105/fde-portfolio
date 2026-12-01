@@ -357,11 +357,23 @@ def main(argv=None) -> int:
         print(f"{name:<6} {n_dev:>4} {n_logs:>4}  {','.join(b_fails) or '无':<22} {','.join(a_fails) or '无'}")
 
     b_sets = {tuple(item[3]) for item in summary}
+    # 「一致」不等于「正确」（2026-12-01 补）。
+    #
+    # pg 形态读的是库里的真表，它是这条对比的基线：连基线都在红，说明数据本身不满足
+    # 契约，四条路径「一致地红」只是共同继承了一个坏输入。原来只判 len(b_sets)==1，
+    # 这种情况会打印「B 类在四种形态上一致：是」并 EXIT=0——读的人会把这句话理解成
+    # 「四种形态都没问题」。data_health 那边有契约检查兜底，但单独跑这个脚本时没有，
+    # 所以判据必须自带这一条。
+    baseline = next((x for x in summary if x[0] == "pg"), None)
+    baseline_b_fail = list(baseline[3]) if baseline else []
     print("-" * 72)
     print("注：pg 少 1 条日志，是 CX-999 那条被真表的外键挡在门外——它从未进入 stg，")
     print("    所以 A1 在 pg 形态无从报；csv / http / client 把它原样搬进来，A1 才红。")
     print(f"不配映射直接灌客户文件：{nomap_msg}")
     print(f"B 类在四种形态上一致：{'是' if len(b_sets) == 1 else '否'}")
+    if baseline_b_fail:
+        print(f"但基线（pg）自己有 {len(baseline_b_fail)} 条 B 类红：{','.join(baseline_b_fail)}")
+        print("  「一致」只说明四条路径错得一样，不说明数据是对的——先修数据再看这一行。")
     print("A 类只在换源后红，说明 pg 的结构约束不是断言的替代品，是叠加在它上面的额外保护。")
 
     diff_cells = sum(v["cells_diff"] for v in roundtrip.values())
@@ -389,10 +401,12 @@ def main(argv=None) -> int:
                 for n, nd, nl, b, a in summary
             ],
             "b_consistent": len(b_sets) == 1,
+            # 基线自己红在哪：报告里必须有这个数，否则「一致」两个字会被当成「通过」。
+            "baseline_b_fail": baseline_b_fail,
             "roundtrip": roundtrip,
             "dirty_probe": dirty,
             "nomap": nomap_msg,
-            "status": "ok" if len(b_sets) == 1 else "fail",
+            "status": "ok" if (len(b_sets) == 1 and not baseline_b_fail) else "fail",
         }
         Path(json_out).write_text(
             json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
@@ -401,6 +415,11 @@ def main(argv=None) -> int:
 
     if len(b_sets) != 1:
         print("\n[FAIL] B 类结果不一致：某条形态在搬运过程中丢了信息")
+        return 1
+    if baseline_b_fail:
+        print("\n[FAIL] 四种形态一致地红在：" + ",".join(baseline_b_fail))
+        print("       基线（pg）读的就是库里的真表，它红说明数据不满足契约；")
+        print("       四条路径一起红只是共同继承同一个坏输入，不能算通过。")
         return 1
     return 0
 

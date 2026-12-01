@@ -49,6 +49,49 @@ class QuarantineProbeGateTest(unittest.TestCase):
         self.assertEqual(len(dh.quarantine_probe_issues(qp)), 1)
 
 
+class DirtyProbeGateTest(unittest.TestCase):
+    """data_health 侧：客户脏样本必须六条 B 类全中。
+
+    「四种形态一致」证明的是四条路径彼此相同，不证明那六条判据还有效：
+    某条 SQL 写错、B 不再命中，四条路径会「一致地漏掉同一条」，照样一致。
+    这组测试钉住的就是这个反向：少命中一条必须红。
+    """
+
+    GOOD = {"devices": 5, "logs": 10,
+            "b_hit": ["B1", "B2", "B3", "B4", "B5", "B6"], "a_hit": ["A1"]}
+
+    def test_all_six_hit_passes(self):
+        self.assertEqual(dh.dirty_probe_issues(self.GOOD), [])
+
+    def test_missing_probe_is_red(self):
+        """没跑脏样本 = 「判据还认得脏数据」这件事没被证明。"""
+        self.assertEqual(len(dh.dirty_probe_issues({})), 1)
+
+    def test_one_contract_rule_missing_is_red(self):
+        """B3 不命中：置信度区间那条判据失效了，而四种形态仍会「一致」绿。"""
+        dp = dict(self.GOOD, b_hit=["B1", "B2", "B4", "B5", "B6"])
+        out = dh.dirty_probe_issues(dp)
+        self.assertEqual(len(out), 1)
+        self.assertIn("B3", out[0])
+
+    def test_all_missing_is_red(self):
+        dp = dict(self.GOOD, b_hit=[])
+        out = dh.dirty_probe_issues(dp)
+        self.assertEqual(len(out), 1)
+        self.assertIn("缺", out[0])
+
+    def test_empty_sample_is_red(self):
+        """样本文件没读到：devices/logs 为 0 不能当成「样本里没有脏数据」。"""
+        dp = dict(self.GOOD, devices=0, logs=0)
+        out = dh.dirty_probe_issues(dp)
+        self.assertEqual(len(out), 1)
+        self.assertIn("没读到", out[0])
+
+    def test_hit_order_does_not_matter(self):
+        dp = dict(self.GOOD, b_hit=["B6", "B1", "B4", "B2", "B5", "B3"])
+        self.assertEqual(dh.dirty_probe_issues(dp), [])
+
+
 class ProbeVerdictTest(unittest.TestCase):
     """脚本侧：落 JSON 之前先自己判一次。"""
 

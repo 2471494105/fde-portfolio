@@ -72,6 +72,33 @@ def quarantine_probe_issues(qp):
     return []
 
 
+def dirty_probe_issues(dp):
+    """客户脏样本的判据：B1–B6 每一条都必须真的被那份样本命中。
+
+    为什么这条要接闸：它证明的是「判据本身还认得出脏数据」。上一轮把 `client`
+    形态从「永久红」改成「一致」，前提就是 B 类那六条仍然有效；这个前提此前
+    只有打印、没有判据——某条 SQL 写错或某条 B 不再命中，脏样本会安静地少报
+    一条，而整份体检照样 OK、red=0。
+
+    与 `quarantine_probe_issues` 同一个立场：证据存在还不够，证据必须能证明
+    「这条判据还活着」。缺证据、少命中、样本没读到，三种都红。
+    """
+    if not dp:
+        return ["客户脏样本没跑（B1–B6 是否还认得出脏数据没被证明）"]
+    out = []
+    hit = set(dp.get("b_hit") or [])
+    want = ("B1", "B2", "B3", "B4", "B5", "B6")
+    missing = [b for b in want if b not in hit]
+    if missing:
+        out.append(
+            f"客户脏样本只命中 {'/'.join(sorted(hit)) or '无'}，缺 {'/'.join(missing)}："
+            "这几条契约判据已经认不出脏数据了"
+        )
+    if not dp.get("devices") or not dp.get("logs"):
+        out.append("客户脏样本没有设备或日志（探针没读到 from_client 那份样本）")
+    return out
+
+
 def time_axis_issues(ta):
     """时间轴口径的判据：登记是否自洽、探针是否真的把「该漏的行」漏掉了。
 
@@ -279,6 +306,30 @@ def main() -> int:
     t_start = datetime.now()
     tmp = Path(tempfile.mkdtemp(prefix="data_health_"))
 
+    # 先把上一次的结果挪走（2026-12-01 补）。
+    #
+    # 原来直接覆盖写，于是「本轮体检根本没跑成」与「本轮跑成了且 ok」在 run_eval
+    # 眼里长得一样：进程中途抛异常（库没起、某个检查崩），旧文件原样留下，
+    # 24 小时内它照样被当成「这一轮数据是干净的」。`_run` 的注释承诺
+    # 「拿不到 JSON 记 error，不冒充 ok」，但它只覆盖「脚本没落盘」，
+    # 覆盖不了「本进程自己崩了」。
+    #
+    # 挪成 .last.json 有两个用途：隔离区 delta 要从它读上一轮行数；本轮崩了就只剩
+    # 这个 .last，OUT 不存在 → run_eval 读到 not_run → 拒跑。
+    prev_doc = {}
+    if OUT.exists():
+        try:
+            raw_prev = json.loads(OUT.read_text(encoding="utf-8"))
+            prev_doc = raw_prev if isinstance(raw_prev, dict) else {}
+        except Exception:
+            prev_doc = {}
+        try:
+            OUT.replace(OUT.with_name(OUT.stem + ".last.json"))
+        except Exception as e:
+            # 挪不走就别继续：留着旧文件，本轮崩了会拿它冒充新的。
+            print(f"!! 上一次的体检结果挪不走（{type(e).__name__}: {e}），先停下")
+            return 2
+
     print("== [1/5] 跨源矩阵：四种形态同一套断言 ==")
     m = _run(matrix.main, [f"--json={tmp / 'matrix.json'}"], tmp / "matrix.json")
 
@@ -302,7 +353,8 @@ def main() -> int:
 
     # 「隔离区有没有涨」只能跟上一次比：沙箱里那条是增量检查的固定夹具，
     # 绝对值恒为 1，一直盯着绝对值等于一直盯着一个常数。
-    # 这里读 OUT 的旧值，跑完之后才会被覆盖——顺序错了就会自己跟自己比。
+    # 旧值在 main 开头就挪成了 .last.json 并读进 prev_doc，所以这里不会被本轮
+    # 覆盖影响——顺序错了就会自己跟自己比。
     #
     # 但要注意一个自指问题：增量检查每轮都会 TRUNCATE stg_quarantine 再插 1 条夹具，
     # 也就是「检查脚本重置了它自己要检查的对象」。所以在本项目里 delta 恒为 0，
@@ -310,13 +362,6 @@ def main() -> int:
     # 判据不再靠人验一次：增量检查第 [11] 步每轮造一次 +1 再收回，下面只复核它给的
     # 三个数（before/after/restored），不看它自己的 ok 字段。缺证据、涨不上去、
     # 收不回来，三种都红。
-    prev_doc = {}
-    if OUT.exists():
-        try:
-            raw_prev = json.loads(OUT.read_text(encoding="utf-8"))
-            prev_doc = raw_prev if isinstance(raw_prev, dict) else {}
-        except Exception:
-            prev_doc = {}
     prev_rows = (prev_doc.get("quarantine") or {}).get("rows")
     delta = (q_rows - prev_rows) if isinstance(prev_rows, int) else None
 
@@ -335,6 +380,10 @@ def main() -> int:
         issues.append("跨源矩阵没跑起来")
     elif m.get("status") != "ok":
         issues.append("四种形态的 B 类结果不一致（搬运过程中丢了信息）")
+    # 矩阵说「一致」只证明四种形态彼此相同，不证明那六条判据还有效：
+    # 四条路径一起认不出脏数据，同样会「一致」。所以脏样本必须单独判。
+    if m.get("status") != "error":
+        issues.extend(dirty_probe_issues(m.get("dirty_probe") or {}))
     if i.get("status") == "error":
         issues.append("增量检查没跑起来")
     elif i.get("duplicated"):
@@ -367,10 +416,21 @@ def main() -> int:
     if d.get("status") == "ok":
         p = d.get("policy") or {}
         guards = d.get("guards") or []
-        if not p.get("absent_confirm") or not p.get("min_snapshot_ratio"):
+        ac, msr = p.get("absent_confirm"), p.get("min_snapshot_ratio")
+        if not ac or not msr:
             issues.append("删除同步没带判定参数（policy 缺失，报告里的阈值没有来源）")
-        elif guards and str(p["absent_confirm"]) not in guards[0]:
-            issues.append("护栏文案里的阈值与 policy 不一致（有人手写了旧值）")
+        else:
+            # 两条阈值都要核。原来只核 absent_confirm：有人把「骤降整轮拒绝」那句
+            # 手写回 <10%（真实值 50%）时，判据一声不响——而那条闸正是防误删的，
+            # 阈值被改小 4 倍，一次真实骤降就从「整轮拒绝」变成「真删一批」。
+            if guards and str(ac) not in guards[0]:
+                issues.append("护栏文案里的首次缺席阈值与 policy 不一致（有人手写了旧值）")
+            # 骤降阈值以百分比呈现（.0%），所以按同一种格式核对，不拿 0.5 去比 "50%"。
+            if len(guards) > 1 and f"{float(msr):.0%}" not in guards[1]:
+                issues.append(
+                    f"护栏文案里的骤降阈值与 policy 不一致（policy {float(msr):.0%}，"
+                    f"文案 {guards[1]!r}）"
+                )
     if q is None:
         # 表不存在和连不上库在 quarantine_report 里是同一个返回值（None），
         # 但两种都不能当成「隔离区是空的」——读不到不等于没有

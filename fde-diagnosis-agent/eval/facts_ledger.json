@@ -154,5 +154,35 @@
   "prod_span_hours": 0.5,
   "selftest_tenant": "fcheck",
   "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-01 11:17:47",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-01 11:18:06",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-01 11:18:14",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
  }
 ]

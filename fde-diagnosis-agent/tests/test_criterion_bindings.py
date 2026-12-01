@@ -1,0 +1,215 @@
+# -*- coding: utf-8 -*-
+"""判据里的字面量必须有看守：绑在哪、什么时候失效、失效时谁会红。
+
+2026-12-01 的教训：M1 的 `final_required` 绑了种子里的 0.42，而那个数当时写在
+`seed_generate.py` 的函数体内，测试 import 不到。于是改一行种子、或换一个 seed，
+这个硬闸就永远满足不了——**而当时 761 条测试照样全绿**。注释里写着"失效条件"
+不算看守，注释不会红。
+
+这里钉四件事：
+
+1. 判据里每个"含数字的硬性词"都必须在 `CRITERION_LITERALS` 里登记来源；
+2. 登记的值在来源里真的存在（时点表还要对得上时点）；
+3. 登记项必须真的被某条判据用着——**没人用就是过期登记**，断言失效不该靠人记得删；
+4. 检查函数本身能抓到假的（否则又是一层自证）。
+"""
+
+import importlib.util
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from data.seed_generate import (  # noqa: E402
+    BAD_BATCH, CX104_CALIBRATIONS, STATIONS,
+)
+from eval.trajectories import CRITERION_LITERALS, TRAJECTORIES  # noqa: E402
+
+# 库对账脚本的比较逻辑也拿进来测：只会说"全部一致"的对账等于没有。
+_spec = importlib.util.spec_from_file_location(
+    "check_criterion_bindings", ROOT / "scripts" / "check_criterion_bindings.py")
+ccb = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ccb)
+
+# 能做来源的对象：标量、集合、时点表（{时间: 值}）
+SEED_SOURCES = {
+    "data.seed_generate:CX104_CALIBRATIONS": {
+        ts.strftime("%Y-%m-%d %H:%M"): drift for ts, drift in CX104_CALIBRATIONS
+    },
+    "data.seed_generate:BAD_BATCH": BAD_BATCH,
+    "data.seed_generate:STATIONS": {s for stations in STATIONS.values() for s in stations},
+}
+
+# 判据里"带数字的词"就算绑到数据的字面量：设备号、批次、漂移量同一类，
+# 换个种子/换台设备就没了。
+_NUMERIC = re.compile(r"\d")
+
+
+def _fmt(v):
+    """0.42 -> '0.42'，0.5 -> '0.5'：和判据里写的样子对齐。"""
+    return ("%g" % float(v)) if isinstance(v, float) else str(v)
+
+
+def _words(field):
+    out = []
+    for k in field or []:
+        if isinstance(k, (list, tuple)):
+            out.extend(str(x).strip() for x in k)
+        else:
+            out.append(str(k).strip())
+    return out
+
+
+def _resolve(where, at, sources):
+    """返回 (可选值集合, 问题说明)。问题说明非空表示来源没法回答。"""
+    src = sources.get(where or "")
+    if src is None:
+        return set(), f"来源 {where!r} 不认识"
+    if isinstance(src, dict):
+        if not at:
+            return {_fmt(v) for v in src.values()}, ""
+        if at not in src:
+            return set(), f"声明的时点 {at} 在 {where} 里不存在"
+        return {_fmt(src[at])}, ""
+    if isinstance(src, (set, frozenset, list, tuple)):
+        return {_fmt(x) for x in src}, ""
+    return {_fmt(src)}, ""
+
+
+def check_bindings(trajs, literals=None, sources=None):
+    """返回问题清单；空列表 = 所有字面量都有看守。纯函数，不碰库。"""
+    reg = CRITERION_LITERALS if literals is None else literals
+    srcs = SEED_SOURCES if sources is None else sources
+    problems = []
+    used = set()
+
+    for t in trajs:
+        cid = t.get("id")
+        for w in _words(t.get("final_required")):
+            if not _NUMERIC.search(w):
+                continue
+            if w not in reg:
+                problems.append(
+                    f"{cid}: 硬闸 {w!r} 含数字却没在 CRITERION_LITERALS 里登记来源——"
+                    f"它绑的是哪个数据？换个种子它还成不成立？")
+            else:
+                used.add(w)
+
+        for w in _words(t.get("final_keywords")):
+            if w in reg:
+                used.add(w)
+
+    for value, spec in reg.items():
+        vals, why = _resolve(spec.get("where"), spec.get("at"), srcs)
+        if why:
+            problems.append(f"登记 {value!r}: {why}")
+        elif value not in vals:
+            problems.append(
+                f"登记 {value!r}: 来源里现在是 {sorted(vals)[:4]}——"
+                f"改判据或改种子，二者必居其一")
+        if value not in used:
+            problems.append(
+                f"登记 {value!r}: 没有任何判据再用它——过期登记，删掉它，"
+                f"或者它就是那个「改了题却没人记得清」的断言")
+    return problems
+
+
+class BindingCheckTest(unittest.TestCase):
+    GATE = "对账函数本身要能报错：否则看守层又变成一层自证"
+    """先钉检查函数本身：它得能抓到错的东西，否则又是一层自证。"""
+
+    def _reg(self, value, where="data.seed_generate:CX104_CALIBRATIONS",
+             at="2026-11-07 08:30"):
+        return {value: {"where": where, "at": at}}
+
+    def test_value_mismatch_is_caught(self):
+        p = check_bindings([{"id": "X", "final_required": ["0.99"]}],
+                           literals=self._reg("0.99"))
+        self.assertTrue(any("二者必居其一" in x for x in p), p)
+
+    def test_missing_time_is_caught(self):
+        p = check_bindings([{"id": "X", "final_required": ["0.42"]}],
+                           literals=self._reg("0.42", at="2099-01-01 00:00"))
+        self.assertTrue(any("不存在" in x for x in p), p)
+
+    def test_unknown_source_is_caught(self):
+        p = check_bindings([{"id": "X", "final_required": ["0.42"]}],
+                           literals=self._reg("0.42", where="data.seed:不存在"))
+        self.assertTrue(any("不认识" in x for x in p), p)
+
+    def test_undeclared_numeric_hard_word_is_caught(self):
+        """核心那条：新写一个硬编码数字、不登记，必须红。"""
+        p = check_bindings([{"id": "X", "final_required": ["3.8"]}], literals={})
+        self.assertTrue(any("没在 CRITERION_LITERALS 里登记" in x for x in p), p)
+
+    def test_stale_registration_is_caught(self):
+        """没人用了的登记项也要报——这就是"失效断言没人删"。"""
+        p = check_bindings([{"id": "X", "final_required": ["光源"]}],
+                           literals=self._reg("0.42"))
+        self.assertTrue(any("过期登记" in x for x in p), p)
+
+    def test_clean_registration_passes(self):
+        p = check_bindings([{"id": "X", "final_required": ["0.42"]}],
+                           literals=self._reg("0.42"))
+        self.assertEqual(p, [])
+
+    def test_scalar_and_set_sources_work(self):
+        p = check_bindings([{"id": "X", "final_required": ["B20261105"]}],
+                           literals={"B20261105": {"where": "data.seed_generate:BAD_BATCH"}})
+        self.assertEqual(p, [])
+
+
+class LiveCompareTest(unittest.TestCase):
+    GATE = "库对账的每条失败路径都要能报：只会说全部一致的脚本等于没有"
+    """库对账的比较逻辑：四条路径都得能报错。"""
+
+    SEED = {"2026-11-07 08:30": 0.42}
+    REG = {"0.42": {"where": "x:CX104_CALIBRATIONS"}}
+
+    def test_drift_mismatch_is_caught(self):
+        p = ccb.compare(self.SEED, {"2026-11-07 08:30": 0.43}, True, {"1号工位"}, self.REG)
+        self.assertTrue(any("漂移量" in x for x in p), p)
+
+    def test_missing_calibration_row_is_caught(self):
+        p = ccb.compare(self.SEED, {}, True, {"1号工位"}, self.REG)
+        self.assertTrue(any("时点不一致" in x for x in p), p)
+
+    def test_registry_value_absent_from_db_is_caught(self):
+        p = ccb.compare(self.SEED, {"2026-11-07 08:30": 0.42}, True, {"1号工位"},
+                        {"9.99": {"where": "x:CX104_CALIBRATIONS"}})
+        self.assertTrue(any("在库里不存在" in x for x in p), p)
+
+    def test_missing_batch_or_station_is_caught(self):
+        reg = {"B20261105": {"where": "x:BAD_BATCH"},
+               "1号工位": {"where": "x:STATIONS"}}
+        p = ccb.compare(self.SEED, {"2026-11-07 08:30": 0.42}, False, set(), reg)
+        self.assertEqual(len(p), 2, p)
+        self.assertTrue(all("在库里不存在" in x for x in p), p)
+
+    def test_clean_compare_reports_nothing(self):
+        p = ccb.compare(self.SEED, {"2026-11-07 08:30": 0.42}, True, {"1号工位"}, self.REG)
+        self.assertEqual(p, [])
+
+
+class RealBankBindingTest(unittest.TestCase):
+    GATE = "当前题库每个数字硬闸都有来源登记，且登记项没过期"
+    """当前题库：0.42 / 1号工位 / B20261105 都必须与种子对得上。"""
+
+    def test_all_literals_are_guarded(self):
+        self.assertEqual(check_bindings(TRAJECTORIES), [])
+
+    def test_registry_is_not_empty(self):
+        """登记册清空会让上面那条永远绿——条数本身也要守。"""
+        self.assertGreaterEqual(len(CRITERION_LITERALS), 3)
+
+    def test_seed_really_has_the_value(self):
+        """不经过登记册，直接查种子：11-07 08:30 那次漂移是 0.42。"""
+        got = {ts.strftime("%Y-%m-%d %H:%M"): d for ts, d in CX104_CALIBRATIONS}
+        self.assertAlmostEqual(got["2026-11-07 08:30"], 0.42)
+
+
+if __name__ == "__main__":
+    unittest.main()

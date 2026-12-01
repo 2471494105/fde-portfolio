@@ -85,6 +85,8 @@ class PassCaretCurveTest(unittest.TestCase):
     只算"全过"的话，k 一旦小于轮数就没有意义，等于永远只能报一个点。
     """
 
+    GATE = "pass^k 按 tau-bench 的组合数口径算，不是把全过换个名字"
+
     def _three_rounds(self):
         return [report({"A": True, "B": False, "C": True}),
                 report({"A": True, "B": False, "C": True}),
@@ -213,6 +215,8 @@ class WilsonIntervalTest(unittest.TestCase):
     不能靠人临时拿计算器补一句。
     """
 
+    GATE = "点估计必须带 Wilson 区间：27 条样本撑不起一位小数"
+
     def test_real_26_of_27_case(self):
         """26/27 的 95% 区间是 81.7%–99.3%——下界掉到八成才露出样本太少。"""
         lo, hi = trials._wilson([True] * 26 + [False])
@@ -254,6 +258,8 @@ class WilsonIntervalTest(unittest.TestCase):
 
 
 class SeedMismatchTest(unittest.TestCase):
+    GATE = "库里有别的用例留下的工单就拒跑：否则多轮结果不可复现"
+
     def test_seed_state_passes(self):
         self.assertEqual(trials.seed_mismatch({"devices": 5, "work_orders": 1,
                                                "defect_logs": 1000, "alarms": 8}), [])

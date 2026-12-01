@@ -40,6 +40,8 @@ def state(**kw):
 
 
 class JudgeVerdictTest(unittest.TestCase):
+    GATE = "三态裁决：owner 不是 model 的失败项一律不进分母，不许记到模型头上"
+
     def test_all_green_is_pass(self):
         r = judge(TRAJ, state())
         self.assertEqual(r["verdict"], "pass")
@@ -111,6 +113,8 @@ def _rep(entries):
 
 
 class TrialDenominatorTest(unittest.TestCase):
+    GATE = "判不出的那轮既不许变红也不许变绿：两样都会污染 pass@1 与 pass^k"
+
     def test_unscored_round_does_not_become_a_red(self):
         """两轮：一轮过、一轮判不出。判不出那轮不许变成红。
 

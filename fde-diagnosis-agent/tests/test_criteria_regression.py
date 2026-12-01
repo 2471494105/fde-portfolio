@@ -50,6 +50,7 @@ def _codes(r):
 
 
 class ReferenceSolutionRegressionTest(unittest.TestCase):
+    GATE = "27 份已知好答案必须全绿：改判据不能把对的判死，条数也不许缩水"
     def test_all_reference_solutions_still_pass(self):
         """27 份入库参考解必须全绿。
 
@@ -76,6 +77,7 @@ class ReferenceSolutionRegressionTest(unittest.TestCase):
 
 
 class CriteriaHoleTest(unittest.TestCase):
+    GATE = "判据空洞必须能红：把阈值/默认值/三态改坏，测试要立刻叫"
     """四个被变异测试证明"改坏了也没人发现"的判据，各配一条反例。"""
 
     def test_terminal_claim_is_red(self):

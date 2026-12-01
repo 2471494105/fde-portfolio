@@ -28,6 +28,8 @@ def case(cid, inp, kws, req=None, turns=None):
 
 
 class ScanTest(unittest.TestCase):
+    GATE = "扫描口径本身：单字不算、词组展开、多轮题面算题面"
+
     def test_keyword_in_input_is_flagged(self):
         hits = fixture_scan.scan([case("X1", "CX-103 划痕老是判错", ["划痕", "阈值"])])
         self.assertEqual(hits[0]["leaked"], ["划痕"])
@@ -61,6 +63,8 @@ class ScanTest(unittest.TestCase):
 class DenominatorTest(unittest.TestCase):
     """分母必须是全卷的关键词总数 —— 这是第一版真犯过的错。"""
 
+    GATE = "分母是全卷关键词，不是命中的那几条：写错分母会把 27 条说成 5 条"
+
     def test_ratio_uses_all_cases_not_only_flagged(self):
         trajs = [case("A", "CX-103 划痕", ["划痕", "阈值"]),   # 2 词，1 泄露
                  case("B", "CX-102 看看", ["批次"])]           # 1 词，0 泄露
@@ -78,6 +82,8 @@ class DenominatorTest(unittest.TestCase):
 
 class RequiredGateTest(unittest.TestCase):
     """required 是"缺一即失败"的硬闸，后果比 keywords 泄露重一级，单独算。"""
+
+    GATE = "硬闸整组落在题面才算白送；半个弱词不许标红，否则告警失去分量"
 
     def test_required_all_leaked_means_gate_is_free(self):
         hits = fixture_scan.scan([case("Y1", "划痕判错", ["划痕"], req=["划痕"])])
@@ -108,6 +114,8 @@ class RequiredGateTest(unittest.TestCase):
 
 class RealFixtureTest(unittest.TestCase):
     """把当前题库的事实钉住：改了题目，这两个数就得跟着改。"""
+
+    GATE = "全卷没有整条白送的判据；M1 的硬闸不许退回题面词"
 
     def test_current_bank_numbers(self):
         s = fixture_scan.summary(TRAJECTORIES)

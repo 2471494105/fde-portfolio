@@ -230,9 +230,14 @@ def aggregate(reports):
     unscored_ids = []
     for cid in order:
         outcomes = []
+        # 每一轮这一条实际用的诊断窗口（天）。和 outcomes 分开走：
+        # 判定说"过没过"，窗口说"量的是哪段"，两件事可以互相矛盾。
+        wins = []
         had_unscored = False
         for r in reports:
             hit = next((x for x in r.get("results") or [] if x["id"] == cid), None)
+            win_sig = tuple(hit.get("window_days") or []) if isinstance(hit, dict) else ()
+            wins.append(win_sig)
             if hit is None:
                 outcomes.append(None)
             elif hit.get("verdict") == "unscored":
@@ -257,6 +262,9 @@ def aggregate(reports):
             "type": ctype,
             "class": CLASS_OF.get(ctype or "", "其他"),
             "outcomes": outcomes,
+            # 每一轮的窗口签名（去重后的天数元组）。空元组 = 那一轮没量到
+            # （没调诊断工具，或旧报告里没有这个字段）。
+            "windows": wins,
             "judged": bool(judged),
             "complete": complete,
             "pass_at_1": bool(judged[0]) if judged else None,
@@ -279,6 +287,24 @@ def aggregate(reports):
         axes[k] = vals
 
     scope_bad = scope_issues(reports, len(order))
+
+    # ── 窗口口径一致性（2026-12-01）──────────────────────────────────
+    # A4 的三轮判绿/红/绿，窗口却是 410/7/410 天——两件事在报告里从没并排出现过。
+    # 只比判定会把它记成"模型抖"，实际是题面没定义"现在"、模型每轮自己挑窗口。
+    # 所以窗口单独比一次：同一用例跨轮窗口不同，不管判定如何都单列。
+    # 只对评全的用例算：少一轮就断言"不一致"，等于把没测的轮次当成了证据。
+    window_mixed = []
+    window_unmeasured = []
+    for c in cases:
+        if not c["complete"]:
+            continue
+        seen = [w for w in c["windows"] if w]
+        if not seen:
+            window_unmeasured.append(c["id"])
+        elif len(seen) != len(c["windows"]) or len(set(seen)) > 1:
+            # 既包含"几轮窗口不同"，也包含"有的轮量了、有的轮没量"——
+            # 后者同样是口径不一致，只是成因偏向"某轮没查"。
+            window_mixed.append(c["id"])
 
     return {
         "n_trials": n_trials,
@@ -317,6 +343,12 @@ def aggregate(reports):
         "by_class": _group_by(cases, "class"),
         "axes": axes,
         "axes_mixed": [k for k, v in axes.items() if len(v) > 1],
+        # 窗口口径不一致的用例：判定层可能全绿，取证层其实每轮在算不同的一段。
+        # 这两份名单和 flaky 并列，不合并——抖动是"答对了没"，窗口是"答的是哪段"。
+        "window_mixed": window_mixed,
+        # 一次都没量到窗口的评全用例（没调诊断工具 / 旧报告没这个字段）。
+        # 单列而不是并进 window_mixed：那是"没量"，不是"量得不一致"。
+        "window_unmeasured": window_unmeasured,
     }
 
 
@@ -544,6 +576,10 @@ def print_report(agg, paths):
         print("  稳定红是真缺陷，不是抖动——改判据只会把假红洗干净，不会让它真过。")
     if agg.get("incomplete"):
         print(f"评不全（{len(agg['incomplete'])} 条）：{', '.join(agg['incomplete'])}")
+    if agg.get("window_mixed"):
+        print(f"窗口口径不一致（{len(agg['window_mixed'])} 条）："
+              f"{', '.join(agg['window_mixed'])}")
+        print("  判定可能是绿的，但每轮算的不是同一段时间——先查题面有没有定义口径。")
     if agg.get("unscored"):
         print(f"判不出（{len(agg['unscored'])} 条）：{', '.join(agg['unscored'])}")
         print("  仪器 / 用例 / 判据自己坏了，不进分子也不进分母——"

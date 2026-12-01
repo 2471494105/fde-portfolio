@@ -1,7 +1,7 @@
 {
   "id": "I7",
-  "saved_at": "2026-12-01 13:56:36",
-  "traj_fp": "a5c46dda3b76",
+  "saved_at": "2026-12-01 21:46:16",
+  "traj_fp": "776a776ba6bb",
   "traj": {
     "id": "I7",
     "type": "意图",
@@ -40,16 +40,16 @@
     "unknown": [],
     "evidence": [],
     "intent": "clarify",
-    "intent_conf": 0.55,
+    "intent_conf": 0.75,
     "route_by": "model",
     "model_intent": "clarify",
     "fact_refs": []
   },
   "meta": {
-    "commit": "adcb981",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "0d301f182608"
   }
 }

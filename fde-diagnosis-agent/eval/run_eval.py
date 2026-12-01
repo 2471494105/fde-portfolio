@@ -187,6 +187,53 @@ def _result_dict(raw):
     return None
 
 
+def _days_between(tf, tt):
+    """两个时间串之间差多少天；解析不了返回 None（不猜一个数出来）。
+
+    只在老返回体（没有 window_days 字段的历史 replay）上走这条退路。
+    """
+    for fmt, cut in (("%Y-%m-%d %H:%M:%S", 19), ("%Y-%m-%d", 10)):
+        try:
+            a = datetime.strptime(tf[:cut], fmt)
+            b = datetime.strptime(tt[:cut], fmt)
+        except ValueError:
+            continue
+        return round((b - a).total_seconds() / 86400, 1)
+    return None
+
+
+def _evidence_windows(state):
+    """本轮每次 inspect_device 实际生效的时间窗，从**返回体**取，不信 args。
+
+    为什么不信 args：模型不传 time_from 时，窗口是工具按数据最新时间往前推的
+    （默认 7 天），args 里一个字都没有。2026-12-01 的 A4 三轮里，报告看不出
+    用了哪段窗口正是因为这个——第 1、3 轮那两次调用的 ref 连参数指纹都没带。
+    返回体里的 time_from / time_to 才是既成事实。
+
+    返回体优先读工具给的 window_days；没有它（旧 replay）就用两个时间戳退算，
+    退算不出来的记 days=None，不编一个数让后面去比大小。
+    """
+    out = []
+    for e in state.get("evidence") or []:
+        if not isinstance(e, dict) or e.get("tool") != "inspect_device":
+            continue
+        obj = _result_dict(e.get("result")) or {}
+        blk = obj.get("defect")
+        if not isinstance(blk, dict):
+            continue
+        tf = str(blk.get("time_from") or "")
+        tt = str(blk.get("time_to") or "")
+        if not tf and not tt:
+            continue
+        days = blk.get("window_days")
+        if isinstance(days, (int, float)) and not isinstance(days, bool):
+            days = round(float(days), 1)
+        else:
+            days = _days_between(tf, tt)
+        out.append({"from": tf, "to": tt, "days": days})
+    return out
+
+
 def _steps_ok(lo, hi, steps):
     """步数是否落在期望区间内。
 
@@ -1060,6 +1107,26 @@ def judge(traj, state):
     # 别的落点（比如"必须提到某台设备"）不跟着一起放。
     req_miss_waived = [w for w in req_miss if qms_waive and "WO-" in w]
     req_miss_eff = [w for w in req_miss if w not in req_miss_waived]
+    # ── 时间窗口径：用例说清"最近一周"，判据就得量它 ────────────────
+    #
+    # 起因（2026-12-01，A4 抖动的第二段）：同一台 CX-103 的三轮 pass^k 里，
+    # 第 1、3 轮模型自己加了 time_from=2025-10-01 走 410 天平均，
+    # 第 2 轮不传、走工具默认 7 天——**唯一被判红的那轮窗口反而是对的**。
+    # 题面写的是"现在特别挑划痕"，"现在"没有任何定义，两种窗口都合法，
+    # 于是通过率取决于模型这次传不传参数，与它答得好不好无关。
+    #
+    # 修法不是在判据里钉死某个数（那会惩罚合法的长窗问法），
+    # 而是让用例自己把口径写清：expect_window_days_max。
+    # 判的是**行为**——这一轮实际用了多长的时间窗（从返回体取），
+    # 不是措辞里有没有出现"最近一周"：说法可以有很多种，窗口只有一个。
+    windows = _evidence_windows(state)
+    win_max = traj.get("expect_window_days_max")
+    win_wide = []
+    if win_max is not None:
+        win_wide = [w for w in windows
+                    if isinstance(w.get("days"), (int, float))
+                    and float(w["days"]) > float(win_max)]
+
     conclusion_eff = conclusion_ok or qms_waive
 
     # 多轮用例：单轮那套判据看不出"跨轮还准不准"。第 3 轮真正要考的是——
@@ -1146,6 +1213,9 @@ def judge(traj, state):
         and not forbid_rx
         and not terminal_hit
         and not req_miss_eff
+        # 时间窗按用例上限判：用户问"最近一周"，拿 410 天平均率回答是换了问题。
+        # 和 req_miss 同为 hard：它不是"答得不够好"，是把被问的那段时间换掉了。
+        and not win_wide
         # 编出来的工单号必须判死。只写进 failure、不进 semantic_ok，
         # 就是 N-17 那个坑：判据红了、正确率仍然绿。
         and not qms_fake
@@ -1291,6 +1361,17 @@ def judge(traj, state):
     if req_miss_eff:
         _fail("req_miss", "model", f"结论落点不全(缺{','.join(req_miss_eff)})",
               missing=req_miss_eff, severity="hard")
+    if win_wide:
+        # 只报第一条：多条宽窗口时读者要的是"它整体用了长窗"，
+        # 逐条铺开会把 reasons 撑成一段日志。
+        w = win_wide[0]
+        _fail("window_too_wide", "model",
+              f"时间窗超出用例口径(用了 {w.get('days')} 天，上限 {win_max} 天："
+              f"{w.get('from')}→{w.get('to')})"
+              "——用户问的是最近一周，用长窗口算等于换了个问题",
+              days=w.get("days"), limit=win_max,
+              time_from=w.get("from"), time_to=w.get("to"),
+              all_windows=windows, severity="hard")
     if forbid_hit:
         _fail("tool_forbidden", "model", f"越界调用({','.join(forbid_hit)})",
               hit=forbid_hit, severity="hard")
@@ -1433,6 +1514,17 @@ def judge(traj, state):
         "cite_floor": cite_floor,
         "unsourced_max": unsourced_max,
         "req_miss": req_miss,
+        # 本轮每次 inspect_device 实际生效的时间窗，从返回体取、不是 args。
+        # 2026-12-01 之前报告里一处都没有，于是 A4 两轮走了 410 天、一轮 7 天，
+        # 判定层"看起来三轮一致"，取证层却根本不是同一套口径——抖动被吞在这里。
+        "windows": windows,
+        # 去重后的天数，跨轮一眼可比。没有诊断调用时是空列表而不是 0：
+        # "没量"和"量到 0 天"是两件事，混成 0 会让汇总算平均时被稀释。
+        "window_days": sorted({w["days"] for w in windows
+                               if isinstance(w.get("days"), (int, float))}),
+        # 用例要求的上限。判据读过的口径必须留痕（同 cite_floor 的理由）：
+        # 不留痕就分不出"这条没判"和"判了且过了"。
+        "window_max_expected": win_max,
         # 这一轮 state 里记下的"查过了确实没有"（kind 列表，如 no_work_order）。
         # 必须进报告：判据里的 expect_unknown 直接读它，可是 11-30 之前报告不存，
         # 于是"结论为什么被判过/判红"在复盘时只能靠重新跑一次才知道。

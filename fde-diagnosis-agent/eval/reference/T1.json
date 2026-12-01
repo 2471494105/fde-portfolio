@@ -1,7 +1,7 @@
 {
   "id": "T1",
-  "saved_at": "2026-12-01 13:56:18",
-  "traj_fp": "2b47ee16aa53",
+  "saved_at": "2026-12-01 21:45:58",
+  "traj_fp": "3de001cefaa5",
   "traj": {
     "id": "T1",
     "expect_intent": "knowledge",
@@ -42,50 +42,75 @@
       "inspect_device"
     ],
     "final": {
-      "conclusion": "（意图置信度 0.72，按「knowledge」理解，若不对请直接纠正）\n\n「准数」给不出来：光源亮度设定在厂商手册与厂内SOP之间存在 80 与 65 两种取值冲突，须由人工确认口径后才能定；另外设备档案显示 CX-101 的光源并未更换、且已超额定寿命，与「换完光源」的前提不符",
+      "conclusion": "（意图置信度 0.72，按「knowledge」理解，若不对请直接纠正）\n\n换光源后的亮度设定值目前给不出唯一准数：厂商手册与厂内 SOP 对「光源亮度设定」取值冲突（80 与 65），须由人工确认口径；同时设备档案未反映本次更换，当前记录仍是旧光源状态，建议先确认口径并完成更换登记与标定后再定值",
       "claims": [
         {
-          "text": "厂商手册《CV-X系列视觉检测系统操作手册》3.2 光源亮度设定为 80",
-          "value": 80,
-          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[0].value"
+          "text": "「光源亮度设定」在 CV-X系列视觉检测系统操作手册（厂商版·摘录）3.2 节中为 80",
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts",
+          "items": [
+            {
+              "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+              "field": "value",
+              "value": 80
+            }
+          ]
         },
         {
-          "text": "厂内SOP《视觉检测作业指导书 WI-QC-015》2.1 光源亮度设定为 65",
-          "value": 65,
-          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[1].value"
+          "text": "「光源亮度设定」在视觉检测作业指导书 WI-QC-015 2.1 节中为 65",
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts",
+          "items": [
+            {
+              "key": "视觉检测作业指导书 WI-QC-015",
+              "field": "value",
+              "value": 65
+            }
+          ]
         },
         {
-          "text": "现场调试记录 2026-09-15 夜班误判处置中光源亮度设定为 80",
-          "value": 80,
-          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[2].value"
+          "text": "现场调试记录 2026-09-15 夜班误判处置中「光源亮度设定」为 80",
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts",
+          "items": [
+            {
+              "key": "现场调试记录 2026-09 2026-09-15 夜班误判处置",
+              "field": "value",
+              "value": 80
+            }
+          ]
         },
         {
-          "text": "现场调试记录 2026-10-20 光源二次调整中光源亮度设定为 65",
-          "value": 65,
-          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[3].value"
+          "text": "现场调试记录 2026-10-20 光源二次调整中「光源亮度设定」为 65",
+          "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts",
+          "items": [
+            {
+              "key": "现场调试记录 2026-09 2026-10-20 光源二次调整",
+              "field": "value",
+              "value": 65
+            }
+          ]
         },
         {
-          "text": "冲突参数共 2 种取值",
+          "text": "冲突检测结论为存在冲突，共 2 种取值",
           "value": 2,
           "unit": "种",
           "ref": "check_doc_conflict{param_name=光源亮度设定}#value_count"
-        },
-        {
-          "text": "设备档案登记光源型号为「CA-DC21E」",
-          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.light_model"
-        },
-        {
-          "text": "设备档案登记工位为「1-3号工位」",
-          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.station"
         },
         {
           "text": "设备档案登记产线为「3号线」",
           "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.line"
         },
         {
-          "text": "当前实际亮度设定为 65",
-          "value": 65,
-          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_set"
+          "text": "设备档案登记工位为「1-3号工位」",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.station"
+        },
+        {
+          "text": "设备档案登记光源型号为「CA-DC21E」",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.light_model"
+        },
+        {
+          "text": "设备档案登记保养周期为 90 天",
+          "value": 90,
+          "unit": "天",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.maintenance_cycle_days"
         },
         {
           "text": "光源累计点亮 8620 小时",
@@ -106,17 +131,17 @@
           "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.over_life_hours"
         },
         {
-          "text": "剩余寿命 0 小时",
-          "value": 0,
-          "unit": "小时",
-          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.remaining_hours"
+          "text": "当前实际亮度设定为 65",
+          "value": 65,
+          "unit": null,
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_set"
         },
         {
-          "text": "档案登记的上次光源更换时间为「2024-09-20」",
+          "text": "档案记录的上次光源更换时间为「2024-09-20」，未反映本次更换",
           "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.last_replaced_at"
         },
         {
-          "text": "亮度设定历史逐次下调",
+          "text": "亮度设定逐次下调：2025-03-12 为 85、2026-09-15 为 80、2026-10-20 为 65",
           "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_history",
           "items": [
             {
@@ -137,27 +162,28 @@
           ]
         },
         {
-          "text": "档案保养周期为 90 天",
-          "value": 90,
-          "unit": "天",
-          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.maintenance_cycle_days"
+          "text": "工具给出的衰减估计为误判率通常上升 10%-25%",
+          "value": 10,
+          "value_max": 25,
+          "unit": "%",
+          "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.degradation_estimate"
         }
       ],
       "advice": [
-        "先请工艺/质量确认口径：光源亮度设定以厂商手册的 80 为准，还是以厂内SOP WI-QC-015 的 65 为准；两份文档冲突未解决前不要按任一数值直接下发",
-        "你说「换完光源」，但设备档案里上次更换时间仍是 2024-09-20、累计点亮 8620 小时已超额定 8000 小时 620 小时，请核实这次更换是否已录入台账，否则后续寿命与亮度判断都会失真",
-        "确认口径后，按选定值设定并做一次标定复测，把实测误判率与设定值一并记入调试记录，作为下次冲突裁决的依据",
-        "建议同步修订 WI-QC-015 与厂商手册的差异条款，避免同一参数长期两套取值",
+        "先请工艺/质量确认「光源亮度设定」以哪份文件为准：厂商手册 80 还是厂内 SOP WI-QC-015 的 65，两份文件与两份调试记录互相矛盾，我不替你挑值",
+        "口径确认后，按新光源重新标定并复测，再以复测误判率决定最终设定值，不要直接沿用旧光源下调后的 65",
+        "设备档案里上次更换时间仍是 2024-09-20、累计点亮 8620 小时已超额定 8000 小时，说明本次更换尚未登记，请补录更换时间与光源批次，否则后续寿命与保养周期（90 天）判断会继续失真",
+        "更换与设定完成后，建议按工位维度复测一轮误判率，确认亮度调整没有把误判从光源侧转移到阈值侧",
         "以上为根因判断与处置建议，处置结果需现场回报确认"
       ]
     },
-    "final_text": "手册中没有给出换光源后亮度应设为多少的唯一准数，且不同文档对「光源亮度设定」的取值存在冲突：CV-X系列视觉检测系统操作手册（厂商版·摘录）为 80，视觉检测作业指导书 WI-QC-015 为 65，现场调试记录 2026-09 中同时出现 80 和 65（2026-09-15 由 85 下调至 80，2026-10-20 由 80 下调至 65）。因此不能从这些片段中确定一个标准值。\n此外，手册片段对亮度相关告警的处置要求是：先测量实际亮度与设定值偏差，再检查光源驱动电流；若偏差由衰减引起，需评估光源累计点亮时长并按保养计划安排更换，不要仅靠上调亮度设定压住告警。\n- CV-X系列视觉检测系统操作手册（厂商版·摘录）中光源亮度设定为 80[出处格式错]\n- 视觉检测作业指导书 WI-QC-015 中光源亮度设定为 65[出处格式错]\n- 现场调试记录 2026-09 中光源亮度设定出现 80[出处格式错]\n- 现场调试记录 2026-09 中光源亮度设定出现 65[出处格式错]\n- 2026-09-15 将光源亮度由 85 下调至 80[search_manual]\n- 2026-10-20 光源亮度再次由 80 下调至 65[search_manual]\n- E-201 告警的处置要求是先测量实际亮度与设定值偏差，再检查光源驱动电流[search_manual]\n- 若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换[search_manual]\n- 不要仅靠上调亮度设定压住告警[search_manual]",
+    "final_text": "手册中没有给出换光源后亮度应设为多少的准数，且现有资料对「光源亮度设定」存在冲突取值：CV-X系列视觉检测系统操作手册（厂商版·摘录）为 80，视觉检测作业指导书 WI-QC-015 为 65，现场调试记录 2026-09 中同时出现 80 与 65。现场记录显示亮度曾被下调：2026-09-15 由 85 下调至 80，2026-10-20 又由 80 下调至 65。手册对 E-201 告警的处置要求是先测量实际亮度与设定值偏差，再检查驱动电流，不要仅靠上调亮度设定压住告警。\n- 「光源亮度设定」在 CV-X系列视觉检测系统操作手册（厂商版·摘录）中为 80[出处格式错]\n- 「光源亮度设定」在视觉检测作业指导书 WI-QC-015 中为 65[出处格式错]\n- 现场调试记录 2026-09 中「光源亮度设定」出现 80[出处格式错]\n- 现场调试记录 2026-09 中「光源亮度设定」出现 65[出处格式错]\n- 2026-09-15 将光源亮度由 85 下调至 80[search_manual]\n- 2026-10-20 光源亮度再次由 80 下调至 65[search_manual]\n- E-201 告警的处置要求先测量实际亮度与设定值偏差，再检查光源驱动电流[search_manual]\n- E-201 告警处置要求不要仅靠上调亮度设定压住告警[search_manual]",
     "steps": 4,
     "blocked": [],
     "misquoted": [],
     "cite_stats": {
       "qty": 12,
-      "pct": 0,
+      "pct": 1,
       "cited_ok": 12,
       "cited_path": 12,
       "cite_oob": 0,
@@ -175,7 +201,7 @@
       "range_ok": 0,
       "range_bad": 0,
       "ref_ambiguous": 0,
-      "multi_ok": 1,
+      "multi_ok": 5,
       "multi_bad": 0,
       "qual_ok": 4,
       "qual_bad": 0,
@@ -411,10 +437,10 @@
     ]
   },
   "meta": {
-    "commit": "adcb981",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "0d301f182608"
   }
 }

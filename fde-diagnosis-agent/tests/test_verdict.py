@@ -149,5 +149,95 @@ class TrialDenominatorTest(unittest.TestCase):
         self.assertEqual(agg["unscored"], [])
 
 
+class WindowGateTest(unittest.TestCase):
+    GATE = "时间窗口径：用例给了上限就判实际生效窗口，既不认 args、也不认措辞"
+
+    # 和 evidence 里真实存下来的形状一致：`[工具名{参数指纹}] {返回体}`
+    # 返回体里 defect 是嵌套块——窗口字段在它里面，不是顶层。
+    EV = ('[inspect_device{aspects=defect,device_id=CX-103}] '
+          '{"device_id": "CX-103", "state": "found", "defect": '
+          '{"time_from": "FROM", "time_to": "2026-11-14 22:26:19", '
+          '"total": 96, "false_positive_rate": 0.375}}')
+
+    def _st(self, tf):
+        return state(evidence=[{"tool": "inspect_device", "args": {},
+                                "sig": "", "result": self.EV.replace("FROM", tf)}])
+
+    def test_wide_window_fails_even_if_conclusion_is_fine(self):
+        """用户问"最近一周"，用 410 天平均率回答 = 换了个问题。
+
+        这轮结论可以字字在关键词上（判据别的项全绿），只要窗口超了就必须红。
+        """
+        r = judge(dict(TRAJ, expect_window_days_max=7),
+                  self._st("2025-10-01 00:00:00"))
+        self.assertFalse(r["semantic_ok"])
+        self.assertEqual(r["verdict"], "fail")
+        codes = [f["code"] for f in r["failure"]]
+        self.assertIn("window_too_wide", codes)
+        self.assertIn("window_too_wide", r["hard_fail"])
+        # 台账：实际窗口必须进报告，否则复盘又只能看到"判红"看不到"为什么"
+        self.assertEqual(r["windows"][0]["days"], 409.9)
+        self.assertEqual(r["window_days"], [409.9])
+
+    def test_narrow_window_passes(self):
+        r = judge(dict(TRAJ, expect_window_days_max=7),
+                  self._st("2026-11-07 22:26:19"))
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["windows"][0]["days"], 7.0)
+
+    def test_no_limit_does_not_judge_window(self):
+        """没设上限的长窗问法（"今年以来"）不该被这条判据碰。"""
+        r = judge(TRAJ, self._st("2025-10-01 00:00:00"))
+        self.assertEqual(r["verdict"], "pass")
+        self.assertIsNone(r["window_max_expected"])
+
+    def test_window_read_from_result_not_args(self):
+        """args 是空的（模型没传 time_from），窗口仍然能量出来。
+
+        这正是 A4 第 2 轮的形态：args 里一个字都没有，默认 7 天是工具定的。
+        判据要是读 args，这一轮就会被当成"没窗口"放过去。
+        """
+        r = judge(dict(TRAJ, expect_window_days_max=7),
+                  self._st("2026-11-07 22:26:19"))
+        self.assertEqual(r["windows"][0]["days"], 7.0)
+        self.assertEqual(r["windows"][0]["from"], "2026-11-07 22:26:19")
+
+    def test_unparsable_window_is_not_counted_as_wide(self):
+        """窗口算不出来就不许判死：判不出的东西不记到模型账上。"""
+        r = judge(dict(TRAJ, expect_window_days_max=7), self._st("不是时间"))
+        self.assertEqual(r["windows"][0]["days"], None)
+        self.assertEqual(r["verdict"], "pass")
+
+
+class WindowMixedTest(unittest.TestCase):
+    GATE = "跨轮窗口不一致必须单列：判定层绿了，取证层也可能在算不同的一段"
+
+    def test_mixed_windows_flagged_even_when_all_green(self):
+        """A4 的真实形态：三轮全过、窗口 410/7/410 天。
+
+        判定层看起来"这条稳了"，实际上模型每轮自己在挑窗口。
+        """
+        def rep(days):
+            return _rep([{"id": "A4", "type": "算法", "semantic_ok": True,
+                          "verdict": "pass", "window_days": [days]}])
+        agg = trials.aggregate([rep(409.9), rep(7.0), rep(409.9)])
+        self.assertIn("A4", agg["window_mixed"])
+        self.assertEqual(agg["flaky"], [])   # 对照：判定层确实一个抖都没记
+
+    def test_same_windows_not_flagged(self):
+        def rep():
+            return _rep([{"id": "A4", "type": "算法", "semantic_ok": True,
+                          "verdict": "pass", "window_days": [7.0]}])
+        agg = trials.aggregate([rep(), rep(), rep()])
+        self.assertEqual(agg["window_mixed"], [])
+
+    def test_reports_without_window_field_are_unmeasured(self):
+        """旧报告没有这个字段：记"没量"，不记"不一致"。"""
+        r = _rep([{"id": "A4", "type": "算法", "semantic_ok": True, "verdict": "pass"}])
+        agg = trials.aggregate([r, r])
+        self.assertEqual(agg["window_unmeasured"], ["A4"])
+        self.assertEqual(agg["window_mixed"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

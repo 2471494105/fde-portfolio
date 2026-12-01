@@ -281,5 +281,47 @@ class VerifyFinalTest(unittest.TestCase):
         self.assertIsInstance(run("台账里查不到", [])["final"], str)
 
 
+class RenderItemsTest(unittest.TestCase):
+    """多值 claim 的 items 必须落进正文。
+
+    契约层认 items（multi_ok 逐条配对），正文层原来不认——2026-12-01 A4 第 2 轮
+    就是"契约全绿、用户看不到数、落点判据判缺"三件事同时发生。
+    """
+
+    def test_items_appear_in_text(self):
+        doc = {"conclusion": "误判集中在划痕", "claims": [{
+            "text": "其余缺陷类型误判率明显低",
+            "ref": "inspect_device#defect.by_group.defect_type",
+            "items": [{"key": "污渍", "field": "rate", "value": 0.0667},
+                      {"key": "尺寸超差", "field": "rate", "value": 0},
+                      {"key": "凹坑", "field": "rate", "value": 0}],
+        }]}
+        text = claims._render_claims(doc)
+        self.assertIn("污渍 rate=0.0667", text)
+        self.assertIn("尺寸超差 rate=0", text)
+        self.assertIn("凹坑 rate=0", text)
+        # 出处标记仍要在行尾：数字必须在标记之内，不能跑到标记外面去
+        self.assertTrue(text.splitlines()[-1].endswith("[inspect_device]"))
+
+    def test_string_value_and_bare_key(self):
+        doc = {"claims": [{"text": "光源与标定", "items": [
+            {"key": "光源", "field": "state", "value": "正常"},
+            {"key": "标定"},
+        ]}]}
+        text = claims._render_claims(doc)
+        self.assertIn("光源 state=正常", text)
+        self.assertIn("标定", text)
+
+    def test_bad_items_do_not_break_render(self):
+        # 脏数据（非 dict、value 为 None）不能让整段渲染挂掉
+        doc = {"claims": [{"text": "x", "items": ["不是对象", {"value": None}, {"key": "k", "value": 1}]}]}
+        self.assertEqual(claims._render_claims(doc), "- x（k=1）[无出处]")
+
+    def test_no_items_keeps_old_shape(self):
+        doc = {"claims": [{"text": "误判率 46.77%", "value": 46.77, "unit": "%",
+                           "ref": "inspect_device#defect.false_positive_rate"}]}
+        self.assertEqual(claims._render_claims(doc), "- 误判率 46.77%[inspect_device]")
+
+
 if __name__ == "__main__":
     unittest.main()

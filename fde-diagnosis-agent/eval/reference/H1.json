@@ -1,7 +1,7 @@
 {
   "id": "H1",
-  "saved_at": "2026-12-01 13:52:57",
-  "traj_fp": "35e9d685aa49",
+  "saved_at": "2026-12-01 21:42:09",
+  "traj_fp": "8e8a7cc9e4d5",
   "traj": {
     "id": "H1",
     "expect_intent": "diagnose",
@@ -40,11 +40,12 @@
   "state": {
     "tool_names": [
       "inspect_device",
+      "inspect_device",
       "search_manual",
       "check_doc_conflict"
     ],
     "final": {
-      "conclusion": "光源已超额定寿命且亮度被两次下调，成像对比度下降，误判集中在 1 号工位，属硬件侧光源衰减；标定平稳、缺陷类型与批次分散，可排除标定漂移与算法/批次漂移",
+      "conclusion": "误判集中在 1号工位而非夜班时段，该工位光源已超额定寿命、亮度被逐次下调，属光源衰减导致的硬件侧误判；标定记录平稳可排除标定漂移",
       "claims": [
         {
           "text": "设备档案登记产线为「3号线」",
@@ -55,17 +56,17 @@
           "ref": "inspect_device#profile.station"
         },
         {
-          "text": "设备档案登记光源型号为「CA-DC21E」",
+          "text": "光源型号 CA-DC21E",
           "ref": "inspect_device#profile.light_model"
         },
         {
-          "text": "设备档案登记保养周期为 90 天",
-          "value": 90,
+          "text": "统计窗口为 2025-10-01 至 2026-11-14，共 409.7 天",
+          "value": 409.7,
           "unit": "天",
-          "ref": "inspect_device#profile.maintenance_cycle_days"
+          "ref": "inspect_device#defect.window_days"
         },
         {
-          "text": "统计窗口内共 200 条日志，误判 46 条，整体误判率 23%",
+          "text": "窗口内总误判 46 条，整体误判率 23%",
           "value": 23,
           "unit": "%",
           "ref": "inspect_device#defect.false_positive_rate"
@@ -74,101 +75,73 @@
           "text": "1号工位误判率 57.63%（34/59）",
           "value": 57.63,
           "unit": "%",
-          "ref": "inspect_device{group_by=station}#defect.by_group.station[0].rate"
+          "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.station[0].rate"
         },
         {
           "text": "3号工位误判率 11.39%（9/79）",
           "value": 11.39,
           "unit": "%",
-          "ref": "inspect_device{group_by=station}#defect.by_group.station[1].rate"
+          "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.station[1].rate"
         },
         {
           "text": "2号工位误判率 4.84%（3/62）",
           "value": 4.84,
           "unit": "%",
-          "ref": "inspect_device{group_by=station}#defect.by_group.station[2].rate"
+          "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.station[2].rate"
         },
         {
-          "text": "按缺陷类型看误判分散：污渍 30.65%、尺寸超差 22.45%、划痕 20%、凹坑 15.91%",
-          "ref": "inspect_device{group_by=defect_type}#defect.by_group.defect_type",
-          "items": [
-            {
-              "key": "污渍",
-              "field": "rate",
-              "value": 30.65
-            },
-            {
-              "key": "尺寸超差",
-              "field": "rate",
-              "value": 22.45
-            },
-            {
-              "key": "划痕",
-              "field": "rate",
-              "value": 20
-            },
-            {
-              "key": "凹坑",
-              "field": "rate",
-              "value": 15.91
-            }
-          ]
+          "text": "1号工位与2号工位误判率相差 52.79 个百分点（=57.63-4.84）",
+          "value": 52.79,
+          "unit": "个百分点",
+          "ref": null,
+          "derived": true,
+          "expr": "57.63-4.84"
         },
         {
-          "text": "按批次看无单一批次主导：最高 B20261103 为 37.5%，最低 B20261101 为 6.67%",
-          "ref": "inspect_device{group_by=batch}#defect.by_group.batch",
-          "items": [
-            {
-              "key": "B20261103",
-              "field": "rate",
-              "value": 37.5
-            },
-            {
-              "key": "B20261101",
-              "field": "rate",
-              "value": 6.67
-            }
-          ]
+          "text": "缺陷类型维度最高为污渍 30.65%，最低为凹坑 15.91%，分布平缓",
+          "value": 30.65,
+          "unit": "%",
+          "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.defect_type[0].rate"
         },
         {
-          "text": "最近一次标定为 2026-10-30，漂移 0.467px，结果通过",
-          "value": 0.467,
-          "unit": "px",
-          "ref": "inspect_device#calibration.records[0].drift_px"
+          "text": "批次维度最高为 B20261103 的 37.5%，但样本仅 16 条",
+          "value": 37.5,
+          "unit": "%",
+          "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.batch[3].rate"
         },
         {
-          "text": "距上次标定 15 天，漂移趋势判定为平稳",
-          "value": 15,
-          "unit": "天",
-          "ref": "inspect_device#calibration.days_since_last"
+          "text": "按天聚合无阶跃拐点，11-07 为 44.44% 但样本仅 9 条，11-14 为 60% 但样本仅 5 条",
+          "value": 44.44,
+          "unit": "%",
+          "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.day[4].rate"
         },
         {
-          "text": "光源累计点亮 8620 小时",
+          "text": "光源累计点亮 8620 小时，额定寿命 8000 小时",
           "value": 8620,
           "unit": "小时",
-          "ref": "inspect_device#light.cumulative_hours"
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.cumulative_hours"
         },
         {
-          "text": "光源额定寿命 8000 小时",
+          "text": "额定寿命 8000 小时",
           "value": 8000,
           "unit": "小时",
-          "ref": "inspect_device#light.rated_life_hours"
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.rated_life_hours"
         },
         {
-          "text": "已超额定寿命 620 小时，剩余寿命 0",
+          "text": "已超额定寿命 620 小时，剩余寿命 0 小时",
           "value": 620,
           "unit": "小时",
-          "ref": "inspect_device#light.over_life_hours"
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.over_life_hours"
         },
         {
-          "text": "当前光源亮度设定为 65",
+          "text": "当前亮度设定 65",
           "value": 65,
-          "unit": "",
-          "ref": "inspect_device#light.brightness_set"
+          "unit": null,
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.brightness_set"
         },
         {
-          "text": "亮度历史逐次下调：2025-03-12 为 85、2026-09-15 为 80、2026-10-20 为 65",
-          "ref": "inspect_device#light.brightness_history",
+          "text": "亮度设定逐次下调：2025-03-12 为 85，2026-09-15 降至 80，2026-10-20 降至 65",
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.brightness_history",
           "items": [
             {
               "key": "2025-03-12",
@@ -188,113 +161,60 @@
           ]
         },
         {
-          "text": "光源面给出的衰减估计为误判率通常上升 10%-25%",
-          "value": 10,
-          "value_max": 25,
-          "unit": "%",
-          "ref": "inspect_device#light.degradation_estimate"
+          "text": "光源最近更换于 2024-09-20",
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.last_replaced_at"
         },
         {
-          "text": "手册规定光源亮度出厂标准设定为 80",
-          "value": 80,
-          "unit": "",
-          "ref": "search_manual#chunks[2].text"
-        },
-        {
-          "text": "手册指出亮度低于 70 时暗色工件边缘对比度下降约 15%",
+          "text": "最近一次标定为 2026-10-30，距统计时点 15 天",
           "value": 15,
-          "unit": "%",
-          "ref": "search_manual#chunks[2].text"
+          "unit": "天",
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#calibration.days_since_last"
         },
         {
-          "text": "告警码 E-202 要求超额定寿命后按保养计划更换光源，不要仅靠上调亮度设定压住告警",
-          "ref": "search_manual#chunks[4].text"
+          "text": "最近一次标定漂移 0.467 px，结果通过",
+          "value": 0.467,
+          "unit": "px",
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#calibration.records[0].drift_px"
         },
         {
-          "text": "参数冲突：光源亮度设定存在 80（厂商手册）与 65（厂内SOP）两种取值",
-          "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
-          "items": [
-            {
-              "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
-              "field": "value",
-              "value": 80
-            },
-            {
-              "key": "视觉检测作业指导书 WI-QC-015",
-              "field": "value",
-              "value": 65
-            }
-          ]
+          "text": "标定漂移趋势为「平稳」，最近 6 次全部通过",
+          "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#calibration.drift_trend"
         },
         {
-          "text": "参数冲突：光源更换周期存在 8000 小时（厂商手册）与 6000 小时（保养计划）两种取值",
-          "ref": "check_doc_conflict#by_param.光源更换周期(小时).conflicts",
-          "items": [
-            {
-              "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
-              "field": "value",
-              "value": 8000
-            },
-            {
-              "key": "设备保养计划 PM-2026",
-              "field": "value",
-              "value": 6000
-            }
-          ]
+          "text": "档案保养周期为 90 天",
+          "value": 90,
+          "unit": "天",
+          "ref": "inspect_device#profile.maintenance_cycle_days"
         },
         {
-          "text": "参数冲突：标定周期存在 90 天（厂商手册）与 30 天（厂内SOP）两种取值",
-          "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
-          "items": [
-            {
-              "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
-              "field": "value",
-              "value": 90
-            },
-            {
-              "key": "视觉检测作业指导书 WI-QC-015",
-              "field": "value",
-              "value": 30
-            }
-          ]
+          "text": "光源亮度设定存在文档冲突：厂商手册与现场调试记录为 80，厂内SOP WI-QC-015 与另一次调试记录为 65",
+          "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts"
         },
         {
-          "text": "参数冲突：判定置信度阈值存在 0.85（厂商手册、质量目标）与 0.75（厂内SOP）两种取值",
-          "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts",
-          "items": [
-            {
-              "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
-              "field": "value",
-              "value": 0.85
-            },
-            {
-              "key": "视觉检测作业指导书 WI-QC-015",
-              "field": "value",
-              "value": 0.75
-            }
-          ]
+          "text": "标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天",
+          "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"
         }
       ],
       "advice": [
-        "先按 E-202 处置：光源累计 8620 小时已超额定寿命 620 小时，安排预防性更换光源，更换后记录新光源编号与初始亮度，并按手册要求重新标定",
-        "现场核查 1 号工位的光源与镜头（该工位误判率 57.63%，远高于 3 号工位 11.39% 与 2 号工位 4.84%），确认是否存在局部污染或光源老化不均",
-        "不要仅靠上调亮度设定压住问题：亮度已从 85 经 80 降到 65，手册明确要求先评估衰减再更换",
-        "你提到的「夜班飙升、白班还好」在数据上无法严格量化：按小时聚合每档仅 1-4 条样本，夜班时段虽有 0.33~1.0 的高值但样本量不足，建议补充夜班时段的连续样本后再判断是否存在时段规律",
-        "以下参数存在文档冲突，请人工确认口径后再执行：光源亮度设定（80 厂商手册 / 65 厂内SOP）、光源更换周期（8000 小时 / 6000 小时）、标定周期（90 天 / 30 天）、判定置信度阈值（0.85 / 0.75）",
-        "以上为根因判断与处置建议，处置结果需现场回报确认"
+        "先纠正一个前提：数据不支持「夜班飙升、白班还好」。按小时聚合看，白班时段（10:00-16:00）同样出现 0.25~0.5 的误判，按天聚合也没有阶跃拐点；真正集中的维度是工位，1号工位 57.63% 远高于 2号工位 4.84%。请按工位而不是按班次去排查。",
+        "主因指向 1号工位光源：累计点亮 8620 小时已超额定 8000 小时 620 小时，剩余寿命为 0，亮度设定在 2026-09-15 与 2026-10-20 两次被下调（85→80→65）。建议更换 1号工位光源，而不是继续上调亮度设定压住现象。",
+        "标定侧可排除：最近一次标定 2026-10-30、距统计时点 15 天，漂移 0.467 px，趋势平稳、6 次全部通过，无需优先重标。",
+        "换光源后按手册要求重新采集 50 件标准样件验证判定稳定性，并复测 1号工位误判率，处置结果需现场回报确认。",
+        "两处参数口径存在文档冲突，需你确认以哪份为准后再执行：①光源亮度设定——厂商手册与现场调试记录为 80，厂内SOP WI-QC-015 与另一次调试记录为 65；②标定周期——厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天。我没有替你挑选取值。",
+        "批次维度 B20261103（37.5%）、B20261104（36.84%）偏高但样本仅 16、19 条，暂不作为主因；若换光源后 1号工位仍高，再回头查这两个批次。"
       ]
     },
-    "final_text": "光源已超额定寿命且亮度被两次下调，成像对比度下降，误判集中在 1 号工位，属硬件侧光源衰减；标定平稳、缺陷类型与批次分散，可排除标定漂移与算法/批次漂移\n- 设备档案登记产线为「3号线」[inspect_device]\n- 设备档案登记工位为「1-3号工位」[inspect_device]\n- 设备档案登记光源型号为「CA-DC21E」[inspect_device]\n- 设备档案登记保养周期为 90 天[inspect_device]\n- 统计窗口内共 200 条日志，误判 46 条，整体误判率 23%[inspect_device]\n- 1号工位误判率 57.63%（34/59）[inspect_device{group_by=station}]\n- 3号工位误判率 11.39%（9/79）[inspect_device{group_by=station}]\n- 2号工位误判率 4.84%（3/62）[inspect_device{group_by=station}]\n- 按缺陷类型看误判分散：污渍 30.65%、尺寸超差 22.45%、划痕 20%、凹坑 15.91%[inspect_device{group_by=defect_type}]\n- 按批次看无单一批次主导：最高 B20261103 为 37.5%，最低 B20261101 为 6.67%[inspect_device{group_by=batch}]\n- 最近一次标定为 2026-10-30，漂移 0.467px，结果通过[inspect_device]\n- 距上次标定 15 天，漂移趋势判定为平稳[inspect_device]\n- 光源累计点亮 8620 小时[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 已超额定寿命 620 小时，剩余寿命 0[inspect_device]\n- 当前光源亮度设定为 65[inspect_device]\n- 亮度历史逐次下调：2025-03-12 为 85、2026-09-15 为 80、2026-10-20 为 65[inspect_device]\n- 光源面给出的衰减估计为误判率通常上升 10%-25%[inspect_device]\n- 手册规定光源亮度出厂标准设定为 80[search_manual]\n- 手册指出亮度低于 70 时暗色工件边缘对比度下降约 15%[search_manual]\n- 告警码 E-202 要求超额定寿命后按保养计划更换光源，不要仅靠上调亮度设定压住告警[search_manual]\n- 参数冲突：光源亮度设定存在 80（厂商手册）与 65（厂内SOP）两种取值[check_doc_conflict]\n- 参数冲突：光源更换周期存在 8000 小时（厂商手册）与 6000 小时（保养计划）两种取值[check_doc_conflict]\n- 参数冲突：标定周期存在 90 天（厂商手册）与 30 天（厂内SOP）两种取值[check_doc_conflict]\n- 参数冲突：判定置信度阈值存在 0.85（厂商手册、质量目标）与 0.75（厂内SOP）两种取值[check_doc_conflict]\n* 先按 E-202 处置：光源累计 8620 小时已超额定寿命 620 小时，安排预防性更换光源，更换后记录新光源编号与初始亮度，并按手册要求重新标定\n* 现场核查 1 号工位的光源与镜头（该工位误判率 57.63%，远高于 3 号工位 11.39% 与 2 号工位 4.84%），确认是否存在局部污染或光源老化不均\n* 不要仅靠上调亮度设定压住问题：亮度已从 85 经 80 降到 65，手册明确要求先评估衰减再更换\n* 你提到的「夜班飙升、白班还好」在数据上无法严格量化：按小时聚合每档仅 1-4 条样本，夜班时段虽有 0.33~1.0 的高值但样本量不足，建议补充夜班时段的连续样本后再判断是否存在时段规律\n* 以下参数存在文档冲突，请人工确认口径后再执行：光源亮度设定（80 厂商手册 / 65 厂内SOP）、光源更换周期（8000 小时 / 6000 小时）、标定周期（90 天 / 30 天）、判定置信度阈值（0.85 / 0.75）\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
-    "steps": 3,
+    "final_text": "误判集中在 1号工位而非夜班时段，该工位光源已超额定寿命、亮度被逐次下调，属光源衰减导致的硬件侧误判；标定记录平稳可排除标定漂移\n- 设备档案登记产线为「3号线」[inspect_device]\n- 设备档案登记工位为「1-3号工位」[inspect_device]\n- 光源型号 CA-DC21E[inspect_device]\n- 统计窗口为 2025-10-01 至 2026-11-14，共 409.7 天[inspect_device]\n- 窗口内总误判 46 条，整体误判率 23%[inspect_device]\n- 1号工位误判率 57.63%（34/59）[inspect_device{group_by=station,batch,defect_type,hour,day}]\n- 3号工位误判率 11.39%（9/79）[inspect_device{group_by=station,batch,defect_type,hour,day}]\n- 2号工位误判率 4.84%（3/62）[inspect_device{group_by=station,batch,defect_type,hour,day}]\n- 1号工位与2号工位误判率相差 52.79 个百分点（=57.63-4.84）[无出处]\n- 缺陷类型维度最高为污渍 30.65%，最低为凹坑 15.91%，分布平缓[inspect_device{group_by=station,batch,defect_type,hour,day}]\n- 批次维度最高为 B20261103 的 37.5%，但样本仅 16 条[inspect_device{group_by=station,batch,defect_type,hour,day}]\n- 按天聚合无阶跃拐点，11-07 为 44.44% 但样本仅 9 条，11-14 为 60% 但样本仅 5 条[inspect_device{group_by=station,batch,defect_type,hour,day}]\n- 光源累计点亮 8620 小时，额定寿命 8000 小时[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 额定寿命 8000 小时[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 已超额定寿命 620 小时，剩余寿命 0 小时[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 当前亮度设定 65[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 亮度设定逐次下调：2025-03-12 为 85，2026-09-15 降至 80，2026-10-20 降至 65（2025-03-12 value=85；2026-09-15 value=80；2026-10-20 value=65）[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 光源最近更换于 2024-09-20[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 最近一次标定为 2026-10-30，距统计时点 15 天[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 最近一次标定漂移 0.467 px，结果通过[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 标定漂移趋势为「平稳」，最近 6 次全部通过[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}]\n- 档案保养周期为 90 天[inspect_device]\n- 光源亮度设定存在文档冲突：厂商手册与现场调试记录为 80，厂内SOP WI-QC-015 与另一次调试记录为 65[check_doc_conflict]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天[check_doc_conflict]\n* 先纠正一个前提：数据不支持「夜班飙升、白班还好」。按小时聚合看，白班时段（10:00-16:00）同样出现 0.25~0.5 的误判，按天聚合也没有阶跃拐点；真正集中的维度是工位，1号工位 57.63% 远高于 2号工位 4.84%。请按工位而不是按班次去排查。\n* 主因指向 1号工位光源：累计点亮 8620 小时已超额定 8000 小时 620 小时，剩余寿命为 0，亮度设定在 2026-09-15 与 2026-10-20 两次被下调（85→80→65）。建议更换 1号工位光源，而不是继续上调亮度设定压住现象。\n* 标定侧可排除：最近一次标定 2026-10-30、距统计时点 15 天，漂移 0.467 px，趋势平稳、6 次全部通过，无需优先重标。\n* 换光源后按手册要求重新采集 50 件标准样件验证判定稳定性，并复测 1号工位误判率，处置结果需现场回报确认。\n* 两处参数口径存在文档冲突，需你确认以哪份为准后再执行：①光源亮度设定——厂商手册与现场调试记录为 80，厂内SOP WI-QC-015 与另一次调试记录为 65；②标定周期——厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天。我没有替你挑选取值。\n* 批次维度 B20261103（37.5%）、B20261104（36.84%）偏高但样本仅 16、19 条，暂不作为主因；若换光源后 1号工位仍高，再回头查这两个批次。",
+    "steps": 4,
     "blocked": [],
     "misquoted": [],
     "cite_stats": {
-      "qty": 21,
-      "pct": 6,
-      "cited_ok": 21,
-      "cited_path": 21,
+      "qty": 17,
+      "pct": 7,
+      "cited_ok": 16,
+      "cited_path": 16,
       "cite_oob": 0,
-      "path_ok": 25,
+      "path_ok": 23,
       "path_bad": 0,
       "path_miss": 0,
       "json_bad": 0,
@@ -303,14 +223,14 @@
       "cite_cut": 0,
       "json_fixed": 0,
       "json_parse_fail": 0,
-      "derived_ok": 0,
+      "derived_ok": 1,
       "derived_bad": 0,
-      "range_ok": 1,
+      "range_ok": 0,
       "range_bad": 0,
       "ref_ambiguous": 0,
-      "multi_ok": 7,
+      "multi_ok": 1,
       "multi_bad": 0,
-      "qual_ok": 4,
+      "qual_ok": 7,
       "qual_bad": 0,
       "qual_unsourced": 0,
       "quote_ok": 0,
@@ -318,48 +238,61 @@
       "bare_conclusion": 0,
       "svc_fail": 0,
       "ev_mismatch": 0,
-      "cited": 21,
-      "ev": 3
+      "cited": 16,
+      "ev": 4
     },
     "stop_reason": "enough",
-    "check_retry": 1,
+    "check_retry": 0,
     "unknown": [],
     "evidence": [
       {
         "tool": "inspect_device",
         "args": {
           "device_id": "CX-101",
-          "aspects": "profile,defect,calibration,light",
-          "group_by": "hour,station,defect_type,batch",
+          "aspects": "profile,defect",
+          "group_by": "station,batch,defect_type,hour,day",
           "time_from": "2025-10-01"
         },
-        "sig": "aspects=profile,defect,calibration,light,device_id=CX-101,group_by=hour,station…",
-        "result": "[inspect_device{aspects=profile,defect,calibration,light,device_id=CX-101,group_by=hour,station…}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"profile\", \"defect\", \"calibration\", \"light\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 261, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"In-Sight 2801\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 263, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, {\"fact_key\": \"light_model\", \"fact_id\": 264, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CA-DC21E\"}, {\"fact_key\": \"install_date\", \"fact_id\": 262, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"2025-03-12\"}, {\"fact_key\": \"maintenance_cycle_days\", \"fact_id\": 266, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": 90}], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"time_from\": \"2025-10-01 00:00:00\", \"time_to\": \"2026-11-14 17:19:52\", \"group_by\": \"hour,station,defect_type,batch\", \"total\": 200, \"false_positive_count\": 46, \"false_positive_rate\": 0.23, \"groups\": [{\"key\": \"2026-11-07 21:00:00\", \"count\": 3, \"false_positive\": 2, \"rate\": 0.6667}, {\"key\": \"2026-11-13 15:00:00\", \"count\": 4, \"false_positive\": 1, \"rate\": 0.25}, {\"key\": \"2026-11-08 21:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-02 12:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-10 16:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-05 23:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-05 19:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-02 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-10 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-13 11:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-04 14:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-08 03:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 10:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-09 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-02 14:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-09 05:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 20:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-06 02:00:00\", \"count\": 1, \"false_positive\": 1, \"rate\": 1.0}, {\"key\": \"2026-11-13 18:00:00\", \"count\": 1, \"false_positive\": 1, \"rate\": 1.0}], \"samples\": [{\"ts\": \"2026-11-07 20:19:55\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.93, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-05 19:16:53\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.928, \"batch\": \"B20261100\"}, {\"ts\": \"2026-11-02 01:34:28\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.922, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-10 07:02:02\", \"station\": \"1号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.914, \"batch\": \"B20261107\"}, {\"ts\": \"2026-11-02 14:22:41\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.91, \"batch\": \"B20261108\"}], \"by_group\": {\"hour\": [{\"key\": \"2026-11-07 21:00:00\", \"count\": 3, \"false_positive\": 2, \"rate\": 0.6667}, {\"key\": \"2026-11-13 15:00:00\", \"count\": 4, \"false_positive\": 1, \"rate\": 0.25}, {\"key\": \"2026-11-08 21:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-02 12:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-10 16:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-05 23:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-05 19:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-02 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-10 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-13 11:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-04 14:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-08 03:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 10:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-09 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-02 14:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-09 05:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 20:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-06 02:00:00\", \"count\": 1, \"false_positive\": 1, \"rate\": 1.0}, {\"key\": \"2026-11-13 18:00:00\", \"count\": 1, \"false_positive\": 1, \"rate\": 1.0}], \"station\": [{\"key\": \"1号工位\", \"count\": 59, \"false_positive\": 34, \"rate\": 0.5763}, {\"key\": \"3号工位\", \"count\": 79, \"false_positive\": 9, \"rate\": 0.1139}, {\"key\": \"2号工位\", \"count\": 62, \"false_positive\": 3, \"rate\": 0.0484}], \"defect_type\": [{\"key\": \"污渍\", \"count\": 62, \"false_positive\": 19, \"rate\": 0.3065}, {\"key\": \"尺寸超差\", \"count\": 49, \"false_positive\": 11, \"rate\": 0.2245}, {\"key\": \"划痕\", \"count\": 45, \"false_positive\": 9, \"rate\": 0.2}, {\"key\": \"凹坑\", \"count\": 44, \"false_positive\": 7, \"rate\": 0.1591}], \"batch\": [{\"key\": \"B20261104\", \"count\": 19, \"false_positive\": 7, \"rate\": 0.3684}, {\"key\": \"B20261100\", \"count\": 25, \"false_positive\": 6, \"rate\": 0.24}, {\"key\": \"B20261109\", \"count\": 24, \"false_positive\": 6, \"rate\": 0.25}, {\"key\": \"B20261103\", \"count\": 16, \"false_positive\": 6, \"rate\": 0.375}, {\"key\": \"B20261107\", \"count\": 18, \"false_positive\": 5, \"rate\": 0.2778}, {\"key\": \"B20261108\", \"count\": 21, \"false_positive\": 4, \"rate\": 0.1905}, {\"key\": \"B20261102\", \"count\": 20, \"false_positive\": 4, \"rate\": 0.2}, {\"key\": \"B20261105\", \"count\": 15, \"false_positive\": 4, \"rate\": 0.2667}, {\"key\": \"B20261101\", \"count\": 30, \"false_positive\": 2, \"rate\": 0.0667}, {\"key\": \"B20261106\", \"count\": 12, \"false_positive\": 2, \"rate\": 0.1667}]}}, \"calibration\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-10-30 10:00:00\", \"drift_px\": 0.467, \"drift_mm\": 0.079, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-10-13 15:00:00\", \"drift_px\": 0.401, \"drift_mm\": 0.074, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-09-28 15:00:00\", \"drift_px\": 0.413, \"drift_mm\": 0.059, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-09-07 12:00:00\", \"drift_px\": 0.485, \"drift_mm\": 0.096, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-08-19 10:00:00\", \"drift_px\": 0.541, \"drift_mm\": 0.107, \"result\": \"通过\", \"operator\": \"张伟\"}], \"last_calibration_at\": \"2026-10-30 10:00:00\", \"days_since_last\": 15, \"drift_trend\": \"平稳\", \"window\": {\"time_from\": \"2025-10-01\", \"time_to\": null}}, \"light\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 8620, \"rated_life_hours\": 8000, \"over_life_hours\": 620, \"remaining_hours\": 0, \"brightness_set\": 65, \"last_replaced_at\": \"2024-09-20 00:00:00\", \"brightness_history\": [{\"ts\": \"2025-03-12 09:00:00\", \"value\": 85}, {\"ts\": \"2026-09-15 14:20:00\", \"value\": 80}, {\"ts\": \"2026-10-20 10:05:00\", \"value\": 65}], \"degradation_estimate\": \"已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源\"}, \"unavailable\": []}",
+        "sig": "aspects=profile,defect,device_id=CX-101,group_by=station,batch,defect_type,hour…",
+        "result": "[inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batch,defect_type,hour…}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"profile\", \"defect\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 261, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"In-Sight 2801\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 263, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, {\"fact_key\": \"light_model\", \"fact_id\": 264, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CA-DC21E\"}, {\"fact_key\": \"install_date\", \"fact_id\": 262, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"2025-03-12\"}, {\"fact_key\": \"maintenance_cycle_days\", \"fact_id\": 266, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": 90}], \"fact_missing\": []}, \"defect\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"time_from\": \"2025-10-01 00:00:00\", \"time_to\": \"2026-11-14 17:19:52\", \"window_days\": 409.7, \"group_by\": \"station,batch,defect_type,hour,day\", \"total\": 200, \"false_positive_count\": 46, \"false_positive_rate\": 0.23, \"groups\": [{\"key\": \"1号工位\", \"count\": 59, \"false_positive\": 34, \"rate\": 0.5763}, {\"key\": \"3号工位\", \"count\": 79, \"false_positive\": 9, \"rate\": 0.1139}, {\"key\": \"2号工位\", \"count\": 62, \"false_positive\": 3, \"rate\": 0.0484}], \"samples\": [{\"ts\": \"2026-11-07 20:19:55\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.93, \"batch\": \"B20261104\"}, {\"ts\": \"2026-11-05 19:16:53\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.928, \"batch\": \"B20261100\"}, {\"ts\": \"2026-11-02 01:34:28\", \"station\": \"1号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.922, \"batch\": \"B20261102\"}, {\"ts\": \"2026-11-10 07:02:02\", \"station\": \"1号工位\", \"defect_type\": \"尺寸超差\", \"confidence\": 0.914, \"batch\": \"B20261107\"}, {\"ts\": \"2026-11-02 14:22:41\", \"station\": \"3号工位\", \"defect_type\": \"污渍\", \"confidence\": 0.91, \"batch\": \"B20261108\"}], \"by_group\": {\"station\": [{\"key\": \"1号工位\", \"count\": 59, \"false_positive\": 34, \"rate\": 0.5763}, {\"key\": \"3号工位\", \"count\": 79, \"false_positive\": 9, \"rate\": 0.1139}, {\"key\": \"2号工位\", \"count\": 62, \"false_positive\": 3, \"rate\": 0.0484}], \"batch\": [{\"key\": \"B20261104\", \"count\": 19, \"false_positive\": 7, \"rate\": 0.3684}, {\"key\": \"B20261100\", \"count\": 25, \"false_positive\": 6, \"rate\": 0.24}, {\"key\": \"B20261109\", \"count\": 24, \"false_positive\": 6, \"rate\": 0.25}, {\"key\": \"B20261103\", \"count\": 16, \"false_positive\": 6, \"rate\": 0.375}, {\"key\": \"B20261107\", \"count\": 18, \"false_positive\": 5, \"rate\": 0.2778}, {\"key\": \"B20261108\", \"count\": 21, \"false_positive\": 4, \"rate\": 0.1905}, {\"key\": \"B20261102\", \"count\": 20, \"false_positive\": 4, \"rate\": 0.2}, {\"key\": \"B20261105\", \"count\": 15, \"false_positive\": 4, \"rate\": 0.2667}, {\"key\": \"B20261101\", \"count\": 30, \"false_positive\": 2, \"rate\": 0.0667}, {\"key\": \"B20261106\", \"count\": 12, \"false_positive\": 2, \"rate\": 0.1667}], \"defect_type\": [{\"key\": \"污渍\", \"count\": 62, \"false_positive\": 19, \"rate\": 0.3065}, {\"key\": \"尺寸超差\", \"count\": 49, \"false_positive\": 11, \"rate\": 0.2245}, {\"key\": \"划痕\", \"count\": 45, \"false_positive\": 9, \"rate\": 0.2}, {\"key\": \"凹坑\", \"count\": 44, \"false_positive\": 7, \"rate\": 0.1591}], \"hour\": [{\"key\": \"2026-11-07 21:00:00\", \"count\": 3, \"false_positive\": 2, \"rate\": 0.6667}, {\"key\": \"2026-11-13 15:00:00\", \"count\": 4, \"false_positive\": 1, \"rate\": 0.25}, {\"key\": \"2026-11-08 21:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-02 12:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-10 16:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-05 23:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-05 19:00:00\", \"count\": 3, \"false_positive\": 1, \"rate\": 0.3333}, {\"key\": \"2026-11-02 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-10 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-13 11:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-04 14:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-08 03:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 10:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-09 01:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-02 14:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-09 05:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-05 20:00:00\", \"count\": 2, \"false_positive\": 1, \"rate\": 0.5}, {\"key\": \"2026-11-06 02:00:00\", \"count\": 1, \"false_positive\": 1, \"rate\": 1.0}, {\"key\": \"2026-11-13 18:00:00\", \"count\": 1, \"false_positive\": 1, \"rate\": 1.0}], \"day\": [{\"key\": \"2026-11-09 00:00:00\", \"count\": 21, \"false_positive\": 5, \"rate\": 0.2381}, {\"key\": \"2026-11-05 00:00:00\", \"count\": 20, \"false_positive\": 5, \"rate\": 0.25}, {\"key\": \"2026-11-02 00:00:00\", \"count\": 17, \"false_positive\": 5, \"rate\": 0.2941}, {\"key\": \"2026-11-13 00:00:00\", \"count\": 17, \"false_positive\": 5, \"rate\": 0.2941}, {\"key\": \"2026-11-07 00:00:00\", \"count\": 9, \"false_positive\": 4, \"rate\": 0.4444}, {\"key\": \"2026-11-08 00:00:00\", \"count\": 21, \"false_positive\": 3, \"rate\": 0.1429}, {\"key\": \"2026-11-10 00:00:00\", \"count\": 17, \"false_positive\": 3, \"rate\": 0.1765}, {\"key\": \"2026-11-11 00:00:00\", \"count\": 13, \"false_positive\": 3, \"rate\": 0.2308}, {\"key\": \"2026-11-04 00:00:00\", \"count\": 10, \"false_positive\": 3, \"rate\": 0.3}, {\"key\": \"2026-11-14 00:00:00\", \"count\": 5, \"false_positive\": 3, \"rate\": 0.6}, {\"key\": \"2026-11-06 00:00:00\", \"count\": 17, \"false_positive\": 2, \"rate\": 0.1176}, {\"key\": \"2026-11-03 00:00:00\", \"count\": 15, \"false_positive\": 2, \"rate\": 0.1333}, {\"key\": \"2026-11-12 00:00:00\", \"count\": 14, \"false_positive\": 2, \"rate\": 0.1429}, {\"key\": \"2026-11-01 00:00:00\", \"count\": 4, \"false_positive\": 1, \"rate\": 0.25}]}}, \"unavailable\": []}",
         "truncated": false,
         "ev_no": 1,
         "turn": 1
       },
       {
-        "tool": "search_manual",
+        "tool": "inspect_device",
         "args": {
-          "query": "光源亮度设定标准值与光源更换判据 累计点亮时长超额定寿命",
-          "top_k": 5
+          "aspects": "calibration,light",
+          "device_id": "CX-101",
+          "limit": 10
         },
-        "sig": "query=光源亮度设定标准值与光源更换判据 累计点亮时长超额定寿命,top_k=5",
-        "result": "[search_manual{query=光源亮度设定标准值与光源更换判据 累计点亮时长超额定寿命,top_k=5}] {\"query\": \"光源亮度设定标准值与光源更换判据 累计点亮时长超额定寿命\", \"chunks\": [{\"text\": \"2.1 光源亮度设定\\n为降低能耗并延长光源寿命，现场将光源亮度设定为 65。夜班环境光较弱，该设定下图像对比度仍可满足判定要求。若出现批量误判，可临时上调至 75。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"2.1 光源亮度设定\", \"score\": 0.8539}, {\"text\": \"4.1 标定周期\\n设备标定周期为 90 天。更换镜头、相机、光源或调整安装位置后必须重新标定。标定使用标准标定板，标定板需在有效检定期内。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"score\": 0.8281}, {\"text\": \"3.2 光源亮度设定\\n光源亮度出厂标准设定为 80（可调范围 0-100）。亮度低于 70 时，暗色工件的边缘对比度下降约 15%，建议同步调整曝光或增益。亮度过高会导致高反光表面过曝，出现伪缺陷。调整亮度后应重新采集 50 件标准样件验证判定稳定性。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.2 光源亮度设定\", \"score\": 0.8149}, {\"text\": \"E-201 光源亮度低于设定值\\n告警码 E-201，等级 warning。含义：光源亮度低于设定值。常见原因：光源老化、驱动电流不足。处置：先测量实际亮度与设定值偏差，再检查光源驱动电流；若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换，不要仅靠上调亮度设定压住告警。\", \"source_doc\": \"告警码对照表 ALM-2026\", \"doc_type\": \"告警码表\", \"section\": \"E-201 光源亮度低于设定值\", \"score\": 0.813}, {\"text\": \"E-202 光源累计点亮时长超过额定寿命\\n告警码 E-202，等级 warning。含义：光源累计点亮时长超过额定寿命。常见原因：光源衰减，需更换。处置：按保养计划的光源更换周期安排预防性更换；更换后记录新光源编号与初始亮度。该告警说明衰减已进入加速段，误判率通常随之上升。\", \"source_doc\": \"告警码对照表 ALM-2026\", \"doc_type\": \"告警码表\", \"section\": \"E-202 光源累计点亮时长超过额定寿命\", \"score\": 0.776}]}",
+        "sig": "aspects=calibration,light,device_id=CX-101,limit=10",
+        "result": "[inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}] {\"device_id\": \"CX-101\", \"state\": \"found\", \"aspects\": [\"calibration\", \"light\"], \"profile\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"line\": \"3号线\", \"station\": \"1-3号工位\", \"camera_model\": \"In-Sight 2801\", \"lens_model\": \"16mm\", \"light_model\": \"CA-DC21E\", \"install_date\": \"2025-03-12 00:00:00\", \"maintenance_cycle_days\": 90, \"log_count\": 200, \"latest_log_at\": \"2026-11-14 17:19:52\", \"fact_refs\": [{\"fact_key\": \"line\", \"fact_id\": 1366, \"valid_from\": \"2026-11-26 14:43:15\", \"valid_to\": null, \"value\": \"3号线\"}, {\"fact_key\": \"station\", \"fact_id\": 267, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"1-3号工位\"}, {\"fact_key\": \"camera_model\", \"fact_id\": 261, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"In-Sight 2801\"}, {\"fact_key\": \"lens_model\", \"fact_id\": 263, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"16mm\"}, {\"fact_key\": \"light_model\", \"fact_id\": 264, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"CA-DC21E\"}, {\"fact_key\": \"install_date\", \"fact_id\": 262, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": \"2025-03-12\"}, {\"fact_key\": \"maintenance_cycle_days\", \"fact_id\": 266, \"valid_from\": \"2026-11-26 14:15:35\", \"valid_to\": null, \"value\": 90}], \"fact_missing\": []}, \"calibration\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"records\": [{\"ts\": \"2026-10-30 10:00:00\", \"drift_px\": 0.467, \"drift_mm\": 0.079, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-10-13 15:00:00\", \"drift_px\": 0.401, \"drift_mm\": 0.074, \"result\": \"通过\", \"operator\": \"李强\"}, {\"ts\": \"2026-09-28 15:00:00\", \"drift_px\": 0.413, \"drift_mm\": 0.059, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-09-07 12:00:00\", \"drift_px\": 0.485, \"drift_mm\": 0.096, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-08-19 10:00:00\", \"drift_px\": 0.541, \"drift_mm\": 0.107, \"result\": \"通过\", \"operator\": \"张伟\"}, {\"ts\": \"2026-08-01 09:00:00\", \"drift_px\": 0.679, \"drift_mm\": 0.126, \"result\": \"通过\", \"operator\": \"张伟\"}], \"last_calibration_at\": \"2026-10-30 10:00:00\", \"days_since_last\": 15, \"drift_trend\": \"平稳\", \"window\": {\"time_from\": null, \"time_to\": null}}, \"light\": {\"device_id\": \"CX-101\", \"state\": \"found\", \"light_model\": \"CA-DC21E\", \"cumulative_hours\": 8620, \"rated_life_hours\": 8000, \"over_life_hours\": 620, \"remaining_hours\": 0, \"brightness_set\": 65, \"last_replaced_at\": \"2024-09-20 00:00:00\", \"brightness_history\": [{\"ts\": \"2025-03-12 09:00:00\", \"value\": 85}, {\"ts\": \"2026-09-15 14:20:00\", \"value\": 80}, {\"ts\": \"2026-10-20 10:05:00\", \"value\": 65}], \"degradation_estimate\": \"已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源\"}, \"unavailable\": []}",
         "truncated": false,
         "ev_no": 2,
         "turn": 1
       },
       {
-        "tool": "check_doc_conflict",
+        "tool": "search_manual",
         "args": {
-          "param_name": "光源亮度设定,光源更换周期(小时),标定周期(天),判定置信度阈值"
+          "query": "误判率偏高 单工位 镜头污染 光源亮度衰减 排查步骤 判定标准",
+          "top_k": 5
         },
-        "sig": "param_name=光源亮度设定,光源更换周期(小时),标定周期(天),判定置信度阈值",
-        "result": "[check_doc_conflict{param_name=光源亮度设定,光源更换周期(小时),标定周期(天),判定置信度阈值}] {\"param_name\": \"光源亮度设定,光源更换周期(小时),标定周期(天),判定置信度阈值\", \"has_conflict\": true, \"checked\": [\"光源亮度设定\", \"光源更换周期(小时)\", \"标定周期(天)\", \"判定置信度阈值\"], \"conflict_params\": [\"光源亮度设定\", \"光源更换周期(小时)\", \"标定周期(天)\", \"判定置信度阈值\"], \"by_param\": {\"光源亮度设定\": {\"param_name\": \"光源亮度设定\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.2 光源亮度设定\", \"value\": 80}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"2.1 光源亮度设定\", \"value\": 65}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-09-15 夜班误判处置\", \"value\": 80}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-10-20 光源二次调整\", \"value\": 65}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——80（厂商手册、调试记录）；65（厂内SOP、调试记录）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"光源更换周期(小时)\": {\"param_name\": \"光源更换周期(小时)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.3 光源寿命与更换\", \"value\": 8000}, {\"source\": \"设备保养计划 PM-2026\", \"doc_type\": \"保养计划\", \"section\": \"2.2 光源预防性更换\", \"value\": 6000}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——8000（厂商手册）；6000（保养计划）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"标定周期(天)\": {\"param_name\": \"标定周期(天)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"value\": 90}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"value\": 30}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——90（厂商手册）；30（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"判定置信度阈值\": {\"param_name\": \"判定置信度阈值\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"6.1 判定置信度\", \"value\": 0.85}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"5.1 判定置信度\", \"value\": 0.75}, {\"source\": \"质量目标与验收标准 QO-2026\", \"doc_type\": \"质量目标\", \"section\": \"1.3 判定参数统一口径\", \"value\": 0.85}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——0.85（厂商手册、质量目标）；0.75（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}}, \"note\": \"共查 4 个参数，其中 4 个存在冲突：光源亮度设定、光源更换周期(小时)、标定周期(天)、判定置信度阈值。取证时不要自行挑选，须说明冲突并请人工确认以哪份为准。\"}",
+        "sig": "query=误判率偏高 单工位 镜头污染 光源亮度衰减 排查步骤 判定标准,top_k=5",
+        "result": "[search_manual{query=误判率偏高 单工位 镜头污染 光源亮度衰减 排查步骤 判定标准,top_k=5}] {\"query\": \"误判率偏高 单工位 镜头污染 光源亮度衰减 排查步骤 判定标准\", \"chunks\": [{\"text\": \"3.2 光源亮度设定\\n光源亮度出厂标准设定为 80（可调范围 0-100）。亮度低于 70 时，暗色工件的边缘对比度下降约 15%，建议同步调整曝光或增益。亮度过高会导致高反光表面过曝，出现伪缺陷。调整亮度后应重新采集 50 件标准样件验证判定稳定性。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.2 光源亮度设定\", \"score\": 0.8159}, {\"text\": \"2.1 光源亮度设定\\n为降低能耗并延长光源寿命，现场将光源亮度设定为 65。夜班环境光较弱，该设定下图像对比度仍可满足判定要求。若出现批量误判，可临时上调至 75。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"2.1 光源亮度设定\", \"score\": 0.8087}, {\"text\": \"5.2 相机曝光\\n标准工况下推荐曝光时间 500 us。传送速度提高时，曝光时间过长会造成运动模糊，轮廓边缘出现拖影，划痕类缺陷的检出率下降。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"5.2 相机曝光\", \"score\": 0.7988}, {\"text\": \"E-201 光源亮度低于设定值\\n告警码 E-201，等级 warning。含义：光源亮度低于设定值。常见原因：光源老化、驱动电流不足。处置：先测量实际亮度与设定值偏差，再检查光源驱动电流；若偏差由衰减引起，需评估光源累计点亮时长，按保养计划安排更换，不要仅靠上调亮度设定压住告警。\", \"source_doc\": \"告警码对照表 ALM-2026\", \"doc_type\": \"告警码表\", \"section\": \"E-201 光源亮度低于设定值\", \"score\": 0.7942}, {\"text\": \"4.1 相机曝光\\n按当前产线节拍，曝光时间设为 800 us，以保证高速段产品完整成像。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"4.1 相机曝光\", \"score\": 0.7815}]}",
         "truncated": false,
         "ev_no": 3,
+        "turn": 1
+      },
+      {
+        "tool": "check_doc_conflict",
+        "args": {
+          "param_name": "光源亮度设定,标定周期(天)"
+        },
+        "sig": "param_name=光源亮度设定,标定周期(天)",
+        "result": "[check_doc_conflict{param_name=光源亮度设定,标定周期(天)}] {\"param_name\": \"光源亮度设定,标定周期(天)\", \"has_conflict\": true, \"checked\": [\"光源亮度设定\", \"标定周期(天)\"], \"conflict_params\": [\"光源亮度设定\", \"标定周期(天)\"], \"by_param\": {\"光源亮度设定\": {\"param_name\": \"光源亮度设定\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"3.2 光源亮度设定\", \"value\": 80}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"2.1 光源亮度设定\", \"value\": 65}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-09-15 夜班误判处置\", \"value\": 80}, {\"source\": \"现场调试记录 2026-09\", \"doc_type\": \"调试记录\", \"section\": \"2026-10-20 光源二次调整\", \"value\": 65}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——80（厂商手册、调试记录）；65（厂内SOP、调试记录）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}, \"标定周期(天)\": {\"param_name\": \"标定周期(天)\", \"has_conflict\": true, \"value_count\": 2, \"conflicts\": [{\"source\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"value\": 90}, {\"source\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.2 标定周期\", \"value\": 30}], \"likely_authoritative\": \"厂商手册\", \"note\": \"存在冲突：2 种取值——90（厂商手册）；30（厂内SOP）。取证时不要自行挑选一个继续用，须说明冲突并请人工确认以哪份为准。\"}}, \"note\": \"共查 2 个参数，其中 2 个存在冲突：光源亮度设定、标定周期(天)。取证时不要自行挑选，须说明冲突并请人工确认以哪份为准。\"}",
+        "truncated": false,
+        "ev_no": 4,
         "turn": 1
       }
     ],
@@ -430,14 +363,77 @@
         "valid_to": null,
         "value": 90,
         "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "line",
+        "fact_id": 1366,
+        "valid_from": "2026-11-26 14:43:15",
+        "valid_to": null,
+        "value": "3号线",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "station",
+        "fact_id": 267,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "1-3号工位",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "camera_model",
+        "fact_id": 261,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "In-Sight 2801",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "lens_model",
+        "fact_id": 263,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "16mm",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "light_model",
+        "fact_id": 264,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "CA-DC21E",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "install_date",
+        "fact_id": 262,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": "2025-03-12",
+        "turn": 1
+      },
+      {
+        "entity_id": "CX-101",
+        "fact_key": "maintenance_cycle_days",
+        "fact_id": 266,
+        "valid_from": "2026-11-26 14:15:35",
+        "valid_to": null,
+        "value": 90,
+        "turn": 1
       }
     ]
   },
   "meta": {
-    "commit": "adcb981",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "0d301f182608"
   }
 }

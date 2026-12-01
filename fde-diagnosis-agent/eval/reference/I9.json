@@ -1,7 +1,7 @@
 {
   "id": "I9",
-  "saved_at": "2026-12-01 13:56:52",
-  "traj_fp": "47a8b5d73371",
+  "saved_at": "2026-12-01 21:46:34",
+  "traj_fp": "af6aaa62100d",
   "traj": {
     "id": "I9",
     "type": "意图",
@@ -260,6 +260,7 @@
             "state": "found",
             "time_from": "2026-11-07 17:19:52",
             "time_to": "2026-11-14 17:19:52",
+            "window_days": 7.0,
             "group_by": "station",
             "total": 113,
             "false_positive_count": 27,
@@ -426,10 +427,10 @@
     ]
   },
   "meta": {
-    "commit": "adcb981",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "0d301f182608"
   }
 }

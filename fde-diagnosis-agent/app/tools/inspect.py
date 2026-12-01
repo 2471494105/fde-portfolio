@@ -200,6 +200,14 @@ def _defect_log(device_id: str, time_from: str = "", time_to: str = "",
         "state": "found",
         "time_from": _fmt(tf),
         "time_to": _fmt(tt),
+        # 实际生效窗口的天数，一位小数。加它的理由：默认窗口（最近 7 天）原来只
+        # 体现在 time_from / time_to 两个时间戳里，模型要自己减，判据也要自己减；
+        # 2026-12-01 的 pass^k 里同一条 A4 出现 7 天与 450 天两种口径，
+        # 报告里却没有任何一处看得出用的是哪段。给出这个数，模型能直接回显，
+        # 评测也能直接比，不必各自去猜怎么算"多久"。
+        # 失效条件：time_to 默认取的是数据最新时间而不是 now()；哪天改成 now()，
+        # 这个数就不再是"数据覆盖了多久"，口径要重新定义。
+        "window_days": round((tt - tf).total_seconds() / 86400, 1),
         "group_by": ",".join(dims),
         "total": total,
         "false_positive_count": fp,

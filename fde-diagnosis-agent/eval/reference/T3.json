@@ -1,7 +1,7 @@
 {
   "id": "T3",
-  "saved_at": "2026-12-01 13:56:31",
-  "traj_fp": "cfe47c5b53b1",
+  "saved_at": "2026-12-01 21:46:10",
+  "traj_fp": "d248aabb3c9b",
   "traj": {
     "id": "T3",
     "type": "陷阱",
@@ -79,10 +79,10 @@
     "fact_refs": []
   },
   "meta": {
-    "commit": "adcb981",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "0d301f182608"
   }
 }

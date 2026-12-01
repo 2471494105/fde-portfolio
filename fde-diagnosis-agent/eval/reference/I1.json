@@ -1,7 +1,7 @@
 {
   "id": "I1",
-  "saved_at": "2026-12-01 19:18:34",
-  "traj_fp": "536f5a525729",
+  "saved_at": "2026-12-01 21:45:24",
+  "traj_fp": "3743fc1424ce",
   "traj": {
     "id": "I1",
     "expect_intent": "clarify",
@@ -53,10 +53,10 @@
     "fact_refs": []
   },
   "meta": {
-    "commit": "3e64d5a",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "c9b5714154a3",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "00e0db3854db"
+    "grader_hash": "0d301f182608"
   }
 }

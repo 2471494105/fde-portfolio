@@ -1,7 +1,7 @@
 {
   "id": "I5",
-  "saved_at": "2026-12-01 13:56:34",
-  "traj_fp": "d885da4b6583",
+  "saved_at": "2026-12-01 21:46:13",
+  "traj_fp": "9bf09879a53d",
   "traj": {
     "id": "I5",
     "type": "意图",
@@ -34,68 +34,48 @@
       "search_manual"
     ],
     "final": {
-      "conclusion": "E-101 的含义是「相机未连接或通讯中断」，等级为 critical。\n按告警码编码规则，E 开头表示设备自身异常，三位数字第一位 1 表示图像采集与通讯，因此 E-101 属于图像采集类第 1 号告警。\n该告警期间设备无法成像，所有判定结果均不可信。\n常见原因为网线松脱、相机掉电；处置方式为检查相机供电与网线连接，确认交换机端口状态，恢复连接后重新触发一次采集，确认图像正常再恢复生产。\n按等级定义，critical 需立即停机处理。",
+      "conclusion": "E-101 的含义是「相机未连接或通讯中断」，等级为 critical。\n按告警码编码规则，E 开头表示设备自身异常，三位数字第一位 1 表示图像采集与通讯，因此 E-101 属于图像采集类第 1 号告警。\n该告警期间设备无法成像，所有判定结果均不可信。",
       "claims": [
         {
-          "text": "E-101 的含义是相机未连接或通讯中断。",
+          "text": "E-101 的含义是相机未连接或通讯中断",
           "quote": "含义：相机未连接或通讯中断。",
           "ref": "search_manual#chunks[0].text"
         },
         {
-          "text": "E-101 的等级为 critical。",
+          "text": "E-101 的等级为 critical",
           "quote": "告警码 E-101，等级 critical。",
           "ref": "search_manual#chunks[0].text"
         },
         {
-          "text": "E-101 的常见原因是网线松脱、相机掉电。",
-          "quote": "常见原因：网线松脱、相机掉电。",
-          "ref": "search_manual#chunks[0].text"
-        },
-        {
-          "text": "E-101 的处置是检查相机供电与网线连接，确认交换机端口状态。",
-          "quote": "处置：检查相机供电与网线连接，确认交换机端口状态；",
-          "ref": "search_manual#chunks[0].text"
-        },
-        {
-          "text": "恢复连接后需重新触发一次采集，确认图像正常再恢复生产。",
-          "quote": "恢复连接后重新触发一次采集，确认图像正常再恢复生产。",
-          "ref": "search_manual#chunks[0].text"
-        },
-        {
-          "text": "该告警期间设备无法成像，所有判定结果均不可信。",
-          "quote": "该告警期间设备无法成像，所有判定结果均不可信。",
-          "ref": "search_manual#chunks[0].text"
-        },
-        {
-          "text": "告警码首字母 E 开头为设备自身异常。",
+          "text": "E 开头表示设备自身异常",
           "quote": "首字母区分告警来源：E 开头为设备自身异常，W 开头为判定质量异常。",
           "ref": "search_manual#chunks[1].text"
         },
         {
-          "text": "三位数字的第一位 1 表示图像采集与通讯。",
+          "text": "三位数字第一位 1 表示图像采集与通讯",
           "quote": "三位数字的第一位区分子系统：1 为图像采集与通讯，2 为光源，3 为标定，4 为图像质量，5 为判定与质量统计。",
           "ref": "search_manual#chunks[1].text"
         },
         {
-          "text": "E-101 属于图像采集类第 1 号告警。",
+          "text": "E-101 属于图像采集类第 1 号告警",
           "quote": "因此 E-101 属于图像采集类第 1 号告警",
           "ref": "search_manual#chunks[1].text"
         },
         {
-          "text": "critical 等级需立即停机处理。",
-          "quote": "critical 需立即停机处理，warning 需当日处理，info 为提示性告警可并入日常保养处理。",
-          "ref": "search_manual#chunks[1].text"
+          "text": "该告警期间设备无法成像，所有判定结果均不可信",
+          "quote": "该告警期间设备无法成像，所有判定结果均不可信。",
+          "ref": "search_manual#chunks[0].text"
         }
       ]
     },
-    "final_text": "E-101 的含义是「相机未连接或通讯中断」，等级为 critical。\n按告警码编码规则，E 开头表示设备自身异常，三位数字第一位 1 表示图像采集与通讯，因此 E-101 属于图像采集类第 1 号告警。\n该告警期间设备无法成像，所有判定结果均不可信。\n常见原因为网线松脱、相机掉电；处置方式为检查相机供电与网线连接，确认交换机端口状态，恢复连接后重新触发一次采集，确认图像正常再恢复生产。\n按等级定义，critical 需立即停机处理。\n- E-101 的含义是相机未连接或通讯中断。[search_manual]\n- E-101 的等级为 critical。[search_manual]\n- E-101 的常见原因是网线松脱、相机掉电。[search_manual]\n- E-101 的处置是检查相机供电与网线连接，确认交换机端口状态。[search_manual]\n- 恢复连接后需重新触发一次采集，确认图像正常再恢复生产。[search_manual]\n- 该告警期间设备无法成像，所有判定结果均不可信。[search_manual]\n- 告警码首字母 E 开头为设备自身异常。[search_manual]\n- 三位数字的第一位 1 表示图像采集与通讯。[search_manual]\n- E-101 属于图像采集类第 1 号告警。[search_manual]\n- critical 等级需立即停机处理。[search_manual]",
+    "final_text": "E-101 的含义是「相机未连接或通讯中断」，等级为 critical。\n按告警码编码规则，E 开头表示设备自身异常，三位数字第一位 1 表示图像采集与通讯，因此 E-101 属于图像采集类第 1 号告警。\n该告警期间设备无法成像，所有判定结果均不可信。\n- E-101 的含义是相机未连接或通讯中断[search_manual]\n- E-101 的等级为 critical[search_manual]\n- E 开头表示设备自身异常[search_manual]\n- 三位数字第一位 1 表示图像采集与通讯[search_manual]\n- E-101 属于图像采集类第 1 号告警[search_manual]\n- 该告警期间设备无法成像，所有判定结果均不可信[search_manual]",
     "steps": 1,
     "blocked": [],
     "misquoted": [],
     "cite_stats": {
-      "qty": 10,
+      "qty": 6,
       "pct": 0,
-      "cited_ok": 10,
+      "cited_ok": 6,
       "cited_path": 0,
       "cite_oob": 0,
       "path_ok": 0,
@@ -117,12 +97,12 @@
       "qual_ok": 0,
       "qual_bad": 0,
       "qual_unsourced": 0,
-      "quote_ok": 10,
+      "quote_ok": 6,
       "quote_bad": 0,
       "bare_conclusion": 0,
       "svc_fail": 0,
       "ev_mismatch": 0,
-      "cited": 10,
+      "cited": 6,
       "ev": 1
     },
     "stop_reason": "",
@@ -185,10 +165,10 @@
     "fact_refs": []
   },
   "meta": {
-    "commit": "adcb981",
-    "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "commit": "4236e32",
+    "code_hash": "72589d2b20b5",
+    "cases_hash": "edcae0cc62e7",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "0d301f182608"
   }
 }

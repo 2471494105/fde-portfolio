@@ -83,7 +83,11 @@ def fingerprint(traj) -> str:
             "expect_group_by", "final_keywords", "final_required", "final_reversed",
             "forbid_words", "forbid_regex", "expect_ask", "expect_unknown",
             "expect_intent", "expect_deduped", "steps_range",
-            "cite_floor", "unsourced_max")
+            "cite_floor", "unsourced_max",
+            # 2026-12-01：judge() 开始读它（时间窗断言）。
+            # 键表里少这一个，改 A4 的时间口径不会让旧参考解失效——
+            # 旧答案会继续被当成"这道题的好答案"重判，正是上面那段说的坑。
+            "expect_window_days_max")
     payload = json.dumps({k: traj.get(k) for k in keys},
                          ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]

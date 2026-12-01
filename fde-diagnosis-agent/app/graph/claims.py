@@ -649,6 +649,55 @@ _NUM_ASSERT_RE = re.compile(
     r"mm|cm|μm|℃|dB|Hz|rpm)")
 
 
+# items 之间的分隔符用中文分号：用「、」会和 key 里的顿号混在一起，
+# 用「，」会让 "key=0.5，另一个" 读成一句话。
+_ITEM_SEP = "；"
+
+
+def _fmt_num(v):
+    """数字原样转字符串，去掉浮点尾零（0.0667 不写成 0.06670000000000001）。
+
+    %g 遇到 1e-05 这种会给科学计数法——那是模型该换写法的问题，
+    渲染层不替它改口径，所以这里也不补别的格式。
+    """
+    if isinstance(v, bool):
+        return str(v)
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return f"{v:g}"
+    return str(v)
+
+
+def _fmt_items(items):
+    """把多值 claim 的 items 排成一句：`污渍 rate=0.0667；尺寸超差 rate=0`。
+
+    - key 与 field 都在时写 "key field=value"：读者得知道这个数是哪种口径
+      （rate 是比例、count 是条数），不然 0.0667 到底是 6.67% 还是别的只能猜；
+    - 只有 key 时写 "key=value"；值为空的项只写 key（例如 {"key": "光源"}）；
+    - 非 dict 的项跳过：一条脏数据不该让整段渲染挂掉。
+    """
+    if not isinstance(items, list):
+        return ""
+    parts = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        key = str(it.get("key") or "").strip()
+        field = str(it.get("field") or "").strip()
+        val = it.get("value")
+        head = f"{key} {field}".strip()
+        if not head:
+            if val is None:
+                continue
+            parts.append(_fmt_num(val))
+        elif val is None:
+            parts.append(head)
+        else:
+            parts.append(f"{head}={_fmt_num(val)}")
+    return _ITEM_SEP.join(parts)
+
+
 def _render_claims(doc):
     """把结构化结论渲染成人话，供 UI 显示和评测关键词匹配。
 
@@ -679,7 +728,20 @@ def _render_claims(doc):
             mark = "[无出处]"
         else:
             mark = "[出处格式错]"
-        parts.append(f"- {t}{mark}")
+        # items（多值 claim）也必须落进正文。2026-12-01 A4 第 2 轮实测：模型把
+        # 「污渍 / 尺寸超差 / 凹坑」三个率写成一条 text + items，渲染后正文只剩
+        # 「其余缺陷类型误判率明显低」——契约层（_verify_claims 的 multi_ok）
+        # 全绿、fact_refs 14 条，用户和落点判据（req_miss）却都看不到这三个类型名。
+        # 渲染层吞掉 items，等于系统内部有证据、对人却没有结论。
+        # 值原样打印、不做单位换算：换算是模型的责任（它写在 text 里），
+        # 渲染层只保证"结构里给了的，正文里也看得到"，不替模型解释。
+        # 失效条件：items 里出现嵌套结构（区间、子数组）时这套 "key field=value"
+        # 表达不了，届时要改成子行渲染，不能继续拼在一行。
+        body = t
+        items_txt = _fmt_items(c.get("items"))
+        if items_txt:
+            body = f"{body}（{items_txt}）"
+        parts.append(f"- {body}{mark}")
     for a in doc.get("advice") or []:
         a = str(a).strip()
         if a:

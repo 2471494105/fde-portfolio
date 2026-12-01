@@ -40,6 +40,7 @@
 
 import argparse
 import json
+import re
 import math
 import shutil
 import subprocess
@@ -213,6 +214,18 @@ def aggregate(reports):
     同时按用例 `type` 与它映射出的交付大类各算一遍三档率：
     一张总表会把"该闭嘴"和"该判断"两种相反的能力平均成一个数。
     """
+    # 题面里有没有点明时间，决定"跨轮窗口不同"算不算缺陷：
+    # A4 题面写「现在」，那一刻是该定义的，模型两轮读成 410/7 天就是口径混了。
+    # A2 题面是「CX-103 划痕老是判错，其他缺陷倒还好」，全文没有时间词，
+    # 这一轮算 7 天、下一轮算全量，两边都在回答用户问的那件事——把这种差异
+    # 记成缺陷，是拿题面的空白记模型头上。没点时间的用例单列进 window_free。
+    # 失效条件：题面开始把时间放在上下文里（上一轮说过"最近一周"），
+    # 这里只看单条 input，会漏判——那时改成读会话文本。
+    from eval.trajectories import TRAJECTORIES as _TRAJ
+    _inputs = {c["id"]: c.get("input") or "" for c in _TRAJ}
+    _TIME_HINT = re.compile(
+        r"最近|近\d|上周|本周|这周|本月|上个月|季度|今年|去年|现在|今天|昨天|目前|天|周|月")
+
     order = []
     types = {}
     for r in reports:
@@ -295,15 +308,29 @@ def aggregate(reports):
     # 只对评全的用例算：少一轮就断言"不一致"，等于把没测的轮次当成了证据。
     window_mixed = []
     window_unmeasured = []
+    window_free = []
     for c in cases:
         if not c["complete"]:
             continue
-        seen = [w for w in c["windows"] if w]
-        if not seen:
+        if not any(c["windows"]):
+            # 没量到与题面无关：一条都没调诊断工具，是取证缺口。
             window_unmeasured.append(c["id"])
-        elif len(seen) != len(c["windows"]) or len(set(seen)) > 1:
-            # 既包含"几轮窗口不同"，也包含"有的轮量了、有的轮没量"——
-            # 后者同样是口径不一致，只是成因偏向"某轮没查"。
+            continue
+        if not _TIME_HINT.search(_inputs.get(c["id"], "")):
+            # 题面没点时间：模型自选区间合法，不算混。
+            window_free.append(c["id"])
+            continue
+        # 只比**主窗口**（每一轮的第一个窗口）跨轮是否一致。
+        # 2026-12-01 23:00 修：原来比的是"每轮窗口集合"，于是 M1 的辅助回溯
+        # （7+440 / 7+410 / 7+410）被记成口径混——主口径三轮都是 7 天，
+        # 变的只是回溯那段拉多长。辅助窗口已经在 run_eval 里按用例上限留痕
+        # （review_flags: window_extra_wide），这里再判一次就是同一个误杀家族。
+        # 口径：主窗口 = 该轮第一个带天数的窗口（模型先算的就是题面问的那段）。
+        rounds = []
+        for w in c["windows"]:
+            prim = [x for x in (w or []) if isinstance(x, (int, float))]
+            rounds.append(prim[0] if prim else None)
+        if None in rounds or len(set(rounds)) > 1:
             window_mixed.append(c["id"])
 
     return {
@@ -349,6 +376,9 @@ def aggregate(reports):
         # 一次都没量到窗口的评全用例（没调诊断工具 / 旧报告没这个字段）。
         # 单列而不是并进 window_mixed：那是"没量"，不是"量得不一致"。
         "window_unmeasured": window_unmeasured,
+        # 题面没点时间的用例：窗口自选是合法的。这一列存在，是为了让读者
+        # 看见"这些用例的窗口没被约束"，而不是让它们从台账里消失。
+        "window_free": window_free,
     }
 
 

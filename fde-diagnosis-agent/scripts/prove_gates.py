@@ -158,6 +158,30 @@ def mut_criteria_expect_stat(root: Path) -> list[str]:
                         pick, "引用夹具期望计数")
 
 
+def mut_render_items_dropped(root: Path) -> list[str]:
+    """让渲染层把 items 丢掉：正文少内容，check_render_contract 必须红。
+
+    这就是 A4 第 2 轮的真实形态（契约合法、正文缺）。改成空串而不是删行，
+    是为了让源码扫描那条也红——两条判法各有各的失败面。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "graph" / "claims.py"
+    _mutate_text(p, r'items_txt = _fmt_items\(c\.get\("items"\)\)',
+                 'items_txt = ""  # 变异：丢掉 items', "渲染丢 items")
+    return ["fde-diagnosis-agent/app/graph/claims.py"]
+
+
+def mut_meta_neg_emptied(root: Path) -> list[str]:
+    """清空元否定表：H2 真实句会被判死，check_verdict 必须红。
+
+    验的是「豁免不是装饰」——豁免一旦被删，那条曾误杀的真实句立刻回到
+    "答反了"的判定里，reversed 期望 [] 与实际对不上。
+    """
+    p = root / "fde-diagnosis-agent" / "eval" / "conclusion_rules.py"
+    _mutate_text(p, r"(_META_NEG = \()([^)]*)(\))",
+                 lambda m: m.group(1) + m.group(3), "清空 _META_NEG")
+    return ["fde-diagnosis-agent/eval/conclusion_rules.py"]
+
+
 def _mutate_broken(root: Path) -> list[str]:
     """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
     return []
@@ -203,6 +227,22 @@ TABLE = [
         "why": "结论夹具期望值改错：判据与期望对不上必须红",
     },
     {
+        "name": "render_contract",
+        "gate": "fde-diagnosis-agent/scripts/check_render_contract.py",
+        "args": [],
+        "touch": "mut_render_items_dropped",
+        "stdout": "没落进正文",
+        "why": "渲染层丢掉 items：A4 那一轮的形态，正文缺内容必须被点名",
+    },
+    {
+        "name": "verdict_meta_neg",
+        "gate": "fde-diagnosis-agent/eval/check_verdict.py",
+        "args": [],
+        "touch": "mut_meta_neg_emptied",
+        "stdout": "退化",
+        "why": "清空元否定豁免：H2 真实句回到判死，漏掉的误杀必须被发现",
+    },
+    {
         "name": "criteria_fixture",
         "gate": "fde-diagnosis-agent/eval/check_criteria.py",
         "args": [],
@@ -218,6 +258,8 @@ _MUTATORS = {
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,
     "mut_criteria_expect_stat": mut_criteria_expect_stat,
+    "mut_render_items_dropped": mut_render_items_dropped,
+    "mut_meta_neg_emptied": mut_meta_neg_emptied,
     "_mutate_broken": _mutate_broken,
 }
 

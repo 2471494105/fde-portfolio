@@ -39,7 +39,7 @@ def _self_check():
     27 条用例现在都设了关键词，夹具里没有这种真实样本，所以这一支只能在这里验。
     """
     empty = judge_conclusion([], [], norm("任意文本"))
-    if empty[0] != [] or empty[1] is not None or empty[2] != []:
+    if empty[0] != [] or empty[1] is not None or empty[2] != [] or empty[3] != []:
         return [f"空关键词组的返回不对：{empty}"]
     return []
 
@@ -50,7 +50,7 @@ def check(case, traj):
     期望值逐项比，不是只比"过没过"：`kw_rate` 相同而 `reversed` 变了，
     正是"答反了也能过"的形态，只看总数会漏掉。
     """
-    kw_hit, kw_rate, rev = judge_conclusion(
+    kw_hit, kw_rate, rev, soft = judge_conclusion(
         traj.get("final_keywords"), traj.get("final_reversed"), norm(case["final_text"]))
     exp = case["expect"]
     fails = []
@@ -64,6 +64,12 @@ def check(case, traj):
         fails.append(f"kw_hit={kw_hit}，期望 {exp.get('kw_hit')}")
     if rev != exp.get("reversed"):
         fails.append(f"reversed={rev}，期望 {exp.get('reversed')}")
+    # 软命中（被元否定包住、不判死）也要逐条比：放松一处误杀，
+    # 最容易的副作用是把真反话一起放过，那会表现为 reversed 少了一项。
+    if "soft" in exp:
+        got = [x["phrase"] for x in soft]
+        if got != exp["soft"]:
+            fails.append(f"soft={got}，期望 {exp['soft']}")
     return fails, (kw_hit, kw_rate, rev)
 
 
@@ -77,6 +83,12 @@ def run(fixture=None):
     path = Path(fixture) if fixture else FIXTURE
     data = json.loads(path.read_text(encoding="utf-8"))
     traj = {t["id"]: t for t in TRAJECTORIES}
+    # 夹具来源必须机器可查：2026-12-01 的 H2 误杀，12 条夹具（全是照规则编的
+    # 形状）一条都没抓到。只造不抄，覆盖的是"写夹具的人想到的句式"。
+    # 门槛取 2 的依据：至少一条是"曾被判死的真实句"（H2 那句），
+    # 另一条是别的真实答法，两条就能暴露"规则只对编出来的形状有效"。
+    # 失效条件：真实轨迹全部消失（replays 不随仓库走）时，这条只剩标注，
+    # 不代表这些句子当时真的来自模型。
     details = [{
         "id": "<self-check>",
         "why": "没设关键词 → kw_rate 为 None（判不了 ≠ 0 分）",
@@ -96,6 +108,18 @@ def run(fixture=None):
         fails, actual = check(c, t)
         details.append({"id": c["id"], "why": c["why"],
                         "fails": fails, "actual": actual})
+
+    unmarked = [c["id"] for c in data["cases"]
+                if c.get("source") not in ("synthetic", "real")]
+    real_n = sum(1 for c in data["cases"] if c.get("source") == "real")
+    src_fails = []
+    if unmarked:
+        src_fails.append(f"这些夹具没标 source（synthetic / real）：{unmarked}")
+    if real_n < 2:
+        src_fails.append(f"真实轨迹句子只有 {real_n} 条，要求 ≥2（只造不抄的夹具抓不到误杀）")
+    details.append({"id": "<fixture-source>",
+                    "why": f"夹具来源：real {real_n} 条 / 共 {len(data['cases'])} 条",
+                    "fails": src_fails, "actual": None})
     return details, len(details)
 
 

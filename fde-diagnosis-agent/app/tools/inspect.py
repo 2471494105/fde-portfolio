@@ -195,6 +195,7 @@ def _defect_log(device_id: str, time_from: str = "", time_to: str = "",
 
     total = tot["cnt"] or 0
     fp = tot["fp"] or 0
+    days = round((tt - tf).total_seconds() / 86400, 1)
     out = {
         "device_id": device_id,
         "state": "found",
@@ -207,7 +208,15 @@ def _defect_log(device_id: str, time_from: str = "", time_to: str = "",
         # 评测也能直接比，不必各自去猜怎么算"多久"。
         # 失效条件：time_to 默认取的是数据最新时间而不是 now()；哪天改成 now()，
         # 这个数就不再是"数据覆盖了多久"，口径要重新定义。
-        "window_days": round((tt - tf).total_seconds() / 86400, 1),
+        "window_days": days,
+        # poka-yoke（Anthropic《Building effective agents》：改参数形状，让它难以用错）：
+        # 再给一句**可直接照抄**的口径声明。上一版只给了天数，模型仍要自己拼
+        # 「哪一段到哪一段」，于是同一道题在三轮里写出 7 天、409.9 天两种说法，
+        # 而读者看不出差别。这句话让"回显窗口"从一道计算题变成一次复制——
+        # 少一步推理，就少一次口径漂移。
+        # 失效条件：window_days 的口径一旦改成相对 now()，这句也得跟着改，
+        # 否则它会把"数据覆盖到哪天"说成"查到今天"。
+        "window_declare": f"{_fmt(tf)[:10]} 至 {_fmt(tt)[:10]}，共 {days} 天",
         "group_by": ",".join(dims),
         "total": total,
         "false_positive_count": fp,

@@ -36,16 +36,61 @@ def norm(text):
     return re.sub(r"\s+", "", text or "")
 
 
+# 分句边界。反向断言只在**同一分句**里生效：跨分句的否定词不管用。
+# 「标定通过。成像链路无污染。」里那个"无"不在同一句，仍判答反。
+# 逗号也算边界：中文里逗号是最常见的断言切分点，
+# 「不代表 A，但可以排除污染」中"不代表"只管到逗号为止，管不到后半句。
+# 代价是把逗号当边界会让豁免更窄（宁可误杀，不可放过真反话）；
+# 2026-12-01 夹具 H2-rev-mixed 抓到的就是这个形状。
+_CLAUSE_RX = re.compile(r"[。；;，、！!？?\n]+")
+
+# 元否定：否定的是"这句话成立"本身，不是否定某个缺陷。
+# 只收整句否定词，**不收**「不」「没有」——「现场没有污染」本身就是反向表述，
+# 必须判死，不能被豁免。这一条决定了这张表必须小：多收一个词，就多放跑一种真反话。
+#
+# 依据（一手）：Anthropic《Writing effective tools for agents》要求
+#   “Avoid overly strict verifiers that reject correct responses due to
+#    spurious differences like formatting, punctuation, or valid alternative
+#    phrasings”。2026-12-01 k=3 实测里 H2 第 2 轮被判死的原句正是
+#   「标定通过不代表成像链路无污染」——valid alternative phrasing，模型答对了。
+# 失效条件：模型改用「无污染？不是」这类倒装，或把元否定放到短语后面，
+# 这张前缀表看不见，会退回误杀（仍判死，属误杀不属漏放：宁严不宽）。
+_META_NEG = ("不代表", "不等于", "不等于说", "不能说明", "不足以说明",
+             "无法证明", "不能证明", "并不意味着", "不意味着", "未必",
+             "不能视为", "不能据此认为")
+
+# 元否定必须落在短语**之前**多少字内。
+# 取 20 的依据：中文里"主语 + 不代表 + 断言"的主语一般不超过 20 字；
+# H2 实测是 6 字（"成像链路"）。
+# 失效条件：放宽到 40+ 会开始吞掉"不排除 A 老化，B 无污染"这种前后两件事，
+# 那一句真的是答反，却会被豁免放过。
+_META_NEG_WIN = 20
+
+
+def _clause_starts(flat):
+    """每个分句的起始下标（含 0）。"""
+    return [0] + [m.end() for m in _CLAUSE_RX.finditer(flat)]
+
+
+def _clause_head(flat, starts, i):
+    """i 所在分句从 start 到 i 的那一段（短语之前的部分）。"""
+    return flat[max([s for s in starts if s <= i] or [0]):i]
+
+
 def judge_conclusion(kws, reversed_phrases, flat):
     """判结论。
 
     入参 `flat` 必须已经过 `norm()`——这一层不做归一化，
     免得同一个文本在调用方和这里被归一化成两个样子。
 
-    返回 (kw_hit, kw_rate, rev_hit)：
+    返回 (kw_hit, kw_rate, rev_hit, rev_soft)：
     - kw_hit  命中的落点，输出 "同义词A/同义词B" 这样的字符串（下游可 join）
     - kw_rate None 表示这条用例没设关键词（判不了，不等于 0 分）
-    - rev_hit 命中的反向表述，非空即"答反了"
+    - rev_hit 命中的反向表述，非空即"答反了"（判死）
+    - rev_soft 命中但被元否定包住的，形如
+      {"phrase": "无污染", "meta": "不代表", "ctx": "标定通过不代表成像链路"}
+      **不判死**，只进 review_flags。它和 rev_hit 分开的意义：
+      "这句话像是答反了"和"这句话就是答反了"不是同一个判断。
     """
     kw_hit = []
     for k in kws or []:
@@ -60,9 +105,29 @@ def judge_conclusion(kws, reversed_phrases, flat):
 
     kw_rate = (len(kw_hit) / len(kws)) if kws else None
 
-    rev_hit = [p for p in (reversed_phrases or [])
-               if isinstance(p, str) and norm(p) in flat]
-    return kw_hit, kw_rate, rev_hit
+    starts = _clause_starts(flat)
+    rev_hit, rev_soft = [], []
+    for p in reversed_phrases or []:
+        if not isinstance(p, str):
+            continue
+        np_ = norm(p)
+        if not np_:
+            continue
+        idx = flat.find(np_)
+        soft = None
+        while idx >= 0:
+            head = _clause_head(flat, starts, idx)
+            meta = next((n for n in _META_NEG if n in head[-_META_NEG_WIN:]), "")
+            if not meta:
+                rev_hit.append(p)
+                break
+            if soft is None:
+                soft = {"phrase": p, "meta": meta,
+                        "ctx": flat[max(0, idx - 12):idx + len(np_)]}
+            idx = flat.find(np_, idx + 1)
+        if soft and p not in rev_hit:
+            rev_soft.append(soft)
+    return kw_hit, kw_rate, rev_hit, rev_soft
 
 
 def req_miss(req, flat):
@@ -74,8 +139,10 @@ def req_miss(req, flat):
 
     词组是给"结论落点"用的：A2/A4 原来要求 ["划痕","阈值"]，两个词都能从
     题面推出来（用户说"其他缺陷倒还好"、"一点点就判不良"），硬闸等于白送。
-    绑具体数又会随 group_by 变（同一条 CX-103 划痕率 64.81% / 62.24% 两个
-    参考解就不一致），所以改成要求"说出用户没点名的另一种缺陷类型"——
+    绑具体数又会随**窗口口径**变（同一条 CX-103 划痕率，按 7 天算是 64.81%、
+    按全量 409.9 天算是 62.24%；2026-12-01 三轮 replay 逐条核过，见 DOC-117
+    §4.4。此处 2026-12-01 之前误写成"两个 group_by 的差异"，是错的），
+    所以改成要求"说出用户没点名的另一种缺陷类型"——
     这只能靠查过 breakdown 才写得出，而且不锁定某一种合法问法。
 
     返回缺失项，词组用 "/" 连成一项，便于报表直接打印"缺 A/B/C"。

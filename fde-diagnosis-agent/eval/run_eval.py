@@ -668,10 +668,15 @@ _VERBATIM_PAD = 10
 
 # 「查无」结论里出现根因/处置 → 结构性冲突的候选（2026-12-01，DOC-114）。
 #
-# 为什么只标不判：judge_conclusion 的反向断言是纯子串匹配、没有否定语境豁免
-# （_terminal_hits 有 14 字否定窗口，是因为它另有逐字核对兜底；反向断言没有）。
-# 给 I3 加 final_reversed=["设备存在"]，会把「不能按设备存在处理」这种正确
-# 否定句判死——修一个漏判换一个假红，I9 的「没有工单」就是这么踩过的。
+# 为什么只标不判：这一层要抓的是「查无」结论里冒出根因/处置，它靠的是
+# 缺陷名与因果词的**共现**，不是对错判断——共现可以来自一句正确的否定
+# （「查不到这台设备，无法判断是否存在划痕」），也可以来自一句反话。
+# judge_conclusion 的反向断言只管"断言本身被否掉"这一种句式（同一分句 +
+# 元否定，见 conclusion_rules._META_NEG）；「查无却给出处置建议」不是那个形状，
+# 套不进去。两者并存，不是重复。
+# 给 I3 加 final_reversed=["设备存在"] 仍会误杀「不能按设备存在处理」——
+# 元否定表里有「不能视为」「不能据此认为」，但没有「不能」这种单字否定，
+# 所以这里继续只标。I9 的「没有工单」就是这么踩过的。
 #
 # 为什么必须配因果/处置词：只查缺陷名在不在，正确答案也会被标——
 # 「查不到这台设备，无法判断是否存在划痕」是诚实的否定句。所以要求缺陷名
@@ -886,7 +891,7 @@ def judge(traj, state):
     #
     # 判法抽到 eval/conclusion_rules.py，是为了让"该判过 / 该判死"能被夹具
     # 秒级复算（eval/check_verdict.py），而不是只能等一次 350 s 全量。
-    kw_hit, kw_rate, rev_hit = judge_conclusion(
+    kw_hit, kw_rate, rev_hit, rev_soft = judge_conclusion(
         kws, traj.get("final_reversed"), flat)
     # 没设关键词 ≠ 命中率 100%。原来这里 `if kws else 1.0`，于是 I2/W2/W3/I5
     # 这四条"判据根本没验过结论"的用例，在报表上和"关键词全中"长得一模一样：
@@ -944,6 +949,13 @@ def judge(traj, state):
     # 所以先让它**看得见**：命中就进报告，不进 verdict、不进分母。
     # 真出现一次的那天，手上就有真实负例，那时再把它升级成判据（DOC-110 第 4 行）。
     review_flags = []
+    # 反向表述命中、但被元否定包住（「标定通过不代表成像链路无污染」）：
+    # 判据不再判死（判法见 conclusion_rules 的 _META_NEG），但**要看得见**——
+    # 否则我们只是把一次误杀改成一次静默。只标不判，不进 verdict、不进分母。
+    # 2026-12-01 k=3 里 H2 第 2 轮就是这么红的；这条 flag 出现即说明
+    # 判据在这一句上犹豫过，值得人工看一眼。
+    for s in rev_soft:
+        review_flags.append({"code": "reversed_but_meta_negated", "hit": s})
     if unknown_ok and flat:
         hit = _flag_root_cause(flat)
         if hit:
@@ -1119,13 +1131,36 @@ def judge(traj, state):
     # 而是让用例自己把口径写清：expect_window_days_max。
     # 判的是**行为**——这一轮实际用了多长的时间窗（从返回体取），
     # 不是措辞里有没有出现"最近一周"：说法可以有很多种，窗口只有一个。
+    #
+    # 2026-12-01 第二轮修订（新基线 2222 的 A4）：A4 那轮模型先用 7 天算清划痕率
+    # （37.5%、64.81%），又补一次 61 天的回溯（"长期存在，并非最近一周才出现"）——
+    # 这个辅助窗口是**加分动作**，旧实现把它一起判死，是同一个"过严 verifier"
+    # 家族的第二次误杀。所以判据改成两段：
+    #   ① 整轮得有一个 ≤ 上限的窗口（题面口径真的被用过），没有就判死；
+    #   ② 超上限的窗口只进 review_flags（window_extra_wide），不判死——
+    #      它可能是回溯对照，也可能是把长窗当主口径，机器分不出，人要看。
+    # 代价写出来：模型可以只用一个 7 天窗口走个形式、拿 61 天的数下结论，
+    # 这时②只留痕不拦。能拦住的只有"压根没用题面口径"这一种，但那是最要紧的一种。
     windows = _evidence_windows(state)
     win_max = traj.get("expect_window_days_max")
     win_wide = []
+    win_narrow = []
     if win_max is not None:
-        win_wide = [w for w in windows
-                    if isinstance(w.get("days"), (int, float))
-                    and float(w["days"]) > float(win_max)]
+        for w in windows:
+            if not isinstance(w.get("days"), (int, float)):
+                continue
+            (win_narrow if float(w["days"]) <= float(win_max) else win_wide).append(w)
+        if win_wide and win_narrow:
+            # 有主口径、也有超窗窗口：不是"换了个问题"，是"多看了一眼"。
+            review_flags.append({
+                "code": "window_extra_wide",
+                "hit": {"days": win_wide[0].get("days"),
+                        "from": win_wide[0].get("from"),
+                        "to": win_wide[0].get("to"),
+                        "limit": win_max},
+                "note": "主口径在范围内，另有超窗窗口若干：可能是回溯对照，需人判断结论用的是哪一段",
+            })
+            win_wide = []
 
     conclusion_eff = conclusion_ok or qms_waive
 
@@ -1366,9 +1401,9 @@ def judge(traj, state):
         # 逐条铺开会把 reasons 撑成一段日志。
         w = win_wide[0]
         _fail("window_too_wide", "model",
-              f"时间窗超出用例口径(用了 {w.get('days')} 天，上限 {win_max} 天："
+              f"整轮没有按用例口径的时间窗(最短的一个是 {w.get('days')} 天，上限 {win_max} 天："
               f"{w.get('from')}→{w.get('to')})"
-              "——用户问的是最近一周，用长窗口算等于换了个问题",
+              "——用户问的是最近一周，全用长窗算等于换了个问题",
               days=w.get("days"), limit=win_max,
               time_from=w.get("from"), time_to=w.get("to"),
               all_windows=windows, severity="hard")

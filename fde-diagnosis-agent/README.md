@@ -42,11 +42,15 @@
              （含 3 条算式复算）  失败归因    无
 有未溯源数字 2/341 = 0.6%        环境干扰    0/27（env_n / qms_env_n / fallback_n 全 0）
 判据解析失败 0/27                意图判错    0/27（rule_hit 7 / harm 0）
-设备事实回指 25/27 = 92.6%        步数越界    0（budget_exhausted 0）
+设备事实回指 46 条全对（0 条指不回）  步数越界    0（budget_exhausted 0）
+结论要点覆盖 27 条平均 92.6%（3 条未满，见下）
 总耗时       345.5 s（12.8 s/条）
 ```
 
-**一处退步，照实写**：设备事实回指上一版是满分，这一版掉到 25/27——27 条里有 2 条结论没把设备的关键实测值回指到位（`kw_rate 0.9259`）。它不是新增的假红（语义仍 27/27），是这两条本来就没写到设备事实上。没改判据去凑满分。
+**一处口径要说清，不是退步**：结论要点覆盖 27 条平均 92.6%，未满分的是 `I1`（0.5）、`I3`（0.0）、`I4`（0.5）三条。逐条看过，**模型三条都答对了**，是判据把它们卡死：
+`I1`/`I4` 把「哪一台」和「设备编号」当成两个必须同时出现的词组（其实是同一句意思的两种说法）；`I3` 要求「不在台账」「未登记」「不存在」三个短语同时出现，而模型写的是「设备台账中没有 CX-106 这台设备」。三条最终 verdict 都是 pass，不影响通过率。
+
+**设备事实回指是另一个指标**（逐条的 `fact_checked`）：46 条设备事实全部指回 facts 行、0 条指不回——这一项满分，上一版也是满分，**没有退步**。
 
 **这个数字换了四次口径，别再念旧的**：11-23 `331 s / cd9a0a36bce3`（明确出处 284/291 = 97.6%），
 11-26 `373.4 s / b5b70ab771e6`（307/311），11-29 `325.4 s / 1f9d7a353d64`（304/308），
@@ -640,7 +644,7 @@ venv\Scripts\python.exe -X utf8 scripts\raise_alerts.py --quiet=22:00-08:00 --no
 venv\Scripts\python.exe -X utf8 scripts\verify_quiet.py
 ```
 
-实测（2026-11-27 13:5x）：dump 91,157 字节、sha256 `94c83dc0…`、六表 60/302/120/40/16/48、工单指纹 `df7c564b4185077b` 与演示基线一致；`verify_backup` V1–V7 全 PASS（截断 dump 与 `.sql` 冒充都拒、`--target=fde_client` 拒、`keep=1` 只剩一份）；`verify_quiet` Q1–Q5b 全 PASS（窗口内「留在投递箱」且无「外发失败」、窗口外真推并清 `deferred`、`2200`/`22.00` 都 `exit 2`）；全仓单测 **603** 条（当日口径；现为 800 条）、`verify_alerts`/`verify_issues`/`verify_patrol` ALL PASS、`verify_schedule` 9 ok。取舍与局限见 `docs/20261127_35_备份与还原.md`（`DOC-77`）与 `docs/20261127_36_静默窗口.md`（`DOC-78`）。
+实测（2026-11-27 13:5x）：dump 91,157 字节、sha256 `94c83dc0…`、六表 60/302/120/40/16/48、工单指纹 `df7c564b4185077b` 与演示基线一致；`verify_backup` V1–V7 全 PASS（截断 dump 与 `.sql` 冒充都拒、`--target=fde_client` 拒、`keep=1` 只剩一份）；`verify_quiet` Q1–Q5b 全 PASS（窗口内「留在投递箱」且无「外发失败」、窗口外真推并清 `deferred`、`2200`/`22.00` 都 `exit 2`）；全仓单测 **603** 条（当日口径；现为 809 条）、`verify_alerts`/`verify_issues`/`verify_patrol` ALL PASS、`verify_schedule` 9 ok。取舍与局限见 `docs/20261127_35_备份与还原.md`（`DOC-77`）与 `docs/20261127_36_静默窗口.md`（`DOC-78`）。
 
 ### 答辩控制台：现场不敲命令（T39）
 
@@ -661,7 +665,7 @@ http://127.0.0.1:8021/demo
 venv\Scripts\python.exe -X utf8 scripts\verify_demo.py   # 在 mock-mes 目录下
 ```
 
-实测（2026-11-27 14:02）：连点两次 202 / 409；巡检按钮 exit 0、日志含「判据 8 道」、台账 `alert_sweep` 记 `ok`；处置清单出 `待处置清单_20261127_1402.csv`（407 行）；非 loopback 与 `FDE_DEMO_OFF=1` 都 403；`verify_console` / `verify_ui` / `verify_problem` 无回归、单测 603 条（当日口径；现为 800 条）。截图 `demo-console-1280.png`。边界与局限见 `docs/20261127_37_答辩控制台.md`（`DOC-79`）。
+实测（2026-11-27 14:02）：连点两次 202 / 409；巡检按钮 exit 0、日志含「判据 8 道」、台账 `alert_sweep` 记 `ok`；处置清单出 `待处置清单_20261127_1402.csv`（407 行）；非 loopback 与 `FDE_DEMO_OFF=1` 都 403；`verify_console` / `verify_ui` / `verify_problem` 无回归、单测 603 条（当日口径；现为 809 条）。截图 `demo-console-1280.png`。边界与局限见 `docs/20261127_37_答辩控制台.md`（`DOC-79`）。
 
 ## 目录
 
@@ -703,7 +707,7 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
              部署落点（DOC-92，`deploy/` 的 systemd + Nginx 最小版：19 条自检、SSE 3000 倍差、七条反证）
               架构欠账回顾（DOC-95，三处层内边界 + 四处欠账 + 三步修复序与验收判据）
               修复①记录（DOC-96，校验链搬进 app/graph/claims.py：nodes.py −1,351 行、verify() 27 行、642 全绿）
-              修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 800 条〕、契约单独 0.39 s）
+              修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 809 条〕、契约单独 0.39 s）
              00_文档索引.md 是全部文档（`DOC-01`–`DOC-97` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 deploy/      交付形态（不是演示脚本）：fde-agent.service（systemd，Restart=on-failure、加固、写权限只开 runs/logs）、
              fde-qms.service（mock QMS 独立成 unit，8010 只绑 127.0.0.1，agent 的 Wants= 目标）、

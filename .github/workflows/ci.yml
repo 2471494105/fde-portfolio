@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 800 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 809 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 800 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 809 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -111,3 +111,30 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_docs_index.py
+
+  # 数字闸：README 里每一个能机器复算的数，都从报告 / 目录 / 测试里现算再比对。
+  # 为什么值得单独一个 job：2026-12-01 一天之内首页被写错五次——26 条用例（实为 27）、
+  # 603 条单测（实为 800）、8 个工具（实为 4 个）、67 个白送词（实为 60）、11 条已知限制
+  # （实为 21）；其中两处不是「过期」是「从来不对」。
+  # 这些错一个都没被拦住：单测闸、判据闸、契约闸、索引闸全绿——因为没有任何一关在看首页。
+  # 它要装依赖：得 import 全部测试模块才能数出用例条数（数条数不执行用例）。
+  numbers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fde-diagnosis-agent/requirements.txt
+      - name: install
+        run: python -m pip install -r requirements.txt
+      - name: README 数字对账
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_readme_numbers.py

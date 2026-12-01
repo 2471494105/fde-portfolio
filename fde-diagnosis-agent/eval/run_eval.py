@@ -2172,8 +2172,20 @@ def main():
         "terminal_exempt_quote": term_quote,
         "terminal_exempt_verbatim": term_verb,
         "misquote_n": misquote_n,
+        # 这几个原来只在终端打印、没进报告，于是首页要写「10 处命中 / 0 处不符」
+        # 时只能自己去明细里加总。指标必须能被机器读到，否则只能靠人记。
+        "quote_ok": quote_ok,
+        "quote_bad": quote_bad,
+        "bare_n": bare_n,
+        "svc_fail_n": svc_n,
         "range_ok": range_ok,
         "range_bad": range_bad,
+        # 设备事实回指（L4）。它和「引用层」不是一回事：引用层问「这个数字有没有出处」，
+        # 这里问「这条设备事实指不回 facts 里的那一行」。summary 里原来没有它，
+        # 于是首页拿 kw_rate 顶替 —— 那次把两个不同的指标写成了一个，还据此宣布退步。
+        "fact_checked": f_checked,
+        "fact_refs_n": f_refs,
+        "fact_bad": f_bad,
         "elapsed_s": round(elapsed, 1),
         # 判据输入快照的去向与成败。存失败必须留痕，否则"以为能重判"就是假能力。
         "replay_dir": f"eval/replays/{run_stamp}{'_only' if only else ''}",

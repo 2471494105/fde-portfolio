@@ -40,6 +40,7 @@ from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       grader_hash as _grader_hash, git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
 from eval.conclusion_rules import judge_conclusion, norm as _norm  # noqa: E402
+from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
 from eval.trajectories import TRAJECTORIES  # noqa: E402
 
 
@@ -1429,6 +1430,16 @@ def main():
         # 说明不了「断言 / 矩阵 / 增量都过了」——数据本身的状态也要进 meta，
         # 否则报告只能说「代码是哪版」，不能说「数据是哪版的」。
         "data_health": _data_health(),
+        # 扫描层（对应 Inspect 的 Scanners）：独立于判分，只发现"这个分数可能
+        # 不可信"的原因，**不改 verdict**。
+        #
+        # 第一项是题目自身的答案泄露：判据里的词如果原样出现在题面，模型复述
+        # 用户一句话就能命中，这条判据测的就不是"查到了没有"。tau2-bench 1.0.1
+        # 修过同形的 bug（夹具里写 SHOULD BE FREE 直接告诉 agent 哪些是错的）。
+        # 2026-12-01 实测：27 条里 5 条有命中，M1 的 2 个关键词 100% 来自题面。
+        "scans": {
+            "fixture_leak": _fixture_scan(TRAJECTORIES),
+        },
     }
     print(
         f"基线 commit={meta['commit'] or '(无)'}  model={MODEL}  "
@@ -1447,6 +1458,16 @@ def main():
         print(f"数据健康 {dh['status']}  契约 {dh['contract']}  "
               f"矩阵一致 {dh['matrix_b_consistent']}  "
               f"增量重复 {dh['incremental_duplicated']}  （{age}的检查）{flag}\n")
+
+    # 题目扫描也单独一行、也不拦跑：它说的是"这份卷子有几分是白送的"，
+    # 不是"这轮跑糟了"。拦下来等于把出题问题记到模型头上。
+    fl = meta["scans"]["fixture_leak"]
+    if fl["n_flagged"]:
+        print(f"!! 题目扫描：{fl['n_flagged']}/{fl['n_cases']} 条判据的关键词来自题面"
+              f"（{fl['n_words_leaked']}/{fl['n_words']} 个词 = {fl['word_leak_ratio']:.1%}）"
+              f"——这些词复述用户的话就能命中，逐条见 eval/fixture_scan.py\n")
+    else:
+        print(f"题目扫描 {fl['n_cases']} 条：没有关键词来自题面\n")
 
     # G6 闸（2026-12-01 补）：体检红灯就不许跑。
     #

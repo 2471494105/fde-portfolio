@@ -1,47 +1,65 @@
 # 视觉检测设备故障诊断 Agent
 
+![一次真实诊断的轨迹：模型自己决定查什么、查到什么、结论怎么被校验](fde-diagnosis-agent/docs/项目介绍素材/轨迹页.png)
+
 现场工程师说一句「CX-101 夜班误判率飙升，白班还好一点」，Agent 自己决定查哪些数据、判断故障在光源/标定侧还是算法侧，结论里每个带单位的数字都能追到某条工具返回，必要时建一张**待人工确认**的工单草稿。
 
 它不连 PLC、不下发控制指令。模型输出的是建议，执行的边界在系统里。
 
 ## 核心数字
 
-2026-11-29 基线（`fde-diagnosis-agent/eval/report_20261129_2204_81d8ebe.json`，26 条用例单次全量串行，官方 deepseek-chat，temperature=0）
+2026-12-01 基线（`fde-diagnosis-agent/eval/report_20261201_1358_adcb981.json`，27 条用例单次全量串行，deepseek-flash，temperature=0）
 
 | 指标 | 结果 |
 |---|---|
-| 语义正确率 | 26/26（pass@1） |
-| 明确出处率 | 304/308 = 98.7% |
-| 可核验率 | 308/308 = 100% |
+| 语义正确率 | 27/27（单次，不是稳定性） |
+| 明确出处率 | 336/341 = 98.5% |
+| 可核验率（含算式复算） | 339/341 = 99.4% |
+| 未溯源数字 | 2/341 = 0.6% |
 | 引文逐字核对 | 10 处命中 / 0 处不符 |
-| 单次全量耗时 | 325.4 s，平均 12.5 s/条 |
-| 单元测试 | 603 条全绿，2.9 s |
-| 四轴指纹 | code_hash `1f9d7a353d64` / cases_hash `4c9bd0d53ec4` / seed_hash `9caa1322fbfc` / commit `81d8ebe` |
+| 单次全量耗时 | 345.5 s，平均 12.8 s/条 |
+| 单元测试 | 800 条全绿，10.4 s |
+| 四轴指纹 | code_hash `79fb37d74581` / seed_hash `d64648786219` / grader_hash `9d77425b0493` / cases_hash `8a2ba9258243` / commit `adcb981` |
 
-口径说明：这是**单次 pass@1**，不是稳定性。同一套夹具历史上在 23–24/26 之间摆动过，所以这里不写「稳定 100%」。判断一份历史报告能不能引用，只看 `cases_hash` 与 `code_hash` 两根轴是否相同。
+口径说明：这是**单次**跑完的结果，不是稳定性。27 条全过只说明「新判据下能跑通、不假红」，不说明「每次都能跑通」——重复跑的曲线还没有真实数据，README 里不放一个假的。
+
+报告文件本身**已经入库**（就在上面那个路径），点开能逐条看到每条用例的判据、命中的证据、失败的归因。判断一份历史报告能不能引用，看 `cases_hash` 与 `code_hash` 两根轴是否相同。
+
+## 评测怎么自证
+
+这是仓库最花时间的部分。一条正确率没人会信，所以做了四件事：
+
+1. **判据被故意弄坏过 13 次**，每次测试都会叫（`scripts/check_criteria_mutants.py`）。改坏后仍然全绿的判据说明没人守着，这里会把「跳过」也当失败。
+2. **判不了就不冤枉**：每条失败都标归属——算模型的进分母，算机器/用例的剔出去，报告同时给出剔掉了几条，不许把「排除 5 条」读成「全都干净」。
+3. **白送检测**：扫「判据要的词是不是题目里本来就有」，67 个可疑词里抓出 5 个，全是真白送（准确率 100%），但漏了 4 个——所以这是下限，不是覆盖率。
+4. **在脏数据上真把它弄红过**：往库里塞一条脏记录，四种查法一致性判据会 `FAIL`、退出码 1，删掉后回到绿。
+
+判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（106 篇，索引由 CI 守着三方一致）。
 
 ## 30 秒看懂
 
-1. **这是 Agent，不是 workflow。** 代码里没有任何「某工位误判率高就查光源」这类分支，查什么、往硬件还是算法查，全在模型推理里。程序只做三件模型做不好的事：补信息、执行工具、校验结论。规则只做罕见组合的前置兜底（26 条夹具命中 7 条，7/7 与期望一致，误伤 0）。
+1. **这是 Agent，不是 workflow。** 代码里没有任何「某工位误判率高就查光源」这类分支，查什么、往硬件还是算法查，全在模型推理里。程序只做三件模型做不好的事：补信息、执行工具、校验结论。规则只做罕见组合的前置兜底（27 条夹具命中 7 条，7/7 与期望一致，误伤 0）。
 2. **结论可核。** 每个带单位的量按 `工具名{参数指纹}#字段路径` 标出处，校验层逐条比对工具返回；能力是分三次迭代出来的——旧逻辑对绝对量根本不校验，审计显示「编造百分比拦截率 0% → 24% → 100%，真实值误报 0/300，标错角标 152/152 全拦」。
-3. **边界写在代码里，不是提示词里。** 12 步工具预算、写操作三道闸（根因明确 / 证据齐 / 设备号齐）、基于 6 个 `root_cause_code` 枚举的幂等键；建单成败只认回读——模拟 QMS 刻意复现了「HTTP 200 但业务码藏在响应体」这个真实集成陷阱。
+3. **边界写在代码里，不是提示词里。** `MAX_STEPS` 默认 12 步工具预算（可用环境变量覆盖）；写操作侧的闸是代码硬校验——参数校验 → 设备必须在台账 → HTTP 200 且响应体业务码为 0 → `order_id` 必须存在，四道任何一道不过就不算建单成功；幂等键基于 6 个 `root_cause_code` 枚举。模拟 QMS 刻意复现了「HTTP 200 但业务码藏在响应体」这个真实集成陷阱。
 
 ## 目录
 
 ```
 fde-diagnosis-agent/
   app/graph/         intake → understand → plan ⇄ act → verify → finalize 的状态图
-  app/tools/         8 个工具（7 读 1 写）
+  app/tools/         4 个意图工具（3 读 1 写：查设备/查手册/查文档冲突/建单）
   app/web/           FastAPI + 静态页，多轮会话靠 thread_id
-  eval/              26 条用例（硬件5/算法5/信息不全4/建单2/陷阱3/意图5/多轮2）
+  eval/              27 条用例（硬件5/算法5/信息不全4/建单2/陷阱3/意图5/多轮3）
   mock_qms/          模拟 QMS，刻意复现集成陷阱
-  docs/              工程清单、W0 选型、意图层改造、Checkpointer、溯源校验、护栏设计
-  tests/             289 条护栏单测（不连库、不发 HTTP）
+  docs/              工程清单、选型、意图层改造、Checkpointer、溯源校验、护栏设计（106 篇，有索引）
+  tests/             324 条护栏单测（不连库、不发 HTTP）+ 全套共 800 条
 ```
 
 ## 10 分钟跑起来
 
 前置：PostgreSQL（18.6 + pgvector 0.8.7）、Ollama（`nomic-embed-text`，只在灌手册和检索时用）、一个 OpenAI 兼容端点。
+
+配置样例见 `fde-diagnosis-agent/.env.example`，复制成 `.env` 再填 key。
 
 ```powershell
 $env:PGPASSWORD='postgres'
@@ -49,12 +67,11 @@ $env:PGPASSWORD='postgres'
 & 'psql.exe' -h localhost -U postgres -d fde_rag -f data\seed\002_data.sql
 & venv\Scripts\python.exe data\manual_seed.py
 
-# 项目根 .env：FDE_PROVIDER=deepseek / FDE_MODEL=deepseek-chat / FDE_API_KEY=<你的 key>
 & venv\Scripts\python.exe -m uvicorn mock_qms.server:app --port 8010
 & venv\Scripts\python.exe -m uvicorn app.web.server:app --port 8020
 
 & venv\Scripts\python.exe scripts\run_case.py "CX-101 误判率有点高，你看看怎么回事"
-& venv\Scripts\python.exe -m unittest tests.test_guardrails    # 289 条，0.2 秒
+& venv\Scripts\python.exe -m unittest tests.test_guardrails    # 324 条，0.25 秒
 ```
 
 `docs/20261120_项目介绍.pdf` 有 11 页完整拆解：场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语。
@@ -62,7 +79,7 @@ $env:PGPASSWORD='postgres'
 ## 已知边界
 
 - 数据是造的（`random.Random(42)` 确定性生成；相机与控制器型号真实，告警码按真实格式自编）。
-- 26 条样本量小，且只做了单次 pass@1，没有跑 k 次稳定性。
+- 27 条样本量小，且只做了单次跑，没有 k 次重复的稳定性曲线。
 - 终局终态判定靠关键词，模型换个说法或在否定语境里会误判。
 - 未做 docker-compose 一键起环境；checkpoint 清理只有手动脚本。
 - 同一 `thread_id` 并发不设防，两人共享会话会互相覆盖 checkpoint。
@@ -71,4 +88,4 @@ $env:PGPASSWORD='postgres'
 
 ## 关于我
 
-Java 后端 + 西门子 PLC 现场调试出身，现在做工业场景的 AI 交付。这个仓库是给面试官看的证据，不是简历附属品——所有数字都能在 `eval/` 的报告里复现。
+Java 后端 + 西门子 PLC 现场调试出身，现在做工业场景的 AI 交付。这个仓库是给面试官看的证据，不是简历附属品——上面每个数字都能在已入库的 `eval/` 报告里逐条核对。

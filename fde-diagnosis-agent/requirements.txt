@@ -1,32 +1,45 @@
+# 依赖口径（2026-12-01 改）：从「只要不小于某个版本」改成「区间」。
+#
+# 为什么改：原来全是 `>=`，等于让 CI 每隔几天装一次「当时最新」的包。
+# 上游发个破坏性小版本，闸就红了，而红的是别人的代码不是我的——这种红
+# 最消耗信任：看报告的人分不清「模型退化了」还是「依赖换版了」。
+#
+# 区间怎么写：下界 = 本机实测跑通 800 条单测与 27 条用例的那个版本；
+# 上界 = 下一个大版本（按 SemVer 的破坏性边界取整）。**不加小版本上界**，
+# 因为补丁版通常该跟，钉到补丁级反而会错过安全修复。
+#
+# 失效条件：出现新的 CVE 或某个包明确在区间内做了破坏性变更时，这段区间要重定，
+# 重定时必须重跑一遍单测与 27 条用例再改数字——只改版本号不改证据，等于换了个说法。
+
 # W0 阶段（模型验证）用到的本地模型客户端
-ollama>=0.4.0
+ollama>=0.6.3,<0.7
 
 # 主链路：DeepSeek 走 OpenAI 兼容协议
-openai>=1.0
+openai>=3.51.0,<4
 
 # 数据层
-psycopg[binary]>=3.2
+psycopg[binary]>=3.3.9,<4
 
 # mock QMS 服务
-fastapi>=0.115
-uvicorn>=0.30
-httpx>=0.27
+fastapi>=0.162.7,<1
+uvicorn>=0.54.0,<1
+httpx>=0.28.1,<1
 # fastapi 的传递依赖，但 app/web/server.py 直接 import 它（BaseModel）——显式声明，别靠传递
-pydantic>=2.0
+pydantic>=2.14.3,<3
 
 # 编排
-langgraph>=0.2
+langgraph>=1.2.22,<2
 
 # 会话持久化：state 存 PostgreSQL，用同一个 fde_rag 库（断点恢复 / 多轮追问）
-langgraph-checkpoint-postgres>=3.0
-psycopg-pool>=3.2
+langgraph-checkpoint-postgres>=3.2.1,<4
+psycopg-pool>=3.3.3,<4
 
 # 飞书入口（DOC-37 W0）：官方长连接 SDK
-# 注意：它要求 websockets>=11,<16，装完会把本项目的 websockets 17.4 降到 15.0.1
+# 注意：它要求 websockets>=11,<16，装完会把 websockets 降到 15.0.1
 # （已实测 CX-101 端到端不受影响；uvicorn 的 ws 与 langgraph-sdk 的 ws transport 本项目都不走）
-lark-oapi>=1.8.0
+lark-oapi>=1.8.0,<2
 
 # 身份适配（DOC-89）：只有 oidc 模式要它——按客户 IdP 的 JWKS 验签，校 exp/iss/aud
 # gateway / off 不依赖它（app/auth.py 里是惰性 import，缺库不影响演示）
-# 钉死版本：这两个决定验签结果，演示期不跟最新；verify_auth 就是在 2.15.1 上跑绿的
+# 钉死版本（不是区间）：这两个决定验签结果，演示期不跟最新；verify_auth 就是在 2.15.1 上跑绿的
 pyjwt[crypto]==2.15.1

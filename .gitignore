@@ -39,6 +39,12 @@ fde-rag-demo/
 fde-diagnosis-agent/eval/report_*.json
 fde-diagnosis-agent/eval/history.jsonl
 fde-diagnosis-agent/eval/report_eval.json
+# 例外：README 点名的基线报告必须入库（2026-12-01 定）。
+# 理由：README 写着「每个数字都能在报告里核对」，而报告被上面那条忽略了——
+# 点进去是 404，这句话就是假的。只放行被点名的那一份，不是整个目录：
+# 每跑一次就多一份，全放行会让工作区每跑一次就脏一次。
+# 换基线时改这一行，并把旧的从索引里删掉（git rm --cached）。
+!fde-diagnosis-agent/eval/report_20261201_1358_adcb981.json
 # pass^k 的聚合与每轮副本、每轮完整日志：同样是运行产物（2026-11-30 定）。
 # 聚合结果里只有"哪轮红、哪轮绿"，结论抄进 eval/报告状态.md；原始报告留在本机。
 fde-diagnosis-agent/eval/trials_*.json

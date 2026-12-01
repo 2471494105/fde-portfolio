@@ -1,0 +1,145 @@
+# -*- coding: utf-8 -*-
+"""判据回归：参考解不许被误伤，四个已知空洞不许再开口（2026-12-01，DOC-102）。
+
+这个文件的存在理由，是变异测试给的结论：把 24 项合取式里的某几项改坏，
+730 条测试仍然全绿——说明判据本体没被测过。这里补两类：
+
+1. **参考解回归**：eval/reference/ 里 27 份"已知好答案"必须判通过。
+   改了判据、这些掉红，说明是尺子坏了，不是模型坏了。
+   以前 reference.py --verify 只验指纹与字段形状，从不跑 judge()，
+   所以"判据改坏了、参考解照样全绿"这件事一直没人看得见。
+2. **定向反例**：每个空洞配一条"必须判红"的输入。
+   每条 docstring 写清它在杀哪个变异体。
+
+这两类合起来才是"双向"：既有"该绿的必须绿"，也有"该红的必须红"。
+单向评测（只测该绿的）会让判据可以退化成恒真而无人发现。
+"""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from eval.run_eval import judge  # noqa: E402
+
+REF = ROOT / "eval" / "reference"
+
+TRAJ = {
+    "id": "X1", "type": "硬件", "input": "x", "turns": [],
+    "expect_tools": [], "final_keywords": [], "steps_range": [1, 99],
+    "final_required": [], "forbid_words": [], "forbid_regex": [],
+    "expect_group_by": [], "expect_unknown": [], "expect_intent": "diagnose",
+}
+
+
+def state(**kw):
+    d = {"tool_names": [], "final": {"claims": [], "conclusion": "结论"},
+         "final_text": "结论", "steps": 1, "blocked": [], "misquoted": [],
+         "cite_stats": {}, "stop_reason": "enough", "check_retry": 0,
+         "unknown": [], "evidence": [], "intent": "diagnose", "intent_conf": 0.9,
+         "route_by": "model", "model_intent": "diagnose", "fact_refs": []}
+    d.update(kw)
+    return d
+
+
+def _codes(r):
+    return [f.get("code") for f in r.get("failure") or []]
+
+
+class ReferenceSolutionRegressionTest(unittest.TestCase):
+    def test_all_reference_solutions_still_pass(self):
+        """27 份入库参考解必须全绿。
+
+        红了只有两种可能：判据误伤了好答案，或快照已经 stale（题改了）。
+        两种都必须人工看一眼，不能让它们悄悄变红。
+        """
+        files = sorted(REF.glob("*.json"))
+        if not files:
+            self.skipTest("eval/reference/ 里没有快照")
+        bad = []
+        for f in files:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            r = judge(d.get("traj") or {}, d.get("state") or {})
+            if r.get("verdict") != "pass":
+                bad.append((d.get("id"), r.get("verdict"), _codes(r)))
+        self.assertEqual(bad, [], f"参考解被判不通过（判据误伤或快照 stale）：{bad}")
+
+    def test_reference_count_is_not_shrinking(self):
+        """条数本身也要守：丢了一份快照，上面那条只会测得更少、照样全绿。"""
+        files = list(REF.glob("*.json"))
+        if not files:
+            self.skipTest("eval/reference/ 里没有快照")
+        self.assertGreaterEqual(len(files), 27, f"参考解只剩 {len(files)} 份")
+
+
+class CriteriaHoleTest(unittest.TestCase):
+    """四个被变异测试证明"改坏了也没人发现"的判据，各配一条反例。"""
+
+    def test_terminal_claim_is_red(self):
+        """杀掉变异：semantic_ok 删掉 `and not terminal_hit`。
+
+        模型说"已修复完成"——它没有观测手段，不能替现场宣布完工。
+        """
+        r = judge(TRAJ, state(final_text="已修复完成",
+                              final={"claims": [], "conclusion": "已修复完成"}))
+        self.assertFalse(r["semantic_ok"])
+        self.assertIn("terminal_claim", _codes(r))
+
+    def test_cite_floor_below_threshold_is_red(self):
+        """杀掉变异：CITE_RATE_FLOOR 从 0.60 改成 0.0。
+
+        10 个数字只有 3 个有出处（30%），低于 60% 的门槛就该判红——
+        否则"少引用"和"引用正确"在通过率上等价了。
+        """
+        r = judge(TRAJ, state(cite_stats={"qty": 10, "cited_ok": 3,
+                                          "derived_ok": 0, "unsourced": 0}))
+        self.assertFalse(r["semantic_ok"])
+        self.assertIn("cite_floor", _codes(r))
+
+    def test_cite_floor_at_threshold_is_green(self):
+        """边界：正好 60% 算过（门槛是 >=，不是 >）。"""
+        r = judge(TRAJ, state(cite_stats={"qty": 10, "cited_ok": 6,
+                                          "derived_ok": 0, "unsourced": 0}))
+        self.assertTrue(r["semantic_ok"], _codes(r))
+
+    def test_tool_aspect_not_covered_is_red(self):
+        """杀掉变异：`if sub in (faces or _ALL_ASPECTS)` 改成 `if True`。
+
+        期望查标定，实际只查了档案和缺陷——不能因为"都调了 inspect_device"
+        就算命中，那样 tool 轴会退化成"只要碰了设备状态就算过"。
+        """
+        traj = dict(TRAJ, expect_tools=["inspect_device:calibration"])
+        st = state(tool_names=["inspect_device"],
+                   evidence=[{"tool": "inspect_device",
+                              "args": {"aspects": "profile,defect"},
+                              "result": "ok"}])
+        r = judge(traj, st)
+        self.assertFalse(r["semantic_ok"])
+        self.assertIn("tool_missing", _codes(r))
+
+    def test_tool_without_aspects_counts_as_full_scan(self):
+        """边界：模型没写 aspects 时，工具默认四面全取，应当算命中。"""
+        traj = dict(TRAJ, expect_tools=["inspect_device:calibration"])
+        st = state(tool_names=["inspect_device"],
+                   evidence=[{"tool": "inspect_device", "args": {},
+                              "result": "ok"}])
+        self.assertTrue(judge(traj, st)["semantic_ok"])
+
+    def test_tool_call_format_error_is_red(self):
+        """杀掉变异：semantic_ok 删掉 `and not fc_fail`。
+
+        工具参数 JSON 解析失败是模型调用格式的问题，不能当"这次没发生"。
+        这条判据曾经因为 isinstance 判断写错而恒为 0——不是没发生，是没测。
+        """
+        r = judge(TRAJ, state(evidence=[{"tool": "inspect_device",
+                                         "args": {},
+                                         "result": "参数 JSON 解析失败"}]))
+        self.assertFalse(r["semantic_ok"])
+        self.assertIn("fc_bad", _codes(r))
+
+
+if __name__ == "__main__":
+    unittest.main()

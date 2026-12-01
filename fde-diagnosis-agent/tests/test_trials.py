@@ -5,6 +5,8 @@
 剩下的事（复位、子进程）由编排层负责，端到端跑一次全量来验。
 """
 
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -18,9 +20,18 @@ META = {"model": "deepseek-chat", "code_hash": "c" * 12, "cases_hash": "d" * 12,
         "seed_hash": "9caa1322fbfc", "grader_hash": "e" * 12}
 
 
-def report(outcomes, meta=None, types=None):
+def report(outcomes, meta=None, types=None, total=None, scope="full", only=None):
+    """造一份报告，默认按「全量」造：scope=full、cases_total 等于实际条数。
+
+    `total` 用来模拟"报告自己声明了更多用例、但 results 里没有"——
+    真实场景就是 --only 那 1 条对 27 条的差。
+    """
     types = types or {}
-    return {"meta": meta or dict(META),
+    m = dict(meta or META)
+    m["scope"] = scope
+    m["only"] = list(only or [])
+    m["cases_total"] = len(outcomes) if total is None else total
+    return {"meta": m,
             "results": [{"id": k, "type": types.get(k), "semantic_ok": v}
                         for k, v in outcomes.items()]}
 
@@ -66,6 +77,92 @@ class AggregateTest(unittest.TestCase):
         agg = trials.aggregate([report({"A": True, "B": False})])
         self.assertEqual(agg["pass_at_1_rate"], agg["pass_caret_k_rate"])
         self.assertEqual(agg["pass_at_1_rate"], agg["pass_at_k_rate"])
+
+
+class ScopeCoverageTest(unittest.TestCase):
+    """聚合的分母是不是「应当评测的全部用例」。
+
+    `order` 从各报告里收集，所以某条用例若在所有轮次都没出现，
+    它连 key 都没有——不进分子、不进分母，`incomplete` 也抓不到。
+    实测（2026-12-01）：三份 --only=I8 的报告（各 1/27）聚合成
+    「pass^k 100.0%、轮数 3 用例 1、axes_mixed 空」，没有一行告警。
+    """
+
+    def test_full_report_is_clean(self):
+        """全量报告不许报范围问题，否则真相是从此没人信这个告警。"""
+        agg = trials.aggregate([report({"A": True, "B": False})])
+        self.assertEqual(agg["scope_issues"], [])
+        self.assertTrue(agg["scope_ok"])
+
+    def test_subset_report_names_the_picked_case(self):
+        """--only 报告要说出它选了哪几条，不能只说"范围不全"。"""
+        agg = trials.aggregate([
+            report({"I8": True}, total=27, scope="subset", only=["I8"])])
+        self.assertFalse(agg["scope_ok"])
+        joined = " ".join(agg["scope_issues"])
+        self.assertIn("子集", joined)
+        self.assertIn("I8", joined)
+
+    def test_short_coverage_counts_the_gap(self):
+        """声明 27 条、只聚合到 1 条：缺口数要说出来，不能只说"不全"。"""
+        agg = trials.aggregate([report({"I8": True}, total=27)])
+        joined = " ".join(agg["scope_issues"])
+        self.assertIn("1/27", joined)
+        self.assertIn("26", joined)
+
+    def test_three_subset_reports_stay_flagged(self):
+        """三份都只跑同一条：轮数上去了，分母仍是 1。这才是最容易骗人的形态。"""
+        reps = [report({"I8": True}, total=27, scope="subset", only=["I8"])] * 3
+        agg = trials.aggregate(reps)
+        self.assertEqual(agg["n_trials"], 3)
+        self.assertEqual(agg["n_cases"], 1)
+        self.assertEqual(agg["pass_caret_k_rate"], 1.0)  # 数是真的
+        self.assertFalse(agg["scope_ok"])                # 但不可引用
+        self.assertEqual(agg["axes_mixed"], [])          # 四轴一致，抓不到
+
+    def test_missing_cases_total_is_not_a_pass(self):
+        """报告没声明用例总数时，不能因为"查不出问题"就当作没问题。"""
+        rep = report({"A": True})
+        del rep["meta"]["cases_total"]
+        agg = trials.aggregate([rep])
+        self.assertFalse(agg["scope_ok"])
+        self.assertIn("cases_total", " ".join(agg["scope_issues"]))
+
+    def test_more_cases_than_declared_is_flagged(self):
+        """报告之间对不齐（聚合到的比声明还多）同样不算干净。"""
+        agg = trials.aggregate([report({"A": True, "B": True}, total=1)])
+        self.assertFalse(agg["scope_ok"])
+        self.assertIn("2", " ".join(agg["scope_issues"]))
+
+    def test_no_report_at_all(self):
+        agg = trials.aggregate([])
+        self.assertFalse(agg["scope_ok"])
+
+    def test_print_report_marks_pass_caret_k_unusable(self):
+        """结论行自己带标记：不然读者只会看到一眼漂亮的 100%。"""
+        reps = [report({"I8": True}, total=27, scope="subset", only=["I8"])] * 3
+        agg = trials.aggregate(reps)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            trials.print_report(agg, [Path("x.json")])
+        out = buf.getvalue()
+        self.assertIn("覆盖的用例不全", out)
+        line = next(ln for ln in out.splitlines() if ln.startswith("pass^k"))
+        self.assertIn("不可引用", line)
+        # 告警要排在结论之前，否则同时出现时读者的眼睛先落了结论。
+        # 锚 "\npass^k" 是因为标题行 "=== pass^k 汇总 ===" 里也含这个串。
+        self.assertLess(out.index("覆盖的用例不全"), out.index("\npass^k"))
+
+    def test_main_refuses_only_with_multi_trial(self):
+        """--only 与 --n>1 同用直接拒：这个组合能把核心指标变成单样本数字。
+
+        拒在 main 的最前面（不连库、不跑模型），所以这条测试只花毫秒。
+        """
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = trials.main(["--n=3", "--only=I8"])
+        self.assertEqual(code, 2)
+        self.assertIn("不能一起用", buf.getvalue())
 
 
 class WilsonIntervalTest(unittest.TestCase):

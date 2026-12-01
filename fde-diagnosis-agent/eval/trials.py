@@ -126,6 +126,52 @@ def seed_mismatch(counts):
 
 # ---- 聚合（纯函数：用现成报告就能验，不必真跑） ----------------------------
 
+def scope_issues(reports, n_order):
+    """这份聚合覆盖到的是不是「应当评测的全部用例」。
+
+    `order` 是所有报告里出现过的 id 并集。某条用例如果在**每一轮**都没出现，
+    它连 key 都没有——既不进分子、也不进分母，`incomplete` 也抓不到它。
+    于是分母会安静地缩小，而缩小后的通过率照样打印成「pass^k」。
+
+    实测（2026-12-01，拿真实的 --only=I8 报告喂 aggregate）：
+
+        三份都只跑 I8 → 轮数 3 / 用例 1 / pass^k 100.0% / axes_mixed 空
+
+    27 条里 1 条过了 3 次，被报成 100% 的稳定率，没有任何一行告警。
+    `--only` 原本只是调试口，但它能把核心指标变成一个单样本数字。
+
+    空手返回 = 范围完整。这里不改 pass^k 的数值（那会连「1 条过了 3 次」
+    这个真信息一起抹掉），只把它标成不可引用。
+    """
+    if not reports:
+        return ["没有报告可聚合（pass^k 无意义）"]
+    metas = [(r.get("meta") or {}) for r in reports]
+    out = []
+
+    subset = [m for m in metas if m.get("scope") == "subset" or m.get("only")]
+    if subset:
+        picked = sorted({str(m.get("only")) for m in subset})
+        out.append(
+            f"{len(subset)}/{len(reports)} 轮是子集（--only {'、'.join(picked)}）："
+            "这份聚合只覆盖被选中的用例，不能当整体稳定率引用"
+        )
+
+    totals = [m.get("cases_total") for m in metas
+              if isinstance(m.get("cases_total"), int) and m["cases_total"] > 0]
+    if not totals:
+        out.append("报告没有声明用例总数（cases_total 缺失）：无法确认这份聚合覆盖了全集")
+        return out
+    expect = max(totals)
+    if n_order < expect:
+        out.append(
+            f"只聚合到 {n_order}/{expect} 条用例：其余 {expect - n_order} 条从未出现在"
+            "任何一轮，它们既不算绿也不算红，但也不能从分母里消失"
+        )
+    elif n_order > expect:
+        out.append(f"聚合到 {n_order} 条，多于报告声明的 {expect} 条（报告之间对不齐）")
+    return out
+
+
 def aggregate(reports):
     """把 N 份报告按用例对齐，算 pass@1 / pass@k / pass^k。
 
@@ -186,6 +232,8 @@ def aggregate(reports):
         vals = sorted({str((r.get("meta") or {}).get(k)) for r in reports})
         axes[k] = vals
 
+    scope_bad = scope_issues(reports, len(order))
+
     return {
         "n_trials": n_trials,
         "n_cases": n_cases,
@@ -195,6 +243,11 @@ def aggregate(reports):
         "stable_green": stable_green,
         # 评不全的条数：只跑了部分轮次（例如中途某轮漏跑），不能声称"稳"。
         "incomplete": incomplete,
+        # 这份聚合覆盖到的是不是全集。空列表 = 覆盖完整，可以引用 pass^k。
+        "scope_issues": scope_bad,
+        # 一个布尔量给调用方（脚本 / 将来的 CI）判，省得逐条比字符串。
+        # 它只回答「这份聚合的范围算不算全」，不回答「模型能力够不够」。
+        "scope_ok": not scope_bad,
         # 三档口径必须分开报：只有 pass@1 会把运气当能力，
         # 只有 pass^k 会掩盖"某条其实经常过"。
         "pass_at_1_rate": _rate([c["pass_at_1"] for c in cases]),
@@ -321,6 +374,13 @@ def run_trials(n, pass_args, reset=True, label=""):
         if len(hits) != 1:
             raise RuntimeError(f"第 {i} 轮没有产出唯一一份报告，实际命中："
                                f"{[p.name for p in hits]}")
+        # 这一轮的报告是不是全量。放在每轮尽早查，而不是跑完三轮再查：
+        # 一轮约 6 分钟，早失败省的是三次库复位加三次模型调用。
+        meta = json.loads(hits[0].read_text(encoding="utf-8")).get("meta") or {}
+        if meta.get("scope") == "subset":
+            raise RuntimeError(
+                f"第 {i} 轮产出的是子集报告（--only {meta.get('only') or '?'}）："
+                "它只评了被选中的那几条，混进 pass^k 会把分母缩成那几条")
         # 立刻存一份带轮次的副本：同名覆盖、后续清理都不能影响已跑完的那一轮。
         keep = REPORT_DIR / f"trials_{label}_r{i}.json"
         shutil.copyfile(hits[0], keep)
@@ -338,13 +398,23 @@ def print_report(agg, paths):
     def pct(x):
         return "未评测" if x is None else f"{x * 100:.1f}%"
 
+    # 范围问题打在最上面：它决定下面每一行数字该怎么读，排在结论之后就是废的。
+    scope_bad = agg.get("scope_issues") or []
+    if scope_bad:
+        print("\n!! 这份聚合覆盖的用例不全，下面的率只能当「已评到的那几条」看，"
+              "不能当整体稳定率引用：")
+        for msg in scope_bad:
+            print(f"   - {msg}")
+
     print(f"pass@1      {pct(agg['pass_at_1_rate'])}   （只跑第一轮会得到的数）")
     print(f"pass@k      {pct(agg['pass_at_k_rate'])}   （k 轮里至少过一次，乐观口径）")
     ci = agg.get("pass_caret_k_ci")
     ci_txt = (f"   95% CI [{ci[0] * 100:.1f}%, {ci[1] * 100:.1f}%]"
               if ci else "")
-    print(f"pass^k      {pct(agg['pass_caret_k_rate'])}{ci_txt}"
-          "   （k 轮全过；这才是稳定性）")
+    tail = "   （k 轮全过；这才是稳定性）"
+    if scope_bad:
+        tail = "   （k 轮全过；范围不全，这一档不可引用）"
+    print(f"pass^k      {pct(agg['pass_caret_k_rate'])}{ci_txt}{tail}")
     if ci:
         print("            区间是样本精度，不是能力上限：27 条撑不起一位小数。")
     if agg["axes_mixed"]:
@@ -426,6 +496,16 @@ def main(argv):
     ap.add_argument("--save-reference", action="store_true",
                     help="把本轮通过的用例写成参考解（默认不写：会覆盖已知好答案）")
     args, rest = ap.parse_known_args(argv)
+
+    # pass^k 的分母是「全部用例 × 轮数」。--only 把用例集缩小，再乘多轮，
+    # 得到的是「那几条跑了 N 次」——数字一模一样地好看，含义完全不同。
+    # 实测过：三份 --only=I8 的报告能聚合成 pass^k 100%，27 条里只评了 1 条。
+    if args.only and args.n > 1:
+        print("!! --only 与 --n>1 不能一起用：pass^k 要的是用例全集 × 轮数，"
+              "缩了用例集再乘轮次算出来的不是稳定率。")
+        print("   要单点排查请直接用 eval\\run_eval.py --only=...，"
+              "要稳定率请去掉 --only 跑全量（27 条 × N 轮）。")
+        return 2
 
     pass_args = list(rest)
     if args.only:

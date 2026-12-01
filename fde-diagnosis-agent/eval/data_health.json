@@ -1,7 +1,7 @@
 {
- "checked_at": "2026-12-01 11:18:14",
+ "checked_at": "2026-12-01 11:49:02",
  "contract": {
-  "checked_at": "2026-12-01 11:18:13",
+  "checked_at": "2026-12-01 11:49:02",
   "db": "fde_rag",
   "expect": "clean",
   "prefix": "",
@@ -12,7 +12,7 @@
   "status": "ok"
  },
  "matrix": {
-  "checked_at": "2026-12-01 11:18:13",
+  "checked_at": "2026-12-01 11:49:01",
   "db": "fde_sandbox",
   "forms": [
    {
@@ -86,7 +86,7 @@
   "status": "ok"
  },
  "incremental": {
-  "checked_at": "2026-12-01 11:18:13",
+  "checked_at": "2026-12-01 11:49:02",
   "db": "fde_sandbox",
   "steps": [
    {
@@ -251,7 +251,7 @@
   "status": "ok"
  },
  "delete": {
-  "checked_at": "2026-12-01 11:18:13",
+  "checked_at": "2026-12-01 11:49:02",
   "db": "fde_sandbox",
   "content_hash_cols": {
    "cols": [
@@ -505,7 +505,7 @@
   "status": "ok"
  },
  "facts": {
-  "checked_at": "2026-12-01 11:18:14",
+  "checked_at": "2026-12-01 11:49:02",
   "host_db": {
    "facts": "fde_rag",
    "current": "fde_sandbox"
@@ -612,18 +612,18 @@
    "fact_key": "line",
    "chain": [
     {
-     "id": 2482,
+     "id": 2528,
      "value": "3号线",
-     "valid_from": "2026-12-01 11:18:14",
-     "valid_to": "2026-12-01 11:18:14",
+     "valid_from": "2026-12-01 11:49:02",
+     "valid_to": "2026-12-01 11:49:02",
      "supersedes": null
     },
     {
-     "id": 2513,
+     "id": 2559,
      "value": "1号线B",
-     "valid_from": "2026-12-01 11:18:14",
+     "valid_from": "2026-12-01 11:49:02",
      "valid_to": null,
-     "supersedes": 2482
+     "supersedes": 2528
     }
    ],
    "old_closed": true,

@@ -24,6 +24,20 @@ BEHAVIOR_FILES = (
     "app/graph/policy.py",
     "app/graph/io.py",
     "app/graph/compose.py",
+    # 判据链（2026-12-01 补登记）。DOC-95 修复①把引用校验从 nodes.py 抽成这个纯函数
+    # 模块，抽的时候只记得"判据该独立"，忘了它仍**在模型运行链上**：`nodes.py`
+    # 行 1055 调 `claims.verify_final(...)`，返回的 ok / blocked / fails 直接进 state
+    # 并发 trace——也就是说改它，模型这一轮看到和吐出东西都会变。
+    #
+    # 不登记的后果是静默的：`_value_match` 的容差从 0.02 改到 0.005，一条本来
+    # 被判过的引用会翻红，而 code_hash 与 grader_hash 一格不动，两份报告继续
+    # 声称"同轴可比"。这和本元组开头那句标准"改它之后同一批用例跑出来的数字
+    # 可能变"完全对得上，只是抽模块那次没人回头补这一行。
+    #
+    # 为什么放行为轴而不是判据轴：它同时是**被跑的东西**和**判定的一部分**。
+    # 归判据轴会让"模型行为变了没"失去依据（改判据同时也改了 trace 内容）；
+    # 宁可把它记成行为，也不要让它落在两根轴之间的空地上。
+    "app/graph/claims.py",
     # 图拓扑：路由函数的输出和 add_conditional_edges 的映射表决定能走哪些边。
     # 2026-11-19 的 KeyError: 'plan' 就是这张表少一个 key——那次修复改变了
     # 可观测结果（原来崩、现在跑得通），但它曾经不在这个列表里，hash 纹丝不动。
@@ -94,6 +108,11 @@ GRADER_FILES = (
     "eval/trajectories.py",
     "eval/fixtures/criteria_cases.json",
     "eval/fixtures/verdict_cases.json",
+    # 聚合层（2026-12-01 补登记）。它不判单条过不过，但它决定 N 轮怎么合成一个数：
+    # 三档口径、缺轮记 None、Wilson 区间、以及 12-01 新加的"分母是不是全集"。
+    # 改 `aggregate` 之后，历史 `trials_*.json` 里的 pass^k 与新的不是同一把尺子
+    # 量出来的，但四轴上原本毫无痕迹——和"数据接入层不在任何轴里"是同一类空洞。
+    "eval/trials.py",
 )
 
 # 数据库初态指纹的输入。刻意与 BEHAVIOR_FILES 分开，不并进 code_hash：

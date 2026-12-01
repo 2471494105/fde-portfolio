@@ -11,8 +11,13 @@
     python eval/check_criteria.py            # 通过/失败 + 退出码
     python eval/check_criteria.py -v         # 附带每条的实际计数
 
-约定：动 app/graph/nodes.py 里判据相关代码（_value_match / _match_item /
+约定：动 app/graph/claims.py 里判据相关代码（_value_match / _match_item /
 _verify_claims / _get_path）之前先跑这个。
+
+上面这个文件路径 2026-12-01 更正过：本文早期版本写的是 app/graph/nodes.py。
+DOC-95 修复①把这条判据链从 nodes.py 整体抽成了 claims.py，抽完没人回头改
+这里的指引，于是照着旧文去改，会打开一个已经一行判据都没有的文件——
+四个函数实测全在 claims.py（136 / 482 / 857 / 919 行）。
 """
 
 import json

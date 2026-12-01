@@ -4208,6 +4208,54 @@ class GraderAxisSeparationTest(unittest.TestCase):
         from app.meta import GRADER_FILES
         self.assertIn("eval/fixtures/verdict_cases.json", GRADER_FILES)
 
+    def test_claims_module_is_in_behavior_axis(self):
+        """判据链必须挂在某根轴上，且挂的是行为轴。
+
+        DOC-95 修复①把引用校验从 nodes.py 抽成 claims.py，抽完没补登记，
+        `_value_match` 的容差改了之后四轴一格不动——两份报告继续声称同轴可比。
+        它同时是"跑的东西"和"判定的一部分"，所以归行为轴（改它 trace 也变）；
+        归判据轴会让"模型行为变了没"失去依据。
+        """
+        from app.meta import BEHAVIOR_FILES, GRADER_FILES
+        self.assertIn("app/graph/claims.py", BEHAVIOR_FILES)
+        self.assertNotIn("app/graph/claims.py", GRADER_FILES)
+
+    def test_aggregate_module_is_in_grader_axis(self):
+        """聚合口径属于尺子：改它，历史 pass^k 与新的不是同一把尺子量的。"""
+        from app.meta import GRADER_FILES
+        self.assertIn("eval/trials.py", GRADER_FILES)
+
+
+class AxisRegistrationExistenceTest(unittest.TestCase):
+    """登记在轴里的每个路径都必须真实存在。
+
+    `app/meta.py::_bytes_of` 在文件读不到时会退化成"文件名本身"当指纹。
+    那个约定的用意是好的（宁可给出一个肯定不等于别人的值），但它有个没人
+    料到的副作用：**文件改名之后，旧名字照样能算出一个 hash，于是"这一大块
+    代码没了"被记成"代码没变"**。meta.py 自己记了两次：diagnosis.py 并入
+    inspect.py、nodes.py 三层搬到 policy/io/compose——两次都是靠人回忆补的。
+
+    这条测试让第三次不用靠回忆：登记了不存在的路径，直接红。
+    """
+
+    def test_behavior_files_exist(self):
+        from app.meta import BEHAVIOR_FILES
+        root = Path(__file__).resolve().parents[1]
+        missing = [f for f in BEHAVIOR_FILES if not (root / f).is_file()]
+        self.assertEqual(missing, [], f"BEHAVIOR_FILES 登记了不存在的文件：{missing}")
+
+    def test_grader_files_exist(self):
+        from app.meta import GRADER_FILES
+        root = Path(__file__).resolve().parents[1]
+        missing = [f for f in GRADER_FILES if not (root / f).is_file()]
+        self.assertEqual(missing, [], f"GRADER_FILES 登记了不存在的文件：{missing}")
+
+    def test_seed_files_exist(self):
+        from app.meta import SEED_FILES
+        root = Path(__file__).resolve().parents[1]
+        missing = [f for f in SEED_FILES if not (root / f).is_file()]
+        self.assertEqual(missing, [], f"SEED_FILES 登记了不存在的文件：{missing}")
+
 
 class CiteTextTest(unittest.TestCase):
     """结论里的溯源标签中文化：只翻认得的工具名，正文其余一字不改。

@@ -196,11 +196,26 @@ def aggregate(reports):
     n_trials = len(reports)
 
     cases = []
+    unscored_ids = []
     for cid in order:
         outcomes = []
+        had_unscored = False
         for r in reports:
             hit = next((x for x in r.get("results") or [] if x["id"] == cid), None)
-            outcomes.append(None if hit is None else bool(hit.get("semantic_ok")))
+            if hit is None:
+                outcomes.append(None)
+            elif hit.get("verdict") == "unscored":
+                # 跑了但判不出（仪器坏 / 用例坏 / 判据入口坏）：不进分子也不进分母。
+                # 记成 False 等于把跑批机器的故障算到模型头上；记成 True 是假绿。
+                # 旧报告没有 verdict 字段，往下走兼容分支。
+                outcomes.append(None)
+                had_unscored = True
+            elif "verdict" in hit:
+                outcomes.append(hit.get("verdict") == "pass")
+            else:
+                outcomes.append(bool(hit.get("semantic_ok")))
+        if had_unscored:
+            unscored_ids.append(cid)
         judged = [o for o in outcomes if o is not None]
         # 缺轮不等于红，也不等于绿：评不全就不能声称"稳"（pass^k 置 None），
         # 但 pass@1 / pass@k 仍可算，口径写在字段名里。
@@ -243,6 +258,10 @@ def aggregate(reports):
         "stable_green": stable_green,
         # 评不全的条数：只跑了部分轮次（例如中途某轮漏跑），不能声称"稳"。
         "incomplete": incomplete,
+        # 判不出（仪器/用例/判据坏了）的用例：不进分子也不进分母，
+        # 但必须单列。混进 incomplete 会让人以为是"没跑够轮次"，
+        # 修法完全不同——一个补跑，一个修环境。
+        "unscored": unscored_ids,
         # 这份聚合覆盖到的是不是全集。空列表 = 覆盖完整，可以引用 pass^k。
         "scope_issues": scope_bad,
         # 一个布尔量给调用方（脚本 / 将来的 CI）判，省得逐条比字符串。
@@ -463,7 +482,8 @@ def print_report(agg, paths):
         cells = ["  -  " if o is None else (" 绿  " if o else " 红  ")
                  for o in c["outcomes"]]
         if not c["judged"]:
-            tag = "未评测"
+            # 全轮都判不出 ≠ 没跑：前者是仪器坏了，后者是流程漏了。
+            tag = "判不出" if c["id"] in (agg.get("unscored") or []) else "未评测"
         elif not c["complete"]:
             tag = "评不全"
         elif c["all_pass"]:
@@ -482,6 +502,10 @@ def print_report(agg, paths):
         print("  稳定红是真缺陷，不是抖动——改判据只会把假红洗干净，不会让它真过。")
     if agg.get("incomplete"):
         print(f"评不全（{len(agg['incomplete'])} 条）：{', '.join(agg['incomplete'])}")
+    if agg.get("unscored"):
+        print(f"判不出（{len(agg['unscored'])} 条）：{', '.join(agg['unscored'])}")
+        print("  仪器 / 用例 / 判据自己坏了，不进分子也不进分母——"
+              "别补记为红，也别当绿。")
         print("  缺轮次的那几条不进 pass^k 的分子也不进分母，别把它们算成绿或红。")
     for k, v in agg["axes"].items():
         print(f"  {k}: {', '.join(v)}")

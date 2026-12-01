@@ -47,6 +47,12 @@ fde-diagnosis-agent/eval/trials_*_stdout.log
 fde-diagnosis-agent/eval/stab_*.json
 fde-diagnosis-agent/eval/stab_*.log
 
+# 判据输入快照：每轮 27 份、约 0.4 MB，是本地产物（2026-12-01 定）。
+# 它的用处是让"改判据不重跑模型"成立——eval/rejudge.py 读它重判，
+# 不用再花约 3 小时调 27 次模型。但每次跑都会新一版，所以不入库。
+# 要复现某个结论，照 eval/reports 里的 replays 目录名在本机找。
+fde-diagnosis-agent/eval/replays/
+
 # 种子改动的备份与调试临时文件
 fde-diagnosis-agent/data/seed/*.bak_*
 fde-diagnosis-agent/eval/cache_probe*

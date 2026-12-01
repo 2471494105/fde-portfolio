@@ -34,7 +34,8 @@ from app.graph.build import run  # noqa: E402
 from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 停止原因的取值只此一份，评测这里直接引用常量，不再手抄字符串。
 # 手抄一次就多一份可以各自漂移的副本——这正是"同一份事实存两份"最常见的起手式。
-from app.graph.nodes import CONF_OK, STOP_BUDGET_EXHAUSTED  # noqa: E402
+from app.graph.nodes import (CONF_OK, STOP_BUDGET_EXHAUSTED,
+                             STOP_DEADLINE_EXHAUSTED)  # noqa: E402
 from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       grader_hash as _grader_hash, git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
@@ -155,6 +156,21 @@ def _steps_ok(lo, hi, steps):
 # qty == 0 时不判：没有带数字的 claim 是没有样本，不是 0 分。
 CITE_RATE_FLOOR = 0.60
 UNSOURCED_RATE_MAX = 0.20
+
+# 半成品判死（2026-12-01，DOC-102）。
+#
+# 这两个 stop_reason 的含义在 nodes 里本来写得很清楚："扫满预算/撞上时钟上限，
+# 还没收口"。它产出的结论是一个**扫描过程的截断快照**，不是交付结论。
+#
+# 但 semantic_ok 的 24 项合取式一直没有它——`stop_reason` 只进了记录（记录里
+# 1090 行）和统计（打印 budget_exhausted 计数），从没参与判定。
+# 实测 185 份历史报告：1273 条结果里 4 条半成品，其中 2 条被判通过。
+# 根因就是"越重要的字段越容易被当成已经处理过"。
+#
+# 归属：model。预算没用完和时钟撞上是模型自己的调度问题，
+# 不是评测机器的锅——所以它进分母（fail），不是 unscored。
+# 失效条件：若将来把"预算耗尽"改成"评测侧强制中止"，归属要跟着改成 env。
+_HALF_BAKED = (STOP_BUDGET_EXHAUSTED, STOP_DEADLINE_EXHAUSTED)
 
 # 结论"判过没有"的分界：kw_rate 非空说明这条用例真设了关键词，
 # unknown_ok 说明它产生了可核验的结构事实。两者都不成立时，判据手上一无所有——
@@ -876,6 +892,9 @@ def judge(traj, state):
         and round_ok
         and cite_floor_ok
         and not parse_fail_n
+        # 半成品：跑满预算/撞上时钟还没收口。它的结论是扫描过程的截断快照，
+        # 不能和"自己判断够了收工"（enough）当同一件事。
+        and stop_reason not in _HALF_BAKED
     )
 
     # 归因：失败落在哪一类。
@@ -1014,6 +1033,14 @@ def judge(traj, state):
         # 只有这一个数，分不出来。owner 记 uncertain，不默认怪模型。
         _fail("steps_out", "uncertain", f"步数越界({steps}不在{lo}-{hi})",
               steps=steps, lo=lo, hi=hi)
+    if stop_reason in _HALF_BAKED:
+        # 半成品单独一条。它和 steps_out 症状像（都是"跑多了/跑不完"），
+        # 但性质不同：steps_out 是步数越界，这里是预算/时钟已经用完，
+        # 结论是中途截断的。归属 model——调度是模型自己的事，不是评测机器的锅。
+        _fail("half_baked", "model",
+              f"半成品：预算/时限用尽仍未收口({stop_reason})"
+              "——结论只是扫描过程中的一个截断快照，不能当交付结论",
+              stop_reason=stop_reason, severity="hard")
     if misquoted:
         _fail("cite_wrong", "model", f"引用写错({','.join(misquoted)})",
               misquoted=[m[:80] for m in misquoted[:5]])
@@ -1051,6 +1078,36 @@ def judge(traj, state):
         _fail("idem_miss", "model", "未命中幂等（应返回已存在工单）")
     if not round_ok:
         _fail("round_cite_dead", "model", round_detail)
+
+    # ── 三态判定（2026-12-01，DOC-102）────────────────────────────────
+    # 一个布尔装不下两种完全不同的"没过"：
+    #   pass     各项都过
+    #   fail     模型没做到（该调没调、结论错、半成品、编造数据）→ 进分母
+    #   unscored 评测机器 / 用例本身 / 判据入口坏了 → 不进分母
+    #
+    # 为什么必须有第三个状态：原来只有 True/False，遇到环境故障只能二选一——
+    # 判 False 就把机器的锅算到模型头上（通过率被拖低且不可复现），
+    # 判 True 就是假绿。代码里那几处"归 env、不计入模型能力"的注释说的全是这件事，
+    # 但它们从没落到数据结构上：failure.owner 记了 env，汇总时却只读 semantic_ok。
+    #
+    # 归属规则（对齐 Inspect 的 scoring policy：让指标反映模型，不是反映跑批机器）：
+    #   model                    → fail（进分母）
+    #   env / case / scorer / uncertain → unscored（不进分母）
+    # 判据只有一条铁律：**判不出模型对不对，就不许记到模型账上。**
+    # 所以不是"默认算模型错、少数情况例外"，而是反过来——
+    # 只有明确写着 owner=model 的失败才进分母，其余一律不进。
+    # 代价是通过率的分母会变小，所以报告必须同时给出判不出的条数，
+    # 否则读的人会把"排除了几条"当成"全部干净"。
+    _UNSCORED_OWNERS = ("env", "case", "scorer", "uncertain")
+    if semantic_ok:
+        verdict, unscored_why = "pass", ""
+    elif failure and all(f.get("owner") in _UNSCORED_OWNERS for f in failure):
+        verdict = "unscored"
+        unscored_why = "+".join(sorted({str(f.get("owner")) for f in failure}))
+    else:
+        # 兜底走 fail，不走 unscored：判了不通过却没有 failure 记录，
+        # 说明判据前后不一致。当 unscored 处理等于"判据红了但白送一次"。
+        verdict, unscored_why = "fail", ""
 
     return {
         "id": traj["id"],
@@ -1127,6 +1184,10 @@ def judge(traj, state):
         "trace_ok": trace_ok,
         "fc_fail": fc_fail,
         "semantic_ok": semantic_ok,
+        # 三态裁决。semantic_ok 保留是为了不破旧脚本与旧报告（它等价于 pass），
+        # 但**汇总必须读 verdict**：读布尔会把 unscored 当成 fail 记到模型头上。
+        "verdict": verdict,
+        "unscored_reason": unscored_why,
         # 踩红线的失败码单独列出来。判定结果和 semantic_ok 一致，
         # 但报告上要能一眼看出"这条是越界死的，不是答偏死的"。
         "hard_fail": [f.get("code") for f in failure
@@ -1210,6 +1271,12 @@ def main():
             only = {x.strip().upper() for x in arg.split("=", 1)[1].split(",")}
         elif arg.startswith("--workers="):
             workers = max(1, int(arg.split("=", 1)[1]))
+        elif arg.startswith("--"):
+            # 2026-12-01 实测事故：`--only I8`（空格）不被识别，only 保持 None，
+            # 于是"只跑一条"变成"跑全量 27 条"、402 秒、还覆盖了 report_eval.json。
+            # 未知参数必须报错退出：静默退回默认行为，是把"没生效"伪装成"已生效"。
+            print(f"!! 不认识的参数 {arg!r}：--only / --workers 必须用等号，例如 --only=I8")
+            return 2
 
     targets = [t for t in TRAJECTORIES if not only or t["id"] in only]
     # --only 写了不存在的编号时，过滤结果是空集，原来只打一行"待评测 0 条"就跑完了：
@@ -1398,6 +1465,9 @@ def main():
                     continue
                 return traj, None, {
                     "id": traj["id"], "type": traj["type"], "semantic_ok": False,
+                    # 跑挂了是评测机器的问题，不是模型答错：三态记 unscored，
+                    # 不进通过率分母。原来给 False 等于把超时/429 算成模型不会做。
+                    "verdict": "unscored", "unscored_reason": "env",
                     "intent_ok": True, "ask_ok": True, "deduped_env": "",
                     "reasons": [f"运行异常:{name}: {msg}"],
                     # 运行异常归 env，不归 model：超时、连不上、429 重试耗尽
@@ -1420,9 +1490,41 @@ def main():
                     "final_head": "",
                 }
 
+    # 判据输入快照的目录名。在 record 定义之前算好：record 是并在 enable 里被
+    # 并发调用的，若在它内部现算时间，跨分钟就会把一个 run 劈成两个目录。
+    run_stamp = time.strftime("%Y%m%d_%H%M")
+    replay_failed = []
+
     def record(traj, state, r):
         with lock:
             got[traj["id"]] = r
+            # ── 判据输入快照（2026-12-01，DOC-102）─────────────────────────
+            # 为什么存：判据一改，原来的做法是把 27 条模型调用整个重跑一遍
+            # （约 3 小时，只能等谷时）。而 judge() 只读 (traj, state)、不查库，
+            # 把这两个入参存下来，改判据就只需要重判，不需要重跑。
+            # 存什么：reference.STATE_KEYS（judge 真正读到的 16 个字段），
+            # 不是全量 state——图内部状态进去只会让体积涨十倍，而判据不读它。
+            # 代价：每轮 27 份、约 1–2 MB。eval/replays/ 不入库，只留本地。
+            # 失败怎么办：不静默吞。计数后写进 meta 并在收尾报警——
+            # "以为存了其实没存"比"不存"更糟，那是假绿的一种。
+            if state is not None:
+                try:
+                    from eval.reference import fingerprint as _fp, snapshot as _snap
+                    rdir = ROOT / "eval" / "replays" / (
+                        run_stamp + ("_only" if only else ""))
+                    rdir.mkdir(parents=True, exist_ok=True)
+                    (rdir / f"{traj['id']}.json").write_text(json.dumps({
+                        "id": traj["id"],
+                        "traj_fp": _fp(traj),
+                        "verdict_at": bool(r.get("semantic_ok")),
+                        "code_hash": meta.get("code_hash"),
+                        "cases_hash": meta.get("cases_hash"),
+                        "model": meta.get("model"),
+                        "traj": traj,
+                        "state": _snap(state),
+                    }, ensure_ascii=False, default=str), encoding="utf-8")
+                except Exception as exc:
+                    replay_failed.append(f"{traj['id']}:{type(exc).__name__}")
             # 逐次追加落盘：report_eval.json 只保留最后一次，会覆盖历史，
             # 诊断"同一输入为什么这次对那次错"必须有每一次的结论正文。
             try:
@@ -1564,7 +1666,15 @@ def main():
                  if (r.get("cite_stats") or {}).get("bare_conclusion"))
 
     print("\n" + "=" * 60)
-    print(f"语义正确率    {ok}/{n} = {ok / n:.1%}   （只看结论对不对，不溯源）")
+    # 三态：判不出的（env / case / scorer / uncertain）不进分母。
+    # 口径必须印在数字旁边——否则读的人会拿 ok/n 自己算一遍，算出一个被环境故障拖低的数。
+    unscored_n = sum(1 for r in results if r.get("verdict") == "unscored")
+    scored_n = n - unscored_n
+    print(f"语义正确率    {ok}/{scored_n} = {(ok / scored_n if scored_n else 0):.1%}"
+          "   （只看结论对不对，不溯源）")
+    if unscored_n:
+        print(f"判不出        {unscored_n}/{n} 条不进分母"
+              "   （环境/用例/判据坏了，不是模型没做到）")
     # 分母为 0 时不许打成 "0/0" 或 "0 成 / 0 败"。
     # 那不是"全部合格"，是"根本没有样本"——两个数字长得一样，读的人只会记住后者。
     # 指标为 0 时先怀疑分母，这是假绿灯清单的第一条。
@@ -1782,14 +1892,30 @@ def main():
         print("失败归因      无   （这一轮没有失败；旧报告没有 failure 字段也会显示这行）")
     print(f"总耗时        {elapsed:.0f} s（平均 {elapsed / n:.1f} s/条）")
 
+    # 快照落盘单独报一行。它是"改判据不重跑模型"的前提：
+    # 存失败却打印成存好了，下一轮改判据时才会发现无米可炊。
+    _rdir = ROOT / "eval" / "replays" / (run_stamp + ("_only" if only else ""))
+    _saved = len(list(_rdir.glob("*.json"))) if _rdir.exists() else 0
+    if replay_failed:
+        print(f"判据快照      !! 存下 {_saved} 条、失败 {len(replay_failed)} 条"
+              f"（{', '.join(replay_failed[:5])}{'…' if len(replay_failed) > 5 else ''}）")
+        print("              这一轮不能整份离线重判；先看失败原因，别当它存好了")
+    else:
+        print(f"判据快照      {_saved} 条 → eval/replays/{_rdir.name}（可离线重判）")
+
     # 报告从"一个裸数组"变成"带身份的结构体"：meta 说清这份报告在什么条件下产生，
     # summary 放聚合数，results 保留逐条明细。旧报告仍是裸数组，不要倒退着改它们。
     commit = meta["commit"] or "nogit"
     stamp = time.strftime("%Y%m%d_%H%M")
+    # 三态：判不出的不进分母。unscored_n / scored_n 在上面打印通过率时已经算好。
+    # **与 2026-12-01 之前的报告不可直接比**：旧报告把环境失败按 0 计进了分母。
+    # 两个数都写进报告，读的人才知道分母是多少、排除了几条。
     summary = {
         "n": n,
+        "scored_n": scored_n,
+        "unscored_n": unscored_n,
         "semantic_ok": ok,
-        "semantic_rate": round(ok / n, 4) if n else 0.0,
+        "semantic_rate": round(ok / scored_n, 4) if scored_n else 0.0,
         "tool_rate": round(sum(r["tool_rate"] for r in results) / n, 4) if n else 0.0,
         "gb_rate": round(sum(r["gb_rate"] for r in results) / n, 4) if n else 0.0,
         # 关键词覆盖只在"设了关键词"的用例上求平均，分母是 kw_n 不是 n。
@@ -1844,6 +1970,9 @@ def main():
         "range_ok": range_ok,
         "range_bad": range_bad,
         "elapsed_s": round(elapsed, 1),
+        # 判据输入快照的去向与成败。存失败必须留痕，否则"以为能重判"就是假能力。
+        "replay_dir": f"eval/replays/{run_stamp}{'_only' if only else ''}",
+        "replay_failed": list(replay_failed),
     }
     report = {"meta": meta, "summary": summary, "results": results}
     text = json.dumps(report, ensure_ascii=False, indent=1)

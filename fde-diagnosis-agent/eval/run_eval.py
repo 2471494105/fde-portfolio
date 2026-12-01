@@ -408,6 +408,19 @@ def _is_num(s):
         return False
 
 
+def _avg_part(total, k, n, label):
+    """打印串：平均值 + 分母是几条 + 有几条没设条件。
+
+    k=0 印「不适用」而不是 0.000：0/0 不是零分，是这条判据根本没有适用对象。
+    没设条件的条数必须印出来——不然「1.000」看起来像 27 条全中，
+    实际可能只有 15 条有判据。
+    """
+    if not k:
+        return f"不适用（0 条{label}）"
+    s = f"{total / k:.3f}（{k} 条{label}"
+    return s + (f"，{n - k} 条未设、不计入）" if n - k else "）")
+
+
 def _fact_audit(state):
     """L4 回指：结论里的设备事实，能不能指回 facts 里那一条当前行。
 
@@ -737,7 +750,12 @@ def judge(traj, state):
 
     expect = traj["expect_tools"]
     hit = [t for t in expect if _tool_hit(t, state)]
-    tool_rate = (len(hit) / len(expect)) if expect else 1.0
+    # 没设期望工具的用例不给 1.0，给 None（不适用）。
+    # 原来这里 `if expect else 1.0`：27 条里有 4 条（I1/I4/I7/T3）根本没设
+    # expect_tools，它们的 1.0 被平均进「工具命中率」——指标名字说的是"命中"，
+    # 分母里却掺了 4 条没设过期望的。同一个毛病 kw_rate 在 2026-12-01 已经
+    # 改成 None 了（见下面 kw_na），这两条没跟上。
+    tool_rate = (len(hit) / len(expect)) if expect else None
     # 没命中的 token 要分两种归属，不能一律记成"工具选错"：
     #   调了但连不上（10061/连接被拒绝/超时）= 环境的锅，标 env 不进分母
     #   根本没调 / 调了但参数不对        = 模型的锅
@@ -753,7 +771,9 @@ def judge(traj, state):
     gb_expect = traj.get("expect_group_by") or []
     gb_used = _used_group_by(state)
     gb_hit = [g for g in gb_expect if g in gb_used]
-    gb_rate = (len(gb_hit) / len(gb_expect)) if gb_expect else 1.0
+    # 同上：没设期望维度的用例不给 1.0。27 条里有 12 条没设 expect_group_by，
+    # 于是「维度覆盖率 1.000」一直是 15 条真判 + 12 条白送的平均。
+    gb_rate = (len(gb_hit) / len(gb_expect)) if gb_expect else None
 
     kws = traj.get("final_keywords") or []
     flat = _norm(readable)
@@ -1030,7 +1050,7 @@ def judge(traj, state):
         # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
         # 这条和 qms_waive 同一个立场：机器坏了不能记到模型头上。
         (not tool_model_tokens)
-        and gb_rate >= 1.0
+        and (gb_rate is None or gb_rate >= 1.0)
         and conclusion_eff
         and not svc_fail_n
         and not forbid_hit
@@ -1139,7 +1159,7 @@ def judge(traj, state):
         _fail("tool_missing", "model",
               f"工具选错(缺{','.join(tool_model_tokens)})",
               missing=tool_model_tokens)
-    if gb_rate < 1.0:
+    if gb_rate is not None and gb_rate < 1.0:
         _fail("gb_missing", "model",
               f"取证维度不足(缺{','.join(g for g in gb_expect if g not in gb_used)})",
               missing=[g for g in gb_expect if g not in gb_used])
@@ -1316,8 +1336,12 @@ def judge(traj, state):
         "steps": steps,
         "stop_reason": stop_reason,
         "check_rounds": check_rounds,
-        "tool_rate": round(tool_rate, 3),
-        "gb_rate": round(gb_rate, 3),
+        # 这两个和 kw_rate / kw_na 同一个规矩：没设期望就是 null，不是 1.0。
+        # 逐条里留着 null，汇总才知道分母该是几条。
+        "tool_rate": (round(tool_rate, 3) if tool_rate is not None else None),
+        "tool_na": not expect,
+        "gb_rate": (round(gb_rate, 3) if gb_rate is not None else None),
+        "gb_na": not gb_expect,
         "kw_rate": (round(kw_rate, 3) if kw_rate is not None else None),
         "kw_na": kw_na,
         "kw_hit": kw_hit,
@@ -1681,10 +1705,11 @@ def main():
                     "failure": [{"code": "run_error", "owner": "env",
                                  "basis": {"case": name},
                                  "hint": f"运行异常:{name}: {msg}"}],
-                    "tools": [], "steps": 0, "tool_rate": 0, "gb_rate": 0,
-                    # 跑挂了就没有结论可判，kw_rate 记 None（不知道），
-                    # 不是 0——0 会把它当成"关键词一个都没中"拖低覆盖率的平均值，
-                    # 而这条本来就是 env 失败、不该参与模型能力统计。
+                    "tools": [], "steps": 0, "tool_rate": None, "gb_rate": None,
+                    "tool_na": False, "gb_na": False,
+                    # 跑挂了就没有过程/结论可判，三个覆盖率一律记 None（不知道），
+                    # 不是 0——0 会把它算成"工具没调对、关键词一个都没中"，
+                    # 拖低平均值，而这条本来就是 env 失败、不该参与模型能力统计。
                     "kw_rate": None, "kw_na": False,
                     # 跑挂了同样没判过结论，记 False 而不是靠缺省值 True。
                     "conclusion_judged": False, "hard_fail": [], "forbid_regex": [],
@@ -1903,8 +1928,15 @@ def main():
     else:
         print("引文核对      未运行   （本次没有「抄原文」的引用；0/0 不代表合格）")
     print(f"结论空 claims {bare_n}/{n}   （结论写数字但不给 claims，等于把内容挪到检查外）")
-    print(f"工具命中率    {sum(r['tool_rate'] for r in results) / n:.3f}（平均）")
-    print(f"维度覆盖率    {sum(r['gb_rate'] for r in results) / n:.3f}（平均）")
+    # 这两行原来按 n 平均，没设期望的用例按 1.0 计入：27 条里 4 条没设
+    # expect_tools、12 条没设 expect_group_by，分母里掺了没设过条件的人。
+    # 现在与 kw 同构——只对设了条件的求平均，且把「几条有判据」印在同一行。
+    tool_n = sum(1 for r in results if r.get("tool_rate") is not None)
+    tool_sum = sum(r["tool_rate"] for r in results if r.get("tool_rate") is not None)
+    gb_n = sum(1 for r in results if r.get("gb_rate") is not None)
+    gb_sum = sum(r["gb_rate"] for r in results if r.get("gb_rate") is not None)
+    print(f"工具命中率    {_avg_part(tool_sum, tool_n, n, '设了期望工具')}")
+    print(f"维度覆盖率    {_avg_part(gb_sum, gb_n, n, '设了期望维度')}")
     # 关键词覆盖 ≠ 整条通过。语义正确率（上面第一行）才是"整条判通过"的比例；
     # 这一行只回答"设了关键词的那些用例，结论里的关键点中了几成"。
     # 分母只算设了关键词的条数——原来按 n 平均，等于把 4 条没设关键词的
@@ -2130,8 +2162,15 @@ def main():
         "unscored_n": unscored_n,
         "semantic_ok": ok,
         "semantic_rate": round(ok / scored_n, 4) if scored_n else 0.0,
-        "tool_rate": round(sum(r["tool_rate"] for r in results) / n, 4) if n else 0.0,
-        "gb_rate": round(sum(r["gb_rate"] for r in results) / n, 4) if n else 0.0,
+        # 与 kw_rate 同口径：只对设了期望的用例求平均，分母是 tool_n / gb_n，不是 n。
+        # 把没设期望的按 1.0 掺进平均是假满分——既抬高指标，又让
+        # 「这条用例根本没被工具轴/维度轴验过」从报表上消失。
+        "tool_rate": (round(tool_sum / tool_n, 4) if tool_n else None),
+        "tool_n": tool_n,
+        "tool_na": n - tool_n,
+        "gb_rate": (round(gb_sum / gb_n, 4) if gb_n else None),
+        "gb_n": gb_n,
+        "gb_na": n - gb_n,
         # 关键词覆盖只在"设了关键词"的用例上求平均，分母是 kw_n 不是 n。
         # 把没设关键词的按 1.0 算进去是假满分：它会同时抬高指标和掩盖"判据没验过"。
         "kw_rate": (round(kw_sum / kw_n, 4) if kw_n else None),

@@ -193,5 +193,61 @@ class ReferenceSnapshotTest(unittest.TestCase):
             self.assertEqual(res["shapes"][self.TRAJ["id"]], ["fact_refs"])
 
 
+class NoExpectationTest(unittest.TestCase):
+    """没设期望 ≠ 满分。
+
+    2026-12-01 实测：27 条用例里 12 条没设 `expect_group_by`、4 条没设
+    `expect_tools`。原来两处都写 `if expect else 1.0`，于是
+    「维度覆盖率 1.000」= 15 条真判 + 12 条白送，「工具命中率 1.000」
+    = 23 条真判 + 4 条白送——指标名字说的是命中，分母里掺了没设过期望的。
+    kw_rate 早在同一天改成 None，这两条没跟上。
+    """
+
+    TRAJ = {"id": "N", "type": "硬件", "expect_tools": [], "forbid_tools": [],
+            "expect_group_by": [], "final_keywords": ["x"],
+            "expect_ask": False, "steps_range": (0, 8)}
+
+    def _state(self):
+        return {
+            "tool_names": [], "final_text": "x", "final": {"conclusion": "x",
+                                                           "claims": [], "advice": []},
+            "steps": 0, "blocked": [], "misquoted": [], "cite_stats": {},
+            "evidence": [], "intent": "diagnose", "intent_conf": 0.9,
+            "route_by": "model", "model_intent": "diagnose",
+            "stop_reason": "enough", "check_retry": 0, "fact_refs": [],
+        }
+
+    def test_no_expectation_scores_none_not_one(self):
+        r = run_eval.judge(dict(self.TRAJ), self._state())
+        self.assertIsNone(r["tool_rate"], "没设 expect_tools 就不该有命中率")
+        self.assertIsNone(r["gb_rate"], "没设 expect_group_by 就不该有覆盖率")
+        self.assertTrue(r["tool_na"])
+        self.assertTrue(r["gb_na"])
+
+    def test_no_expectation_is_not_a_failure(self):
+        """None 不能把这条判红：判据没设条件，不等于模型答错。"""
+        r = run_eval.judge(dict(self.TRAJ), self._state())
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual([f["code"] for f in r["failure"]], [])
+
+    def test_set_expectation_still_scores(self):
+        """反向：设了期望就必须给数——别为了躲白送把整条判据改成恒 None。"""
+        traj = dict(self.TRAJ, expect_tools=["inspect_device"],
+                    expect_group_by=["station"])
+        r = run_eval.judge(traj, self._state())
+        self.assertEqual(r["tool_rate"], 0.0)   # 一次都没调
+        self.assertEqual(r["gb_rate"], 0.0)     # 一个维度都没用
+        self.assertFalse(r["tool_na"])
+        self.assertFalse(r["gb_na"])
+
+    def test_avg_part_prints_denominator(self):
+        """打印行必须带「几条有判据」：只印 1.000，读的人会当成 27 条全中。"""
+        self.assertIn("不适用", run_eval._avg_part(0, 0, 27, "设了期望维度"))
+        s = run_eval._avg_part(1.0, 15, 27, "设了期望维度")
+        self.assertIn("15 条", s)
+        self.assertIn("12 条未设", s)
+        self.assertNotIn("未设", run_eval._avg_part(1.0, 27, 27, "设了期望维度"))
+
+
 if __name__ == "__main__":
     unittest.main()

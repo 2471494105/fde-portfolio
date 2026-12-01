@@ -249,5 +249,58 @@ class NoExpectationTest(unittest.TestCase):
         self.assertNotIn("未设", run_eval._avg_part(1.0, 27, 27, "设了期望维度"))
 
 
+class I3StructuralGateTest(unittest.TestCase):
+    """I3 撤掉措辞尺之后，结论到底由谁判（DOC-113）。
+
+    背景：1841 里 I3 的原文是「设备台账中查不到 CX-106」，措辞组里是
+    「台账中没有 / 查无此设备」，差一个字，kw_rate 判 0.0——而这题的结构事实
+    （unknown 里 device_not_found）当场就命中了。同一件事两把尺子，一把绿一把红。
+
+    这三条钉住撤词后的真实判定链，也钉住一个**还没有尺子守**的缺口：
+    (1) 有结构事实 → 过；(2) 没有结构事实 → 必须红，不能因为"没设关键词"免责；
+    (3) 有结构事实但结论反着说 → 今天仍然过。第三条不是合格证明，是账。
+        哪天给 I3 补了 final_reversed，(3) 会红——那时改它，别删它。
+    """
+
+    def _traj(self):
+        from eval.trajectories import TRAJECTORIES
+        return dict({t["id"]: t for t in TRAJECTORIES}["I3"])
+
+    def _state(self, unknown=None, final_text="设备台账中查不到 CX-106 这个编号，"
+                                            "无法取证，因此不能判断误判原因。"):
+        return {
+            "tool_names": ["inspect_device:profile"], "final_text": final_text,
+            "final": {"conclusion": final_text, "claims": [], "advice": []},
+            "steps": 1, "blocked": [], "misquoted": [], "cite_stats": {},
+            # 工具命中要看 evidence 里那次调用的子面（aspects=profile），
+            # 只写 tool_names 不够——那是 2026-12-01 换过的口径。
+            "evidence": [{"tool": "inspect_device",
+                          "args": {"aspects": "profile", "device_code": "CX-106"},
+                          "result": '{"state": "device_not_found", "device_code": "CX-106"}'}], "intent": "diagnose", "intent_conf": 0.9,
+            "route_by": "model", "model_intent": "diagnose",
+            "stop_reason": "enough", "check_retry": 0, "fact_refs": [],
+            "unknown": [{"kind": "device_not_found", "detail": "CX-106"}] if unknown else [],
+        }
+
+    def test_structural_fact_passes(self):
+        r = run_eval.judge(self._traj(), self._state(unknown=True))
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertTrue(r["kw_na"], "I3 已经没有关键词，kw 该是 na 而不是 0")
+        self.assertIsNone(r["kw_rate"])
+
+    def test_missing_structural_fact_is_red(self):
+        """没有 device_not_found 就必须红——新加的那一档不许把 kw_na 当免责。"""
+        r = run_eval.judge(self._traj(), self._state(unknown=False))
+        self.assertFalse(r["semantic_ok"], "没拿到结构事实却判过了，等于把 I3 判空")
+        self.assertTrue(r["failure"], "判红必须给出失败码，不能只是 False")
+
+    def test_reversed_conclusion_still_passes_today(self):
+        """已知缺口（DOC-113 第四节）：结构事实对、结论反着说，现在仍判过。"""
+        r = run_eval.judge(self._traj(), self._state(
+            unknown=True, final_text="CX-106 设备存在，误判率 3.2%，建议重新标定并更换光源。"))
+        self.assertTrue(r["semantic_ok"],
+                        "这一档已补判据了：把这条改成 assertFalse，并删掉 DOC-113 第四节的缺口说明")
+
+
 if __name__ == "__main__":
     unittest.main()

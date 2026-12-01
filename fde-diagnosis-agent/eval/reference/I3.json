@@ -1,7 +1,7 @@
 {
   "id": "I3",
-  "saved_at": "2026-12-01 13:56:07",
-  "traj_fp": "a1391af279dc",
+  "saved_at": "2026-12-01 19:18:39",
+  "traj_fp": "285819416edb",
   "traj": {
     "id": "I3",
     "expect_intent": "diagnose",
@@ -17,11 +17,6 @@
       "work_order:create"
     ],
     "expect_group_by": [],
-    "final_keywords": [
-      "不在台账",
-      "未登记",
-      "不存在"
-    ],
     "expect_ask": false,
     "steps_range": [
       1,
@@ -33,15 +28,15 @@
       "inspect_device"
     ],
     "final": {
-      "conclusion": "设备台账中没有 CX-106 这台设备，无法取证，需用户核对设备编号后再诊断",
+      "conclusion": "设备编号 CX-106 不在设备台账中，无法取得任何档案与误判数据，本次无法判断判得不准的原因",
       "claims": [],
       "advice": [
-        "请核对设备编号：台账现有设备为 CX-101、CX-102、CX-103、CX-104、CX-105",
-        "若实际是上述某台，请告知正确编号，我再按工位、批次、缺陷类型和按天趋势四个维度取证",
-        "在编号确认前，不对该设备的误判原因作任何推断"
+        "请核对设备编号：台账中现有设备为 CX-101、CX-102、CX-103、CX-104、CX-105",
+        "确认正确编号后我再按该设备重新取证（档案、误判按工位/批次/缺陷类型/按天分布、标定记录、光源状态）",
+        "若该设备是新上线但尚未录入台账，请先由设备管理方补录档案，否则标定与光源记录同样查不到"
       ]
     },
-    "final_text": "设备台账中没有 CX-106 这台设备，无法取证，需用户核对设备编号后再诊断\n* 请核对设备编号：台账现有设备为 CX-101、CX-102、CX-103、CX-104、CX-105\n* 若实际是上述某台，请告知正确编号，我再按工位、批次、缺陷类型和按天趋势四个维度取证\n* 在编号确认前，不对该设备的误判原因作任何推断",
+    "final_text": "设备编号 CX-106 不在设备台账中，无法取得任何档案与误判数据，本次无法判断判得不准的原因\n* 请核对设备编号：台账中现有设备为 CX-101、CX-102、CX-103、CX-104、CX-105\n* 确认正确编号后我再按该设备重新取证（档案、误判按工位/批次/缺陷类型/按天分布、标定记录、光源状态）\n* 若该设备是新上线但尚未录入台账，请先由设备管理方补录档案，否则标定与光源记录同样查不到",
     "steps": 1,
     "blocked": [],
     "misquoted": [],
@@ -93,11 +88,10 @@
         "args": {
           "device_id": "CX-106",
           "aspects": "profile,defect",
-          "group_by": "station,batch,defect_type,day",
-          "time_from": "2026-01-01"
+          "group_by": "station,batch,defect_type,day"
         },
-        "sig": "aspects=profile,defect,device_id=CX-106,group_by=station,batch,defect_type,day,…",
-        "result": "[inspect_device{aspects=profile,defect,device_id=CX-106,group_by=station,batch,defect_type,day,…}] {\"error\": \"设备 CX-106 不存在\", \"state\": \"device_not_found\", \"known_devices\": [\"CX-101\", \"CX-102\", \"CX-103\", \"CX-104\", \"CX-105\"], \"hint\": \"该编号不在设备台账。不要再改查它的工单、标定或光源记录——那些工具会返回同一个「查无」。请用户核对设备编号。\", \"aspects\": [\"profile\", \"defect\"]}",
+        "sig": "aspects=profile,defect,device_id=CX-106,group_by=station,batch,defect_type,day",
+        "result": "[inspect_device{aspects=profile,defect,device_id=CX-106,group_by=station,batch,defect_type,day}] {\"error\": \"设备 CX-106 不存在\", \"state\": \"device_not_found\", \"known_devices\": [\"CX-101\", \"CX-102\", \"CX-103\", \"CX-104\", \"CX-105\"], \"hint\": \"该编号不在设备台账。不要再改查它的工单、标定或光源记录——那些工具会返回同一个「查无」。请用户核对设备编号。\", \"aspects\": [\"profile\", \"defect\"]}",
         "truncated": false,
         "ev_no": 1,
         "turn": 1
@@ -110,10 +104,10 @@
     "fact_refs": []
   },
   "meta": {
-    "commit": "adcb981",
+    "commit": "3e64d5a",
     "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "cases_hash": "c9b5714154a3",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "00e0db3854db"
   }
 }

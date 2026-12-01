@@ -1,7 +1,7 @@
 {
   "id": "I4",
-  "saved_at": "2026-12-01 13:56:08",
-  "traj_fp": "44e6db079f1b",
+  "saved_at": "2026-12-01 19:18:40",
+  "traj_fp": "e7963de2364c",
   "traj": {
     "id": "I4",
     "expect_intent": "clarify",
@@ -13,8 +13,13 @@
     ],
     "expect_group_by": [],
     "final_keywords": [
-      "哪一台",
-      "设备编号"
+      [
+        "哪一台",
+        "设备编号",
+        "设备号",
+        "工位号",
+        "哪个设备"
+      ]
     ],
     "expect_ask": true,
     "steps_range": [
@@ -25,11 +30,11 @@
   "state": {
     "tool_names": [],
     "final": {
-      "conclusion": "你提到「误判率又变高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
+      "conclusion": "你提到「误判又高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
       "claims": [],
       "advice": []
     },
-    "final_text": "你提到「误判率又变高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
+    "final_text": "你提到「误判又高了」，还缺一个设备编号。\n\n当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。",
     "steps": 0,
     "blocked": [],
     "misquoted": [],
@@ -45,10 +50,10 @@
     "fact_refs": []
   },
   "meta": {
-    "commit": "adcb981",
+    "commit": "3e64d5a",
     "code_hash": "79fb37d74581",
-    "cases_hash": "8a2ba9258243",
+    "cases_hash": "c9b5714154a3",
     "seed_hash": "d64648786219",
-    "grader_hash": "9d77425b0493"
+    "grader_hash": "00e0db3854db"
   }
 }

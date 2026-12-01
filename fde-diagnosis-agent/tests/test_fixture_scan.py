@@ -126,8 +126,12 @@ class RealFixtureTest(unittest.TestCase):
         # 同义组（每组多列几种同义说法），词总数 60 → 69；落在题面的仍是 5 个，
         # 所以比例从 8.3% 降到 7.2%。这不是"题变便宜了"，是分母变大了——
         # 新增的 9 个词全都只能靠查库写出。
-        self.assertEqual(s["n_words"], 69)
-        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 69, 3))
+        #
+        # 2026-12-01 晚：I3 撤掉整套措辞组、改用结构尺（DOC-113），词总数 69 → 63。
+        # 比例 7.2% → 7.9% 是分母变小的账，不是白送变多——泄漏的仍是 5 条 5 词，
+        # 一个没变。这两行数字要一起看，只看比例会读反。
+        self.assertEqual(s["n_words"], 63)
+        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 63, 3))
         # 硬闸口径：28 词（2026-12-01 起 A2/A4 由 2 词改 3 词语组），
         # 落在题面的 0 词——A2/A4 原来的「划痕」已从硬闸移到 keywords。
         self.assertEqual(s["n_required"], 28)

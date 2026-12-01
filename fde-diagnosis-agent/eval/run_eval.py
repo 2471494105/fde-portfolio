@@ -822,7 +822,17 @@ def judge(traj, state):
     # kw_rate 为 None 表示这条用例没设关键词，判据管不到结论：
     # 按"不判失败"处理（缺判据不是模型的错），但这不代表"答得好"，
     # 所以它既不进命中率分母，也单独计数。
-    conclusion_ok = (kw_rate is None) or (kw_rate >= 0.5) or unknown_ok
+    #
+    # 2026-12-01 晚加一档（DOC-113）：`kw_na` **且** 设了 expect_unknown 时，
+    # 不能拿"没设关键词"当免责——那种用例的结论本来就该由结构事实判。
+    # 起因是 I3 删了措辞组，若沿用下面那行默认放行，I3 的结论就彻底没人看了：
+    # 等于用一个松判据换掉一个错判据。改后 I3 的判定链是
+    # expect_tools（必须调 profile）→ expect_unknown（必须拿到 device_not_found）→ 结论过。
+    # 边界：这一档只认结构事实，模型拿到事实却反着说仍会过，缺口写在 DOC-113 第四节。
+    if kw_na and unk_expect:
+        conclusion_ok = unknown_ok
+    else:
+        conclusion_ok = (kw_rate is None) or (kw_rate >= 0.5) or unknown_ok
     # 「判过没有」和「判得对不对」是两件事。原来只有前者（conclusion_ok），
     # 于是没设判据的用例被当成判对了。judged 决定这条进不进通过率的分母。
     conclusion_judged = _conclusion_judged(kw_rate, unknown_ok)

@@ -41,7 +41,7 @@ def _fixture_with(case_id, mutate):
 class VerdictFixtureTest(unittest.TestCase):
     def test_all_pass(self):
         details, total = check_verdict.run()
-        self.assertEqual(total, 8, "7 条夹具 + 1 条空关键词自检")
+        self.assertEqual(total, 12, "11 条夹具 + 1 条空关键词自检（2026-12-01 为 I1/I3/I4 修写法补了 4 条：2 正例 2 负例）")
         self.assertEqual([d["id"] for d in details if d["fails"]], [])
 
     def test_expectation_drift_is_caught(self):

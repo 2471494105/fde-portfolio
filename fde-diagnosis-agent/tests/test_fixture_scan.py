@@ -122,8 +122,12 @@ class RealFixtureTest(unittest.TestCase):
         self.assertEqual(s["n_cases"], 27)
         self.assertEqual(s["n_flagged"], 5, "命中条数变了：要么改了题面，要么改了判据")
         self.assertEqual(s["n_words_leaked"], 5)
-        self.assertEqual(s["n_words"], 60)
-        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 60, 3))
+        # 2026-12-01：I1/I3/I4 的判据词由扁平写法（2/3/2 个必中落点）改成
+        # 同义组（每组多列几种同义说法），词总数 60 → 69；落在题面的仍是 5 个，
+        # 所以比例从 8.3% 降到 7.2%。这不是"题变便宜了"，是分母变大了——
+        # 新增的 9 个词全都只能靠查库写出。
+        self.assertEqual(s["n_words"], 69)
+        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 69, 3))
         # 硬闸口径：28 词（2026-12-01 起 A2/A4 由 2 词改 3 词语组），
         # 落在题面的 0 词——A2/A4 原来的「划痕」已从硬闸移到 keywords。
         self.assertEqual(s["n_required"], 28)

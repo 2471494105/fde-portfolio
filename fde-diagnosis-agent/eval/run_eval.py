@@ -1461,11 +1461,21 @@ def main():
 
     # 题目扫描也单独一行、也不拦跑：它说的是"这份卷子有几分是白送的"，
     # 不是"这轮跑糟了"。拦下来等于把出题问题记到模型头上。
+    # 分级（2026-12-01 改）：`!!` 只留给"判据整条是白送"——关键词 100% 来自题面，
+    # 或 required 硬闸整组落在题面（severity 由 fixture_scan 判，这里不重算）。
+    # 配上半个弱词（如 A2 的「划痕」，题面本来就在问划痕，闸的另一半「阈值」是硬的）
+    # 只报不标红：每轮都挂 !! 就退化成打印层装饰，和 G6 那条同一个毛病。
     fl = meta["scans"]["fixture_leak"]
-    if fl["n_flagged"]:
-        print(f"!! 题目扫描：{fl['n_flagged']}/{fl['n_cases']} 条判据的关键词来自题面"
-              f"（{fl['n_words_leaked']}/{fl['n_words']} 个词 = {fl['word_leak_ratio']:.1%}）"
-              f"——这些词复述用户的话就能命中，逐条见 eval/fixture_scan.py\n")
+    severe = fl.get("severe") or []
+    if severe:
+        print(f"!! 题目扫描：{len(severe)} 条判据整条白送（关键词 100% 或硬闸全在题面）："
+              f"{', '.join(severe)}——全卷 {fl['n_flagged']}/{fl['n_cases']} 条有词来自题面，"
+              f"逐条见 eval/fixture_scan.py\n")
+    elif fl["n_flagged"]:
+        print(f"题目扫描：{fl['n_flagged']}/{fl['n_cases']} 条有词来自题面"
+              f"（{fl['n_words_leaked']}/{fl['n_words']} 词 = {fl['word_leak_ratio']:.1%}；"
+              f"硬闸 {fl['n_required_leaked']}/{fl['n_required']} 词）——"
+              f"没有整条白送的用例，逐条见 eval/fixture_scan.py\n")
     else:
         print(f"题目扫描 {fl['n_cases']} 条：没有关键词来自题面\n")
 

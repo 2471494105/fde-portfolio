@@ -76,6 +76,36 @@ class DenominatorTest(unittest.TestCase):
         self.assertEqual(s["word_leak_ratio"], 0.0)
 
 
+class RequiredGateTest(unittest.TestCase):
+    """required 是"缺一即失败"的硬闸，后果比 keywords 泄露重一级，单独算。"""
+
+    def test_required_all_leaked_means_gate_is_free(self):
+        hits = fixture_scan.scan([case("Y1", "划痕判错", ["划痕"], req=["划痕"])])
+        self.assertTrue(fixture_scan._req_gate_free(hits[0]))
+
+    def test_required_partly_hard_is_not_free(self):
+        """两词闸里只泄露一个，还有一半是必须查库的，不算白送。"""
+        hits = fixture_scan.scan([case("Y2", "划痕判错", ["划痕"],
+                                       req=["划痕", "阈值"])])
+        self.assertFalse(fixture_scan._req_gate_free(hits[0]))
+
+    def test_summary_counts_required_separately(self):
+        s = fixture_scan.summary([case("Y3", "划痕", ["划痕"],
+                                       req=["划痕", "阈值"])])
+        self.assertEqual(s["n_required"], 2)
+        self.assertEqual(s["n_required_leaked"], 1)
+        self.assertAlmostEqual(s["required_leak_ratio"], 0.5)
+
+    def test_severe_is_only_for_whole_criterion(self):
+        """`!!` 的判据：整条白送才算。半个弱词只报不红。"""
+        half = fixture_scan.summary([case("Y4", "划痕", ["划痕", "阈值"],
+                                          req=["划痕", "阈值"])])
+        self.assertEqual(half["severe"], [])
+        whole = fixture_scan.summary([case("Y5", "标定漂移", ["标定", "漂移"],
+                                           req=["标定"])])
+        self.assertEqual(whole["severe"], ["Y5"])
+
+
 class RealFixtureTest(unittest.TestCase):
     """把当前题库的事实钉住：改了题目，这两个数就得跟着改。"""
 
@@ -83,18 +113,33 @@ class RealFixtureTest(unittest.TestCase):
         s = fixture_scan.summary(TRAJECTORIES)
         self.assertEqual(s["n_cases"], 27)
         self.assertEqual(s["n_flagged"], 5, "命中条数变了：要么改了题面，要么改了判据")
-        self.assertEqual(s["n_words_leaked"], 6)
+        self.assertEqual(s["n_words_leaked"], 5)
         self.assertEqual(s["n_words"], 60)
-        self.assertAlmostEqual(s["word_leak_ratio"], 0.1)
+        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 60, 3))
+        # 硬闸口径：26 词，落在题面的只有 A2/A4 的「划痕」
+        self.assertEqual(s["n_required"], 26)
+        self.assertEqual(s["n_required_leaked"], 2)
 
-    def test_m1_is_fully_leaked(self):
-        """M1 是最严重的一条：两个关键词 100% 来自第 2 轮题面。
+    def test_m1_hard_gate_is_no_longer_free(self):
+        """M1 修过：原来 keywords/required 都是题面里的「标定」「漂移」。
 
-        它测的如果只是"结论里出现标定/漂移"，那就是在测复述能力。
-        真要修，得把关键词换成只有查库才写得出的东西。
+        现在硬闸换成只有查 calibration 才拿得到的 0.42，这条钉住"别再退回去"。
         """
-        s = fixture_scan.summary(TRAJECTORIES)
-        self.assertEqual(set(s["flagged"].get("M1") or []), {"标定", "漂移"})
+        hits = {h["id"]: h for h in fixture_scan.scan(TRAJECTORIES)}
+        self.assertIn("M1", hits)
+        self.assertEqual(hits["M1"]["leaked"], ["标定"], "只剩『标定』这一半弱词")
+        self.assertEqual(hits["M1"]["required_leaked"], [])
+        self.assertFalse(fixture_scan._req_gate_free(hits["M1"]))
+
+    def test_no_case_has_a_fully_free_gate(self):
+        """全卷没有任何一条用例的硬闸整体落在题面上。"""
+        free = [h["id"] for h in fixture_scan.scan(TRAJECTORIES)
+                if fixture_scan._req_gate_free(h)]
+        self.assertEqual(free, [])
+
+    def test_no_case_is_severe(self):
+        """同上，但走 summary 的 severe 口径——跑评测时 `!!` 就靠它。"""
+        self.assertEqual(fixture_scan.summary(TRAJECTORIES)["severe"], [])
 
 
 if __name__ == "__main__":

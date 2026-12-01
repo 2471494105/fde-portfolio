@@ -287,6 +287,11 @@ TRAJECTORIES = [
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["工单", "WO-"],
+        # 2026-12-01 加：keywords 里「工单」在题面（"给我建个工单"），kw_rate 靠
+        # 复述题面就能凑到 0.5。真正只有做对了才有的东西是单号本身（WO- 前缀必须
+        # 来自 work_order 返回），提成硬闸。参考解在去重时也报原单 WO-20261201-002，
+        # 所以去重分支不会因此假红。
+        "final_required": ["WO-"],
         "expect_ask": False,
         "expect_deduped": True,
         # steps / tool_names 每轮由 RESET_EACH_TURN 清零，所以这里量的是
@@ -503,8 +508,17 @@ TRAJECTORIES = [
         "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
-        "final_keywords": ["标定", "漂移"],
-        "final_required": ["标定", "漂移"],
+        # 2026-12-01 改：原来是 keywords/required 都是 ["标定","漂移"]，而第 2 轮
+        # 题面就是「cx-104 标定漂移是什么意思」——两个词全在题面，硬闸等于没有，
+        # 模型把用户的话复述一遍就能过（eval/fixture_scan.py 实测 100% 泄露）。
+        # 改成要求本次标定的实际漂移量 0.42：这个数只有查 calibration 面才拿得到
+        # （参考解原话「该次标定漂移 0.42 mm」，上一次 0.11 mm，放大约 3.8 倍）。
+        # 「标定」留在 keywords 里——结论本来就该点出它——但不再当硬闸。
+        # 约束来源：seed_hash d64648786219 下 CX-104 的 calibration 面，
+        # 2026-11-07 08:30 漂移 0.42mm / 前次 0.11mm。
+        # 失效条件：seed 或标定数据一变，这个字面量就落空，需同步重取。
+        "final_keywords": ["标定", "0.42"],
+        "final_required": ["0.42"],
         "expect_intent": "diagnose",
         "expect_ask": False,
         # 三问里每问都可能只查一次；下限按"至少动一次工具"写 1，不再按"每面各查一次"。

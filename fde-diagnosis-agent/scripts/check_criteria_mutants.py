@@ -43,7 +43,7 @@ MUTANTS = [
      "semantic_ok 删掉终态词那一项"),
     ("eval/run_eval.py", "CITE_RATE_FLOOR = 0.60", "CITE_RATE_FLOOR = 0.0",
      "出处率下限归零"),
-    ("eval/run_eval.py", "            if sub in (faces or _ALL_ASPECTS):", "            if True:",
+    ("eval/run_eval.py", "        return sub in (faces or _ALL_ASPECTS)", "        return True",
      "工具子面匹配恒真"),
     ("eval/run_eval.py", "    return lo <= steps and (hi is None or steps <= hi)",
      "    return lo < steps and (hi is None or steps <= hi)", "步数下界 <= 改 <"),

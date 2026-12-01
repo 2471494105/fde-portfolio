@@ -40,6 +40,7 @@
 
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -172,6 +173,36 @@ def scope_issues(reports, n_order):
     return out
 
 
+def _comb_pass_caret_k(cases, k):
+    """tau-bench 口径的 pass^k = E_task[C(c,k)/C(n,k)]。
+
+    为什么要换算法：`pass_caret_k_rate` 算的是"全部轮次都通过"（all_pass 均值），
+    它只在每道题恰好跑了 k 轮时与 C(c,k)/C(n,k) 相等。k 小于轮数时"全过"
+    要求过严，k 大于轮数时它没有定义（现记 None）。组合数版本对任意 k <= n 成立。
+
+    只统计 n >= k 的用例：跑了 2 轮的题算不出 pass^3，把它丢进分母等于
+    把"没跑够"记成"没通过"。返回 None = 一条都算不出来，不许当 0 报——
+    0 表示"跑了都失败"，None 表示"这条口径没测"。
+
+    c 用判为 True 的轮数，n 用真正判出来的轮数（None 的轮次两边都不进）。
+    """
+    vals = []
+    for case in cases:
+        outs = [o for o in case.get("outcomes") or [] if o is not None]
+        n = len(outs)
+        if n < k:
+            continue
+        hit = len([o for o in outs if o is True])
+        denom = math.comb(n, k)
+        vals.append(math.comb(hit, k) / denom if denom else 0.0)
+    return (sum(vals) / len(vals)) if vals else None
+
+
+def _round4(x):
+    """报告里的率一律四位；None 原样保留——"没测"不是 0。"""
+    return None if x is None else round(x, 4)
+
+
 def aggregate(reports):
     """把 N 份报告按用例对齐，算 pass@1 / pass@k / pass^k。
 
@@ -272,6 +303,11 @@ def aggregate(reports):
         "pass_at_1_rate": _rate([c["pass_at_1"] for c in cases]),
         "pass_at_k_rate": _rate([c["any_pass"] for c in cases]),
         "pass_caret_k_rate": _rate([c["all_pass"] for c in cases]),
+        # 上面这个只是 k = 轮数 的特例（"全过"）。真正的 pass^k 要看曲线：
+        # 只报一个 k，分不清"第一次就成"和"偶尔能成、多跑几次才稳"。
+        # k 超过某用例轮数时该用例缺席，不补 0（见 _comb_pass_caret_k）。
+        "pass_caret_k_curve": {k: _round4(_comb_pass_caret_k(cases, k))
+                               for k in range(1, n_trials + 1)},
         # 点估计旁边的区间。96.3% 与"81.7%–99.3%"是同一次测量的两种说法，
         # 只报前者等于把 27 条样本的精度说高了。
         "pass_caret_k_ci": _wilson([c["all_pass"] for c in cases]),
@@ -434,6 +470,12 @@ def print_report(agg, paths):
     if scope_bad:
         tail = "   （k 轮全过；范围不全，这一档不可引用）"
     print(f"pass^k      {pct(agg['pass_caret_k_rate'])}{ci_txt}{tail}")
+    curve = agg.get("pass_caret_k_curve") or {}
+    if len(curve) > 1:
+        # 一个 k 只是一个点。曲线才看得出"第一次就能成"还是"多跑几次才稳"，
+        # 也才敢跟 tau-bench / tau2 的数字对口径。
+        pts = " -> ".join(f"{k}:{pct(v)}" for k, v in sorted(curve.items()))
+        print(f"            曲线(k=1..{max(curve)}) {pts}   tau-bench 口径 E[C(c,k)/C(n,k)]")
     if ci:
         print("            区间是样本精度，不是能力上限：27 条撑不起一位小数。")
     if agg["axes_mixed"]:

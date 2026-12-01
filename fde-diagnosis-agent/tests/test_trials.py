@@ -79,6 +79,46 @@ class AggregateTest(unittest.TestCase):
         self.assertEqual(agg["pass_at_1_rate"], agg["pass_at_k_rate"])
 
 
+class PassCaretCurveTest(unittest.TestCase):
+    """pass^k 必须是 tau-bench 的 E[C(c,k)/C(n,k)]，不是"全过"换个名字。
+
+    只算"全过"的话，k 一旦小于轮数就没有意义，等于永远只能报一个点。
+    """
+
+    def _three_rounds(self):
+        return [report({"A": True, "B": False, "C": True}),
+                report({"A": True, "B": False, "C": True}),
+                report({"A": True, "B": False, "C": False})]
+
+    def test_curve_pass_1_is_average_pass_rate(self):
+        """k=1 时应等于各题通过率的平均（5/9），不是第一轮的通过率。"""
+        agg = trials.aggregate(self._three_rounds())
+        self.assertAlmostEqual(agg["pass_caret_k_curve"][1], round(5 / 9, 4))
+        # 第一轮 A/C 过、B 红 → pass@1 = 2/3；两者刻意不同，防止口径混用。
+        self.assertAlmostEqual(agg["pass_at_1_rate"], round(2 / 3, 4))
+
+    def test_curve_at_k_equal_n_matches_all_pass(self):
+        """k = 轮数时，曲线与老的"全过"口径必须一致，否则就是两套标准。"""
+        agg = trials.aggregate(self._three_rounds())
+        self.assertAlmostEqual(agg["pass_caret_k_curve"][3],
+                               agg["pass_caret_k_rate"])
+
+    def test_curve_drops_cases_with_too_few_trials(self):
+        """只跑了 2 轮的题算不出 pass^3：缺席，不许补 0 当分母。"""
+        reps = [report({"A": True, "B": False}),
+                report({"A": True, "B": False}),
+                report({"B": False})]
+        agg = trials.aggregate(reps)
+        self.assertAlmostEqual(agg["pass_caret_k_curve"][2], 0.5)  # A=1, B=0
+        self.assertAlmostEqual(agg["pass_caret_k_curve"][3], 0.0)  # A 缺席，只剩 B
+
+    def test_curve_is_none_when_nothing_reaches_k(self):
+        """一条都凑不够 k 轮时返回 None，不是 0：0 是"跑了都失败"。"""
+        agg = trials.aggregate([report({"A": True})])
+        self.assertIsNone(trials._comb_pass_caret_k(agg["cases"], 5))
+
+
+
 class ScopeCoverageTest(unittest.TestCase):
     """聚合的分母是不是「应当评测的全部用例」。
 

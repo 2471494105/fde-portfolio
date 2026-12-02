@@ -88,6 +88,13 @@
 
 **现状**：空用例集已拒跑（退出码 2）；报告层"未评估"未强制；`None` 与空串的处理仍散落在各取值点。
 
+**一手依据（2026-12-02 检索，P4 落码前先定口径）**
+
+- Inspect AI 的 `Score.unscored()` 把 `value` 置 `NaN`，并从指标计算里排除；它的 Scoring Policy 按**出错方**把原因分成三类：被测模型（`invalid_response_format` / `refusal` / `no_response`）、判据（`grader_failed`）、评分器（`scoring_failed`）。三类不许压成同一个 0——0 说的是"模型答错"，NaN 说的是"这次没判成"。
+- Inspect Evals 的 PaperBench 记过一次反例修正：判据回复解析不出时，此前记 `0.0`，与"复现确实没达到该条"无法区分；改成 ungraded + `grader_failure_mode` 后，该样本才离开分母、计入 `unscored_samples`。这正是本仓 `M2` 与空夹具要防的形状。
+- SQuAD 2.0（Rajpurkar et al., ACL 2018）把 abstain 当成**独立的有标签结果**：负例上 abstain 得 1、任何其他回答得 0。它不是"判不了就记 0"，而是"该弃权时弃权"本身可被判对错。
+- Selective classification（Geifman & El-Yaniv, NeurIPS 2017）把 coverage 与 selective risk 分开报：risk 只在被覆盖的样本上算，coverage 必须单独出现在报告里。**推论**：`unscored` 不能只从分母消失，还要报"已评估分母 / 未评估条数 / 未评估原因"三件事，否则通过率会因弃权而虚高。
+
 **违规条目**：D-11、D-17。已修的 D-12 / D-13 / D-19 是同一类型样本。
 
 ### I5 口径：每个数都有一句"它是什么、何时失效"

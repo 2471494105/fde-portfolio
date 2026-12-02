@@ -74,6 +74,53 @@ class VerdictFixtureTest(unittest.TestCase):
         finally:
             tmp.unlink(missing_ok=True)
 
+    def _mutated(self, fn):
+        data = json.loads(check_verdict.FIXTURE.read_text(encoding="utf-8"))
+        fn(data)
+        fd = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump(data, fd, ensure_ascii=False)
+        fd.close()
+        return Path(fd.name)
+
+    def test_missing_branch_witness_is_caught(self):
+        """删掉 I3 的夹具 → `kw:none` 分支没人证，覆盖闸必须红。
+
+        覆盖闸自己也得被验：没有这条，`BRANCHES` 里少一个分支永远不会有人发现。
+        """
+        tmp = self._mutated(lambda d: d.update(
+            cases=[c for c in d["cases"] if c["case_id"] != "I3"]))
+        try:
+            details, _ = check_verdict.run(tmp)
+            cov = next(d for d in details if d["id"] == "<coverage>")
+            self.assertTrue(any("kw:none" in f for f in cov["fails"]), cov["fails"])
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_stale_grader_hash_is_caught(self):
+        """快照头指纹与当前尺子不同代必须红：旧尺子的期望值不能验新尺子。"""
+        tmp = self._mutated(lambda d: d.update(grader_hash="deadbeef"))
+        try:
+            details, _ = check_verdict.run(tmp)
+            hh = next(d for d in details if d["id"] == "<grader-hash>")
+            self.assertTrue(hh["fails"])
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_case_without_positive_is_caught(self):
+        """有 final_keywords 的用例没有正例 → 判据误杀时没人报警。"""
+        def drop_positive(d):
+            for c in d["cases"]:
+                if c["id"] == "W4-pos":
+                    c["expect"]["kw_rate"] = 0.5
+                    return
+        tmp = self._mutated(drop_positive)
+        try:
+            details, _ = check_verdict.run(tmp)
+            cov = next(d for d in details if d["id"] == "<coverage>")
+            self.assertTrue(any("W4" in f for f in cov["fails"]), cov["fails"])
+        finally:
+            tmp.unlink(missing_ok=True)
+
 
 class FixturePreflightTest(unittest.TestCase):
     def test_covers_both_fixtures(self):

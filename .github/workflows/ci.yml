@@ -211,11 +211,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: docs index
+      # 文档域三闸，一个入口（2026-12-02，批 A）：索引 / 引用 / 账本。
+      # 合的是门面，不是判据——三节保留各自的名字、打印首行与退出码，任一节红入口非零。
+      #   索引：W0-01 曾指向一个从未入库的文件，而没有任何机器在读索引表。
+      #   引用：11-30 拆 nodes.py 后 8 处行号越界，索引闸一个字都不会红；只判带行号的引用。
+      #   账本：D-7/D-12/D-13 标题写「已修」状态仍「未做」，D-4/D-16 连标题都不露痕迹；
+      #       判据 3 靠 `git log`，本 job 有 checkout 所以有效，git 不可用时返回 3（未看守）。
+      # 分开跑仍可用 `--only <节名>`；旧脚本留薄壳，满一个发布周期后再删。
+      - name: docs gates (index / refs / ledger)
         env:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
-        run: python fde-diagnosis-agent/scripts/check_docs_index.py
+        run: python fde-diagnosis-agent/scripts/check_docs.py
       # 图拓扑闸（2026-12-02）：plan 的实际出口 / finalize 的入边 / 路由声明与实现是否一致 /
       # verify 的跨模块调用闭包不碰模型。四条都是 D-7「预算耗尽也走 verify」成立的前提，
       # 原来只写在注释里——注释不会红，代码会。
@@ -258,32 +265,6 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_axis_completeness.py --verbose
-
-      # 账本自相矛盾闸（2026-12-02）：同一条缺陷的「标题」与「状态行」不许给出两个答案；
-      # 「已修」必须带日期；写「未做」的条目不许在 git 历史里被提过。
-      # 起因：D-7/D-12/D-13 标题半年前就改成了「已修（见 §22.2）」，状态行仍写「未做」；
-      # D-4/D-16 更糟——标题一点痕迹都不留，只有拿 git log 对账才发现它们早修完了。
-      # 全仓 grep「待做总表」零命中：没有任何闸在读这本账，它一直只是个 Markdown 文件。
-      # 判据 3 靠 `git log`，本 job 有 checkout 所以有效；git 不可用时它返回 3（未看守），不算通过。
-      # 已知局限：只认「标题首词是编号」的条目，`### 22.2 批次一（D-7…）` 这类正文小节不看。
-      - name: ledger status
-        env:
-          LANG: C.UTF-8
-          PYTHONUTF8: "1"
-        run: python fde-diagnosis-agent/scripts/check_ledger_status.py
-
-      # 文档引用闸：docs 里写的「文件:行号」必须还能落到一个真实位置。
-      # 起因：11-30 把 nodes.py 拆成 policy/io/compose 三层后，11-21/11-29/11-30 三篇文档里
-      # 8 处行号全部越界（那时 nodes.py 3511 行，现在 1487 行），而 check_docs_index 只查
-      # 「索引表和 md 文件一一对应」，一个字都不会红。
-      # 射程：只判「带行号的引用」。文档里「deploy/install.ps1 会放现场」这种叙述不判红——
-      # 第一版全判，166 条里 160 条是仓库外的东西，那种红只会教人把闸关掉。
-      # 已知局限：只认位置，不认语义；行号指到了文件内但那一行已经换了内容，它看不出来。
-      - name: doc refs
-        env:
-          LANG: C.UTF-8
-          PYTHONUTF8: "1"
-        run: python fde-diagnosis-agent/scripts/check_doc_refs.py
 
       # 仓库卫生闸：作品仓库被陌生人 clone 之前，先自己查一遍"有没有不该在里面的东西"。
       # 起因：复盘时发现 50 道闸全在查内部一致（数字、索引、轴），没有一道管"仓库里有没有钥匙"。

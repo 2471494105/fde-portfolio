@@ -108,9 +108,22 @@ def has_inverse_sentence(src: str) -> bool:
 
 
 def gate_files() -> list[Path]:
+    """还活着的闸入口。薄壳不算：判据已搬进 `check_docs.py` 等合集入口。
+
+    2026-12-02 批 A 起，被合并的旧脚本留 `__shell__ = True` 标记撑一个发布周期。
+    若不跳过，入口数会先涨后跌：合并当天 +1（新入口）、薄壳还在 → 报「45 个闸」，
+    把「收口」读成「又加了一道闸」。跳过薄壳后，数的是真判据入口。
+    """
     out: list[Path] = []
     for sub, pat in GLOBS:
-        out.extend(sorted((ROOT / sub).glob(pat)))
+        for p in sorted((ROOT / sub).glob(pat)):
+            try:
+                src = p.read_text(encoding="utf-8")
+            except OSError:                    # 读不到就当没这个文件，交给下面的语法检查
+                src = ""
+            if "__shell__ = True" in src:
+                continue
+            out.append(p)
     return out
 
 

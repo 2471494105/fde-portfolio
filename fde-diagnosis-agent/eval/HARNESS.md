@@ -126,7 +126,7 @@
 | D1 评测内核与轴 | 11 | `axis_boundary`、`axis_completeness`、`dual_rulers`、`criterion_bindings`、`criteria_mutants`、`state_fields`、`graph_topology`、`idempotency`、`ctx`、`summary`、`render_contract` | `check_eval.py`（11 个 section） |
 | D2 结构与字段契约 | 12 | `data_contract`、`db_floor`、`defect_fields`、`ref_integrity`、`seed_coverage`、`source_schema`、`source_values`、`station_contract`、`status_policy`、`freshness`、`facts`、`alarm_ack` | `check_schema.py`（12 个 section） |
 | D3 数据同步 | 4 | `ds_delete`、`ds_incremental`、`ds_matrix`、`ds_parity` | `check_sync.py`（4 个 section） |
-| D4 文档与账本 | 3 | `docs_index`、`doc_refs`、`ledger_status` | `check_docs.py`（3 个 section） |
+| D4 文档与账本 | 3 | `docs_index`、`doc_refs`、`ledger_status` | `check_docs.py`（3 个 section）——**已完成，2026-12-02** |
 | D5 首页数字 | 1 | `readme_numbers` | 保留独立（它绑 README 与报告，职责不可并） |
 | D6 仓库卫生 | 1 | `repo_hygiene` | 保留独立（它守的是"仓库能不能交出去"） |
 
@@ -149,6 +149,16 @@
 - 批 B：D3 同步四闸 → `check_sync.py`
 - 批 C：D2 结构十二闸 → `check_schema.py`（DB 依赖，跑得慢，收益最大）
 - 批 D：D1 评测十一闸 → `check_eval.py`（和 `prove_gates` 耦合最深，放最后）
+
+**批 A 落地记录（2026-12-02）**
+
+- `scripts/check_docs.py` 新建：三节 `docs_index` / `doc_refs` / `ledger_status`，各带 `--only` 单独入口（`prove_gates` 靠它给每节独立控制组）；任一节红入口非 0，任一节「未看守」（读不到 docs / 账本 / git）压成 3。
+- 判据**逐字搬移**，未改一字：合并前后三份脚本在真仓库上的输出逐行对比一致（`idx` / `ref` / `led` 均 IDENTICAL）。所有权重断言、软/硬分级、退出码语义都保留。
+- 旧三脚本改薄壳（`__shell__ = True`）：单测仍 import `find_refs` / `strip_fences` / `audit` / `read_commits` / `split_entries` / `status_text`，测试面不动；`audit_gates.py` 跳过带该标记的薄壳，入口数不会被薄壳虚增。
+- `prove_gates.py` 三条变异（`docs_index` / `doc_refs_out_of_range` / `ledger_self_contradiction`）gate 路径改指 `check_docs.py`，并用 `--only` 指定节；本地复跑 **18/18**，其中账本那条仍是「控制组 3（副本无 .git）→ 变异后 2」。
+- CI 的 `docs` job 三步并成一步 `docs gates (index / refs / ledger)`；旧步骤删除，旧脚本仍可单独跑。
+- 入口数：`scripts/check_*.py` 由 **32 个真入口 → 30 个**（3 个并成 1 个，3 个薄壳不计）。行数不因合并而下降——代码是搬家，不是删除；降的是每个入口的样板与辨认成本。
+- **没有重跑基线**：`scripts/**` 不在任何一根指纹里，四轴一格未动；这是批 A 先做的原因，也是它与其他三批的分界。
 
 ---
 

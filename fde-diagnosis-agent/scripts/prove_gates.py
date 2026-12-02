@@ -336,8 +336,10 @@ def _mutate_broken(root: Path) -> list[str]:
 TABLE = [
     {
         "name": "docs_index",
-        "gate": "fde-diagnosis-agent/scripts/check_docs_index.py",
-        "args": [],
+        # 2026-12-02 批 A：三道文档闸并成 check_docs.py，一节一条变异。
+        # `--only` 让每一节单独当控制组：否则副本没有 .git，账本节会把整入口拉成 3。
+        "gate": "fde-diagnosis-agent/scripts/check_docs.py",
+        "args": ["--only", "docs_index"],
         "touch": "mut_docs_index_drop_one",
         "stdout": "处不一致",
         "why": "索引标题篇数 -1：三方核对必须当场红",
@@ -456,8 +458,8 @@ TABLE = [
     },
     {
         "name": "ledger_self_contradiction",
-        "gate": "fde-diagnosis-agent/scripts/check_ledger_status.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_docs.py",
+        "args": ["--only", "ledger_status"],
         "touch": "mut_ledger_status_flip",
         "stdout": "判据1",
         "why": "标题说已修、状态行翻回未做：同一节里两个答案必须点名",
@@ -469,8 +471,8 @@ TABLE = [
     },
     {
         "name": "doc_refs_out_of_range",
-        "gate": "fde-diagnosis-agent/scripts/check_doc_refs.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_docs.py",
+        "args": ["--only", "doc_refs"],
         "touch": "mut_doc_refs_out_of_range",
         "stdout": "行号越界",
         "why": "往文档末尾加一句指向 nodes.py 第 99999 行的话：带行号的引用必须落得住",

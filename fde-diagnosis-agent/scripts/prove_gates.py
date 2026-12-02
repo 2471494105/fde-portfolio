@@ -216,6 +216,59 @@ def mut_meta_neg_emptied(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/eval/conclusion_rules.py"]
 
 
+def mut_state_field_unregistered(root: Path) -> list[str]:
+    """往 State 加一个哪儿都没登记的字段——第 13 个字段的原始形状。
+
+    这就是 D-6 描述的那件事：新字段既不在 RESET_EACH_TURN，也没有 reducer，
+    也没人登记它是某个节点的唯一写入者。运行期它只是 dict 里多一个键，
+    所有指标全绿；只有字段归属闸能在这个时刻叫一声。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "graph" / "state.py"
+    _mutate_text(
+        p,
+        r"(    svc_fail: str\n)",
+        lambda m: m.group(1) + "    probe_unregistered: int\n",
+        "State 加一个没登记的字段",
+    )
+    return ["fde-diagnosis-agent/app/graph/state.py"]
+
+
+def mut_understand_drops_key(root: Path) -> list[str]:
+    """把 understand 的 return 里 'intent_conf' 删掉 —— "登记了但没写"的形状。
+
+    这是 `SINGLE_WRITER` 判据 4 守的东西：字段还挂在登记册上，写入它的节点
+    却已经不写它了。真实版本不会删这一行，而是加一条早退 return 少写几个键；
+    静态闸看不出"哪条分支会不会走"，只能看出"整个函数体里还有没有这个键"。
+    所以变异必须把这个键从**所有** return/赋值里删掉——只删一处它仍会绿，
+    这不是闸弱，是这条判据的已知上限（写在 check_state_fields.py 的局限里）。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "graph" / "nodes.py"
+    _mutate_text(
+        p,
+        r'\n        "intent_conf": conf,',
+        "",
+        "understand 的 return 删掉 intent_conf",
+    )
+    return ["fde-diagnosis-agent/app/graph/nodes.py"]
+
+
+def mut_state_field_dup_owner(root: Path) -> list[str]:
+    """把一个已有单一写入者的字段也塞进 RESET_EACH_TURN——两个机制都在管它。
+
+    判据 2 守的是"一个字段只能有一个归属"。真实版本不会给 device_id 加进
+    reset 表，而是某个字段既登记了写入者、又悄悄有了 reducer；两者形状一样：
+    两个机制都在改它，改一个忘一个就是静默分叉。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "graph" / "state.py"
+    _mutate_text(
+        p,
+        r'(RESET_EACH_TURN = \{\n    "steps": 0,)',
+        lambda m: m.group(1) + '\n    # 变异：给它加第二套机制\n    "device_id": "",',
+        "reset 表里加 device_id",
+    )
+    return ["fde-diagnosis-agent/app/graph/state.py"]
+
+
 def _mutate_broken(root: Path) -> list[str]:
     """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
     return []
@@ -300,6 +353,30 @@ TABLE = [
         "stdout": "不变量3",
         "why": "把判据字面量登记册加回尺子轴：D-27 的形态，不参与 judge() 的账本混进 grader_hash",
     },
+    {
+        "name": "state_fields_new",
+        "gate": "fde-diagnosis-agent/scripts/check_state_fields.py",
+        "args": [],
+        "touch": "mut_state_field_unregistered",
+        "stdout": "probe_unregistered",
+        "why": "往 State 加一个四处都没登记的字段：字段归属闸必须当场点名",
+    },
+    {
+        "name": "state_fields_unwritten",
+        "gate": "fde-diagnosis-agent/scripts/check_state_fields.py",
+        "args": [],
+        "touch": "mut_understand_drops_key",
+        "stdout": "没有这个键",
+        "why": "understand 不再写 intent_conf：登记了却没写，判据 4 必须红",
+    },
+    {
+        "name": "state_fields_dup",
+        "gate": "fde-diagnosis-agent/scripts/check_state_fields.py",
+        "args": [],
+        "touch": "mut_state_field_dup_owner",
+        "stdout": "一个字段两个归属",
+        "why": "reset 表里也塞进 device_id：两个机制都在管同一字段，判据 2 必须红",
+    },
 ]
 
 _MUTATORS = {
@@ -312,6 +389,9 @@ _MUTATORS = {
     "mut_meta_neg_emptied": mut_meta_neg_emptied,
     "mut_topology_dead_key": mut_topology_dead_key,
     "mut_axis_boundary_registry_back": mut_axis_boundary_registry_back,
+    "mut_state_field_unregistered": mut_state_field_unregistered,
+    "mut_understand_drops_key": mut_understand_drops_key,
+    "mut_state_field_dup_owner": mut_state_field_dup_owner,
     "_mutate_broken": _mutate_broken,
 }
 

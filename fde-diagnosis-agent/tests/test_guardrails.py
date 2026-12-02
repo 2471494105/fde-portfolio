@@ -1604,6 +1604,52 @@ class AskUserWordingTest(unittest.TestCase):
         self.assertIsInstance(out["final"], dict, "final 应走统一结论结构")
         self.assertEqual(out["final"]["claims"], [], "追问里没有可引用的事实")
 
+    # ---- D-5：追问轮必须在跨轮摘要里留痕 ----------------------------------
+    #
+    # 反证怎么做：把 ask_user 的 return 里 `"session_summary": line` 删掉，
+    # 下面三条里前两条立刻红（第三条靠 ask_user 单独调仍绿，它守的是别的）。
+
+    def test_ask_user_writes_a_summary_line(self):
+        """ask_user → END 是唯一不过 finalize 的出口，它必须自己记账。
+
+        不记账的后果实测是这样：连问两轮之后，第 3 轮进 plan 时
+        session_summary 里**没有这两轮的任何痕迹**——turn 已经是 3，
+        但摘要第一条还是第 1 轮的诊断。用户会被同一件事问第二遍，
+        而所有指标全绿（ask_user 的文案不参与任何判据）。
+        """
+        out = nodes.ask_user({"device_ids": [], "slots": {},
+                              "missing": ["设备编号"], "turn": 2,
+                              "user_msg": "就那个工位"})
+        line = out.get("session_summary") or ""
+        self.assertTrue(line.strip(), "追问轮必须在 session_summary 里留一行")
+        # 与 finalize 的行格式对齐：都以 [轮号] 开头，读起来是同一份账
+        self.assertIn("[2]", line)
+        self.assertIn("就那个工位", line, "用户这一轮说了什么要留下")
+        self.assertIn("设备编号", line, "缺什么要留下——下一轮据此决定还问不问")
+
+    def test_ask_user_summary_survives_the_reducer(self):
+        """两轮追问经 reducer 拼接后必须是两行，且第 1 轮不被覆盖。"""
+        from app.graph.state import _tail_lines
+        a = nodes.ask_user({"device_ids": [], "slots": {}, "missing": ["设备编号"],
+                            "turn": 1, "user_msg": "帮我看看"})["session_summary"]
+        b = nodes.ask_user({"device_ids": [], "slots": {}, "missing": ["想做什么"],
+                            "turn": 2, "user_msg": "CX-101"})["session_summary"]
+        merged = _tail_lines(a, b)
+        self.assertEqual(len([ln for ln in merged.splitlines() if ln.strip()]), 2,
+                         "两轮追问该是两行；只留一行说明 reducer 把前一轮覆盖了")
+        self.assertIn("[1]", merged)
+        self.assertIn("[2]", merged)
+
+    def test_ask_user_summary_does_not_pretend_to_have_a_conclusion(self):
+        """追问这一行不能出现"结论「…」"这种字样。
+
+        它和 finalize 的行共用一份摘要，但语义不同：追问没有结论，
+        只有问题。混进去会让下一轮模型以为"上一轮已经给过判断"。
+        """
+        out = nodes.ask_user({"device_ids": ["CX-101"], "slots": {"phenomenon": "误判多"},
+                              "missing": [], "turn": 1, "user_msg": "查原因"})
+        self.assertNotIn("结论「", out["session_summary"] or "")
+
 
 class UnresolvableRefsTest(unittest.TestCase):
     """建单引用的可解析性：工单是唯一外发物，编造的引用必须在出门前被拦。
@@ -4037,8 +4083,30 @@ class SameCallReuseTest(unittest.TestCase):
 
     def test_none_args_skip_reuse_judgement(self):
         """无参调用不做复用判断：分不清"同一次查询"还是"另一个数据源"。"""
-        self.assertIsNone(nodes._same_call_evidence({}, [], "search_manual", {}))
-        self.assertIsNone(nodes._same_call_evidence({}, [], "search_manual", {"top_k": None}))
+        self.assertIsNone(nodes._same_call_evidence([], "search_manual", {}))
+        self.assertIsNone(nodes._same_call_evidence([], "search_manual", {"top_k": None}))
+
+    def test_reuse_scope_stops_at_this_turn(self):
+        """D-15：跨轮同参必须真跑，不许拿上一轮那份当这一轮的回答。
+
+        反证：`_same_call_evidence` 的签名里没有 state（唯一装着全量 evidence 的
+        那个对象）。谁想把跨轮复用加回来，就得把 state 传进来——那一步会被
+        `test_signature_has_no_state` 当场拦住，而不是靠人记得看注释。
+        """
+        import inspect
+        params = list(inspect.signature(nodes._same_call_evidence).parameters)
+        self.assertEqual(params, ["cur_evidence", "name", "args"],
+                         "_same_call_evidence 不该有任何能读到跨轮 evidence 的入参")
+
+    def test_same_signature_but_not_in_cur_evidence_is_not_reused(self):
+        """同一份 evidence 在 state 里、不在本轮里 → 不是复用对象。"""
+        old = {"tool": "inspect_device", "sig": "device_id=CX-101", "result": "{}"}
+        self.assertIsNone(
+            nodes._same_call_evidence([], "inspect_device", {"device_id": "CX-101"}),
+            "本轮列表为空时不该从别处捞到那份旧证据")
+        # 真放在本轮里才命中
+        self.assertIs(nodes._same_call_evidence(
+            [old], "inspect_device", {"device_id": "CX-101"}), old)
 
 
 class EvalJudgeContractTest(unittest.TestCase):

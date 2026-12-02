@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 945 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 958 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 945 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 958 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -150,6 +150,17 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_axis_boundary.py --verbose
+
+      # 字段归属闸（2026-12-02，D-6）：State 每个字段必须恰好属于
+      # reset 表 / 有 reducer / 单一写入者 / 外部注入 四类之一，未归类即红。
+      # 起因：`understand` 一旦加早退分支，那 8 个"靠单节点全量写"的字段立刻
+      # 跨轮污染，而所有指标全绿——CPython 的 TypedDict 在运行期不检查任何键。
+      # 纯 AST、不 import app（gates/docs 的 runner 只装标准库）。
+      - name: state field ownership
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_state_fields.py
 
   # 数字闸：README 里每一个能机器复算的数，都从报告 / 目录 / 测试里现算再比对。
   # 为什么值得单独一个 job：2026-12-01 一天之内首页被写错五次——26 条用例（实为 27）、

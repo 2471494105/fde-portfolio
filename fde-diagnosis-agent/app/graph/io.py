@@ -331,8 +331,25 @@ def _slim_result(obj, depth=0, arr=8, strlen=300):
     if isinstance(obj, str):
         return obj[:strlen]
     return obj
-def _same_call_evidence(state, cur_evidence, name, args):
-    """同参重查判重：同一个工具、同一个参数指纹，之前已经查过就返回那条证据。
+def _same_call_evidence(cur_evidence, name, args):
+    """同参重查判重：同一个工具、同一个参数指纹，**这一轮内**已经查过就返回那条证据。
+
+    **复用范围只到本轮为止（2026-12-02 改，D-15）。** 原来还有第二个循环去查
+    `state["evidence"]`（整段会话全量，不是窗口内），理由是"跨轮同参必同结果"。
+    那个前提不成立：只读工具的数据来自外部系统，不是本次会话的快照。误判日志
+    由巡检持续写入，`_defect_log` 的默认窗口是 `latest - 7 天`，`latest` 本身
+    会随新数据漂。同一 args 隔一轮再查，拿到的是两段不同的数据。
+
+    依据 RFC 9111 §4.2.3：**"A cache without a clock … MUST revalidate stored
+    responses upon every use."** 我们的复用判据只有「工具名 + 参数指纹」，
+    没有任何时间维度，等于对外宣称 `freshness_lifetime = ∞`。既然给不出
+    "它还新鲜到什么时候"，就不该复用——跨轮省下的那一次往返，换的是
+    "把上一轮的数据当这一轮的回答"，而报告上没有任何标记。
+    同一份规范 §1 也写着：缓存要求的重点是**防止不恰当地复用**，而不是鼓励复用。
+
+    不选「记时间戳 + TTL」的理由：TTL 需要一个具体秒数，而这个缺陷的触发形状
+    恰恰是"隔一段时间再问"——任何秒数都可能刚好覆盖不到，且那个数拿不出依据。
+    宁可要一条不需要数字的判据。
 
     **只对只读调用成立。** 写类调用（work_order action=create）不在这里判重：它的
     "同一参数再调一次"就是一次新的外部动作，语义正是"再提交一遍，看系统会不会
@@ -351,6 +368,9 @@ def _same_call_evidence(state, cur_evidence, name, args):
 
     复用链不会出现：命中时不再追加 evidence，所以第二次复用找不到自己的副本，
     只会指回最早那条真结果。
+
+    参数从 `(state, cur_evidence, name, args)` 收成三个：删掉跨轮那一遍之后
+    `state` 没有任何读者，留着就是"看起来还在查全量"的假线索。
     """
     sig = _call_sig(args)
     if not sig:
@@ -358,9 +378,6 @@ def _same_call_evidence(state, cur_evidence, name, args):
         # 分不清"同一次查询"还是"另一个数据源"，宁可让它真跑。
         return None
     for ev in list(cur_evidence)[::-1]:
-        if ev.get("tool") == name and ev.get("sig") == sig:
-            return ev
-    for ev in list(state.get("evidence") or [])[::-1]:
         if ev.get("tool") == name and ev.get("sig") == sig:
             return ev
     return None

@@ -615,12 +615,43 @@ def ask_user(state):
                phenomenon=phen[:80], missing=missing,
                confidence=state.get("intent_conf"),
                reason=state.get("intent_reason", ""))
+    # 追问也要进跨轮摘要（D-5，2026-12-02）。
+    #
+    # 依据 Anthropic《Effective context engineering for AI agents》§Structured
+    # note-taking："the agent **regularly** writes notes persisted to memory
+    # outside of the context window. These notes get pulled back into the
+    # context window at later times." 关键词是 regularly——笔记是**常态写**，
+    # 不是收尾写，而且 "After context resets, the agent reads its own notes"
+    # 的前提是那条 note 存在过。
+    #
+    # 这张图有 6 条终止路径，只有 5 条经过 finalize；`ask_user → END`
+    # （build.py）是唯一不过的那个。于是追问轮在 session_summary 里一个字都不留：
+    # turn 已经 +1、messages 有一条原文，但一旦滑出 CTX_VISIBLE_TURNS=2，
+    # 用户被问了什么、为什么问，全都查不到。连续追问两轮以上时，第 3 轮
+    # 甚至找不到"我刚才问的是哪件事"。
+    #
+    # 为什么由这个节点自己写、而不是统一在 finalize 或 intake 补：
+    #   - 只有 ask_user 知道这一轮缺的是什么（missing 就在手上），finalize
+    #     只能从最终文本反推；
+    #   - intake 更看不出上一轮走的是哪条路，而且在 intake 里补会把普通轮
+    #     重复记一遍（那一轮 finalize 已经写过一行）。
+    # 让产生信息的节点自己记账，比事后从残渣里反推更准。
+    #
+    # 局限（不是无代价）：SESSION_SUMMARY_KEEP=8 行的预算会被连续追问吃掉。
+    # 连续追问时"上一轮问了什么"恰恰是最该接上的，所以挤压方向是对的；
+    # 但追问到第 8 轮之后，更早的诊断轮痕迹会被挤掉。
+    user_head = (state.get("user_msg") or "").replace("\n", " ")[:50]
+    ask_head = final.replace("\n", " ")[:60]
+    gap = "、".join(str(m) for m in missing[:2]) or "该走哪条路"
+    line = (f"\n[{state.get('turn') or 1}] 用户「{user_head}」→ 追问"
+            f"（缺：{gap}）；问：{ask_head}")
     # 记下追问原话：下一轮的 understand 要靠它判断"用户这句在回答什么"
     #
     # final 也走同一套结论结构（claims 为空是诚实的：追问里没有可引用的事实），
     # 但**必须同时给 final_text**：前端读的是 `d.final_text || d.final`，
     # 只给结构化 final 会让追问这一屏直接显示一段 JSON。
-    return {"final": _prose_doc(final), "final_text": final, "last_question": final}
+    return {"final": _prose_doc(final), "final_text": final, "last_question": final,
+            "session_summary": line}
 def refuse(state):
     """用户要求凭经验编数时，直接拒答，并且不调任何工具。
 
@@ -941,12 +972,13 @@ def act(state):
                             ),
                         }
                     else:
-                        # 同参重查：这一轮或前面几轮已经用完全相同的参数查过，
-                        # 结果必然一致。再查一遍等于白花一次调用、白占一段上下文，
-                        # 还会在 evidence 里留一份重复数据被后面每一轮重发。
+                        # 同参重查：**这一轮内**已经用完全相同的参数查过，结果一致。
+                        # 再查一遍等于白花一次调用、白占一段上下文，还会在 evidence
+                        # 里留一份重复数据被后面每一轮重发。
+                        # 跨轮不复用（D-15）：数据源在外部、会变，见 _same_call_evidence。
                         # 写类工具不做同参复用：注释见 _same_call_evidence。
                         prev_ev = (None if _is_write_call(name, args)
-                                   else _same_call_evidence(state, evidence, name, args))
+                                   else _same_call_evidence(evidence, name, args))
                         if prev_ev is not None:
                             reused_ev = prev_ev
                             res = {"reused": True, "same_as_ev_no": prev_ev.get("ev_no")}

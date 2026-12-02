@@ -11,6 +11,7 @@
 - 误判口径统一为：verdict='NG' AND is_actually_ok=TRUE（过杀）。
 """
 
+import re
 from datetime import datetime, timedelta
 
 from app.ds.facts import FACT_KEYS
@@ -41,17 +42,32 @@ def _parse_dims(group_by):
     2026-11-19 起支持逗号分隔的多维（"station,batch"）：A3 为了看多个维度把
     12 步预算吃满，根因是一次调用只能聚合一个维度。抽成纯函数是为了能不起
     DB 就测参数解析这一段。
+
+    默认值不在这里给：空串返回 None（→ bad_args），由 `inspect_device` 入口
+    归一到签名默认。原来这里写 `or "hour"`，和签名里的 `"station"` 是两处真相，
+    模型传 `""` 时工具按 hour 聚合、评测按签名记 station——判"命中工位维度"，
+    而结论里根本没有工位分布。
     """
-    dims = [g.strip() for g in str(group_by or "hour").split(",") if g.strip()]
+    dims = [g.strip() for g in str(group_by or "").split(",") if g.strip()]
     if not dims or any(g not in GROUP_EXPR for g in dims):
         return None
     return list(dict.fromkeys(dims))  # 去重并保持顺序
 
 
 def _parse_ts(value):
+    """宽松解析时间：接受 `2026-11-07`、`2026-11-7`、`2025/09/01`、带 T 的 ISO。
+
+    为什么放宽：模型写不补零的日期（`2026-11-7`）和斜杠格式是自然行为，不是
+    参数写错。只做**格式归一**，不做语义猜测——「上个月」「昨天」这类仍然返回
+    None，由调用方按 bad_args 拒掉（猜语义等于替调用方决定查哪一段，比拒更危险）。
+    """
     if not value:
         return None
-    s = str(value).strip().replace("T", " ").split("+")[0].rstrip("Z")
+    s = str(value).strip().replace("T", " ").split("+")[0].rstrip("Z").strip()
+    s = s.replace("/", "-")
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})(.*)$", s)
+    if m:
+        s = f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}{m.group(4)}"
     try:
         return datetime.fromisoformat(s)
     except ValueError:
@@ -125,7 +141,7 @@ def _device_profile(device_id: str) -> dict:
 
 
 def _defect_log(device_id: str, time_from: str = "", time_to: str = "",
-                     group_by: str = "hour") -> dict:
+                     group_by: str = "station") -> dict:
     """误判日志按维度聚合。
 
     group_by 支持逗号分隔的多个维度（例如 "station,batch"），一次调用返回多组聚合。
@@ -142,6 +158,21 @@ def _defect_log(device_id: str, time_from: str = "", time_to: str = "",
                 "state": "bad_args", "hint": HINT["bad_args"]}
 
     tf, tt = _parse_ts(time_from), _parse_ts(time_to)
+    # 和 `_calibration` 对齐：传了但解析不了，就是 bad_args，不能静默退回默认窗口。
+    # 静默的后果是"范围移位"被伪装成正常结果——模型想查 2025-09，拿到的是最近
+    # 7 天，却照样引用 total / rate / groups；返回里只有一个需要主动读的
+    # window_declare 能看出来。顺带把时间倒置也拦掉（原来退回空集，看起来像"没数据"）。
+    if str(time_from or "").strip() and tf is None:
+        return {"state": "bad_args", "time_from": time_from,
+                "error": f"time_from 无法解析：{time_from}",
+                "hint": "时间格式用 YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS"}
+    if str(time_to or "").strip() and tt is None:
+        return {"state": "bad_args", "time_to": time_to,
+                "error": f"time_to 无法解析：{time_to}",
+                "hint": "时间格式用 YYYY-MM-DD 或 YYYY-MM-DD HH:MM:SS"}
+    if tf and tt and tf > tt:
+        return {"state": "bad_args", "error": "time_from 晚于 time_to",
+                "hint": "时间窗要正着给：time_from <= time_to"}
 
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM defect_logs WHERE device_id = %s", (device_id,))
@@ -437,6 +468,12 @@ def inspect_device(device_id: str, aspects: str = "", time_from: str = "",
     if err:
         return {"state": "bad_args", "device_id": did, "error": err,
                 "hint": HINT["bad_args"], "allowed_aspects": list(ASPECTS)}
+
+    # group_by 的默认值只在这里存在一次。原来三处各写一遍（签名 "station"、
+    # `_parse_dims` 的 `or "hour"`、`_defect_log` 签名 "hour"），模型传空串时
+    # 工具按 hour 聚合、评测按签名记 station，判"命中工位维度"而结论里没有工位分布。
+    # 归一放在入口，`_parse_dims` 只负责"合不合法"，不再自己发明默认值。
+    group_by = str(group_by or "station").strip() or "station"
 
     prof = _device_profile(did)
     if prof.get("state") != "found":

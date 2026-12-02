@@ -114,6 +114,26 @@ class FixtureAxisTest(unittest.TestCase):
             "补一条夹具就把判据轴挪了——历史报告会被误判成不可比，死锁原样回来")
         self.assertNotEqual(f1, f2, "补了夹具却不显示——那这根轴没起作用")
 
+    def test_criterion_literals_is_on_fixture_axis(self):
+        """点名：判据字面量登记册必须在考卷轴、不在尺子轴（2026-12-02，D-27）。
+
+        上面那条泛化测试改的是 `FIXTURE_FILES` 里**所有**文件，测的是共性；
+        有人把这个文件移出 `FIXTURE_FILES` 时它仍然绿（还剩两个 json 可改）。
+        这条测的是这一个：它不参与 judge()，改它就不许动尺子。
+        """
+        self.assertIn("eval/criterion_literals.py", meta.FIXTURE_FILES)
+        self.assertNotIn("eval/criterion_literals.py", meta.GRADER_FILES)
+
+        def touch_literals(root):
+            (root / "eval/criterion_literals.py").write_text(
+                "baseline\n# 时点重算\n", encoding="utf-8")
+
+        g1, f1 = self._hashes_with()
+        g2, f2 = self._hashes_with(touch_literals)
+        self.assertEqual(g1, g2,
+                         "改了字面量登记册却动了尺子轴——D-27 的死锁原样回来")
+        self.assertNotEqual(f1, f2, "改了登记册却不显示——那这根轴没起作用")
+
     def test_judge_change_still_moves_grader_hash(self):
         # 反向断言：拆轴不能把判法一起漏出去，否则尺子改了也没人知道。
         def stricter(root):
@@ -127,8 +147,19 @@ class FixtureAxisTest(unittest.TestCase):
     def test_no_fixture_file_in_grader_axis(self):
         # 结构性：有人把夹具粘回 GRADER_FILES，上面两条仍会绿（他只是又加了一处），
         # 这条才会红。
+        #
+        # 2026-12-02 改：原来还断言「FIXTURE_FILES 全在 eval/fixtures/ 下」，
+        # 那是把形状当规则。判据字面量登记册 `eval/criterion_literals.py`
+        # 同样一次都不参与 judge()，按 meta.py 的分界线属于考卷，但它不在
+        # fixtures 目录里——旧断言会把正确定位的文件判成违规。
+        # 真正要守的只有一句：**同一个文件不许同时算两个轴**。
         self.assertEqual([f for f in meta.GRADER_FILES if "fixtures/" in f], [])
-        self.assertTrue(all(f.startswith("eval/fixtures/") for f in meta.FIXTURE_FILES))
+        overlap = set(meta.GRADER_FILES) & set(meta.FIXTURE_FILES)
+        self.assertEqual(overlap, set(),
+                         f"同一个文件同时被登记成尺子和考卷：{sorted(overlap)}")
+        for f in meta.FIXTURE_FILES:
+            self.assertTrue((meta.ROOT / f).exists(),
+                            f"考卷轴登记了不存在的文件：{f}")
 
 
 if __name__ == "__main__":

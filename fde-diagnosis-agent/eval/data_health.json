@@ -1,7 +1,7 @@
 {
- "checked_at": "2026-12-01 11:49:02",
+ "checked_at": "2026-12-02 11:58:13",
  "contract": {
-  "checked_at": "2026-12-01 11:49:02",
+  "checked_at": "2026-12-02 11:58:13",
   "db": "fde_rag",
   "expect": "clean",
   "prefix": "",
@@ -12,7 +12,7 @@
   "status": "ok"
  },
  "matrix": {
-  "checked_at": "2026-12-01 11:49:01",
+  "checked_at": "2026-12-02 11:58:12",
   "db": "fde_sandbox",
   "forms": [
    {
@@ -86,7 +86,7 @@
   "status": "ok"
  },
  "incremental": {
-  "checked_at": "2026-12-01 11:49:02",
+  "checked_at": "2026-12-02 11:58:12",
   "db": "fde_sandbox",
   "steps": [
    {
@@ -251,7 +251,7 @@
   "status": "ok"
  },
  "delete": {
-  "checked_at": "2026-12-01 11:49:02",
+  "checked_at": "2026-12-02 11:58:12",
   "db": "fde_sandbox",
   "content_hash_cols": {
    "cols": [
@@ -502,10 +502,11 @@
    "重新出现即复活",
    "每次判定留审计"
   ],
+  "problems": [],
   "status": "ok"
  },
  "facts": {
-  "checked_at": "2026-12-01 11:49:02",
+  "checked_at": "2026-12-02 11:58:13",
   "host_db": {
    "facts": "fde_rag",
    "current": "fde_sandbox"
@@ -612,18 +613,18 @@
    "fact_key": "line",
    "chain": [
     {
-     "id": 2528,
+     "id": 2574,
      "value": "3号线",
-     "valid_from": "2026-12-01 11:49:02",
-     "valid_to": "2026-12-01 11:49:02",
+     "valid_from": "2026-12-02 11:58:13",
+     "valid_to": "2026-12-02 11:58:13",
      "supersedes": null
     },
     {
-     "id": 2559,
+     "id": 2605,
      "value": "1号线B",
-     "valid_from": "2026-12-01 11:49:02",
+     "valid_from": "2026-12-02 11:58:13",
      "valid_to": null,
-     "supersedes": 2528
+     "supersedes": 2574
     }
    ],
    "old_closed": true,

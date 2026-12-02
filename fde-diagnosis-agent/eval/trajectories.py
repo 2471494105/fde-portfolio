@@ -30,27 +30,17 @@ I9 是补工单查询时新增的（那时它还是独立工具 query_work_order
 追问 / 拒答用例写 0），不再逐条追着调。
 """
 
-# 判据里"绑到种子"的字面量登记册（2026-12-01 新增）。
-#
-# 为什么需要：`final_required` 里的 0.42、1号工位、B20261105 都不是代码里的常量，
-# 而是**种子数据的值**。种子一改、seed 一换，这些硬闸就永远满足不了——而测试
-# 照样全绿，因为没有任何东西把判据和种子对起来。
-#
-# 登记在这里的东西会被 tests/test_criterion_bindings.py 逐个对账：
-#   · 值要在声明的来源里真的存在（时点表还要对得上时点）；
-#   · 登记的项必须真的被某条判据用着，**没人用就报"过期登记"**——
-#     断言失效不该靠人记得删。
-#
-# 失效条件：来源里换了值却没改这里，或改了判据却没删这里，测试都会红。
-CRITERION_LITERALS = {
-    # 漂移量(mm)：CX-104 于 2026-11-07 08:30 那次，故障画像的根因点
-    "0.42": {"where": "data.seed_generate:CX104_CALIBRATIONS",
-             "at": "2026-11-07 08:30"},
-    # 工位名：CX-101 光源衰减集中在 1 号工位
-    "1号工位": {"where": "data.seed_generate:STATIONS"},
-    # 问题批次：CX-102 的 BAD_BATCH
-    "B20261105": {"where": "data.seed_generate:BAD_BATCH"},
-}
+# 判据里"绑到种子"的字面量登记册（`CRITERION_LITERALS`）2026-12-02 搬去
+# `eval/criterion_literals.py`：它不参与 `judge()`，不该住在 `GRADER_FILES`
+# 的文件里——否则改一个时点就会动 `grader_hash`，把基线判成"尺子不同轴"。
+# 分界线见 `app/meta.py`；这里保留 re-export，两个对账脚本的 import 路径不用改。
+try:
+    from eval.criterion_literals import CRITERION_LITERALS  # noqa: F401
+except ImportError:  # 以 eval/ 为工作目录直接运行时
+    import sys as _sys
+    from pathlib import Path as _Path
+    _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+    from eval.criterion_literals import CRITERION_LITERALS  # noqa: F401
 
 TRAJECTORIES = [
     # ---------- H1-H5：硬件类 ----------

@@ -135,6 +135,11 @@ GRADER_FILES = (
 FIXTURE_FILES = (
     "eval/fixtures/criteria_cases.json",
     "eval/fixtures/verdict_cases.json",
+    # 判据字面量的来源登记册（2026-12-02 从 `eval/trajectories.py` 搬出，D-27）。
+    # 它一次都不参与 judge()，只被两个对账脚本用来证明"判据里的硬性词有来源"。
+    # 住在 GRADER_FILES 的文件里时，改一个时点就会动 grader_hash——判法没变，
+    # 基线却被判"尺子不同轴"。按上面那句分界线，它属于考卷。
+    "eval/criterion_literals.py",
 )
 
 # 数据库初态指纹的输入。刻意与 BEHAVIOR_FILES 分开，不并进 code_hash：

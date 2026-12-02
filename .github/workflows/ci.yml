@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 876 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 901 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 876 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 901 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -132,6 +132,24 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_docs_index.py
+      # 图拓扑闸（2026-12-02）：plan 的实际出口 / finalize 的入边 / 路由声明与实现是否一致 /
+      # verify 的跨模块调用闭包不碰模型。四条都是 D-7「预算耗尽也走 verify」成立的前提，
+      # 原来只写在注释里——注释不会红，代码会。
+      # 它自己会报「未查」并返回 3：读不到源码、AST 解析失败、闭包追不进去都算未看守，不算通过。
+      - name: graph topology
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_graph_topology.py
+
+      # 轴分界线闸（2026-12-02，D-27）：一个文件只能属于一根轴，带 where 的登记册必须住考卷轴。
+      # 起因：判据字面量账本住在 trajectories.py（尺子轴），改一个时点就让基线不可比。
+      # 形态级判定，不按名字——换名逃不掉；扫不到登记册报「未查」而非「通过」。
+      - name: axis boundary
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_axis_boundary.py --verbose
 
   # 数字闸：README 里每一个能机器复算的数，都从报告 / 目录 / 测试里现算再比对。
   # 为什么值得单独一个 job：2026-12-01 一天之内首页被写错五次——26 条用例（实为 27）、

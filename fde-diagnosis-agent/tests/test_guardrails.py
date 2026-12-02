@@ -563,8 +563,36 @@ class MultiDimGroupByTest(unittest.TestCase):
     """
 
     def test_default_when_empty(self):
-        self.assertEqual(inspect._parse_dims(""), ["hour"])
-        self.assertEqual(inspect._parse_dims(None), ["hour"])
+        # 2026-12-02 改：默认值不再由 _parse_dims 自己给。
+        # 原来这里返回 ["hour"]，而 inspect_device 的签名默认是 "station"——
+        # 模型传 "" 时工具按 hour 聚合、评测按签名记 station，判"命中工位维度"，
+        # 结论里却没有工位分布。现在空串 = 不合法（→bad_args），归一在入口做。
+        self.assertIsNone(inspect._parse_dims(""))
+        self.assertIsNone(inspect._parse_dims(None))
+        self.assertIsNone(inspect._parse_dims("  "))
+
+    def test_parse_ts_accepts_loose_formats(self):
+        """不补零 / 斜杠是模型的自然写法，只做格式归一，不做语义猜测（D-13）。"""
+        self.assertEqual(inspect._parse_ts("2026-11-7").date().isoformat(), "2026-11-07")
+        self.assertEqual(inspect._parse_ts("2025/09/01").date().isoformat(), "2025-09-01")
+        self.assertEqual(inspect._parse_ts("2026-11-07T08:30:00").isoformat(),
+                         "2026-11-07T08:30:00")
+        # 语义词仍然拒绝：猜"上个月"等于替调用方决定查哪一段
+        self.assertIsNone(inspect._parse_ts("上个月"))
+        self.assertIsNone(inspect._parse_ts("2026-13-45"))
+
+    def test_defect_log_rejects_bad_time_instead_of_defaulting(self):
+        """非法时间必须 bad_args，不能静默换默认 7 天窗口（D-13）。
+
+        静默的后果是"范围移位"伪装成正常结果：模型想查去年 9 月，拿到最近 7 天，
+        却照样引用 total / rate。标定面早就是拒的，误判面这里是补齐。
+        """
+        out = inspect._defect_log("CX-101", time_from="上个月")
+        self.assertEqual(out["state"], "bad_args")
+        # 时间倒置原来静默返回空集（看起来像"没数据"），现在也要拒
+        out2 = inspect._defect_log("CX-101", time_from="2026-12-01",
+                                   time_to="2026-11-01")
+        self.assertEqual(out2["state"], "bad_args")
 
     def test_single_dim(self):
         self.assertEqual(inspect._parse_dims("batch"), ["batch"])
@@ -1473,6 +1501,20 @@ class BranchCostGateTest(unittest.TestCase):
                               "intent": "lookup", "intent_note": "",
                               "turn": 1, "user_msg": "cx-104 数据", "tool_names": []})
         self.assertNotIn("理解", out["final"]["conclusion"])
+
+    def test_finalize_never_returns_blank_when_budget_ran_out(self):
+        """预算耗尽的轮次走到这里时 final 可能仍是空的（D-7 的老形态）。
+
+        原来 `route_after_plan` 在 budget/deadline 时直接回 finalize，而 final
+        只有 verify 写——于是前端拿到空字符串：正文空白、跨轮摘要写成「结论「」」，
+        用户分不清"系统认为没结论"和"系统坏了"。路由已改到 verify，这里守最后一层。
+        """
+        out = nodes.finalize({"final": "", "turn": 1, "user_msg": "查 CX-101",
+                              "intent": "diagnose", "stop_reason": "budget_exhausted",
+                              "tool_names": ["inspect_device"]})
+        self.assertTrue(out["final"].get("conclusion"))
+        self.assertIn("预算耗尽", out["final"]["conclusion"])
+        self.assertNotIn("结论「」", out["session_summary"])
 
 
 class RouteByRuleTest(unittest.TestCase):
@@ -3176,12 +3218,14 @@ class StopReasonTest(unittest.TestCase):
     def test_short_run_is_enough(self):
         self.assertEqual(nodes._classify_stop(False, 3), nodes.STOP_ENOUGH)
 
-    def test_route_sends_budget_case_to_finalize(self):
+    def test_route_sends_budget_case_to_verify(self):
         st = {"stop_reason": nodes.STOP_BUDGET_EXHAUSTED,
               "messages": [{"role": "assistant", "content": "",
                             "tool_calls": [{"id": "1"}]}],
               "steps": 12}
-        self.assertEqual(nodes.route_after_plan(st), "finalize")
+        # 预算耗尽跳 check（它要调模型），但不跳 verify（纯比对、不花钱）。
+        # 跳 verify 的后果是 final 没人写：前端空白、摘要「结论「」」。
+        self.assertEqual(nodes.route_after_plan(st), "verify")
 
     def test_route_sends_enough_to_check(self):
         # 判断够了不再直冲 verify：先进 check 自查，
@@ -3197,7 +3241,7 @@ class StopReasonTest(unittest.TestCase):
         st = {"messages": [{"role": "assistant", "content": "",
                             "tool_calls": [{"id": "1"}]}],
               "steps": 12}
-        self.assertEqual(nodes.route_after_plan(st), "finalize")
+        self.assertEqual(nodes.route_after_plan(st), "verify")
 
     def test_intake_clears_stop_reason_between_turns(self):
         # lookup / knowledge 根本不跑 plan，不清就会把上一轮诊断留下的
@@ -4637,11 +4681,12 @@ class DeadlineBudgetTest(unittest.TestCase):
         st = {"messages": [{"role": "assistant", "content": "",
                             "tool_calls": [{"id": "1", "function": {"name": "inspect_device"}}]}],
               "stop_reason": policy.STOP_DEADLINE_EXHAUSTED, "steps": 2}
-        # 模型还想调工具也直接收口，不再进 check（check 也要一次模型调用）
-        self.assertEqual(nodes.route_after_plan(st), "finalize")
+        # 模型还想调工具也不再进 check（check 要一次模型调用），但仍进 verify——
+        # 它只做字符串判据，不花钱，却是唯一写 final 的节点。
+        self.assertEqual(nodes.route_after_plan(st), "verify")
         st2 = dict(st)
         st2["messages"] = [{"role": "assistant", "content": "结论"}]
-        self.assertEqual(nodes.route_after_plan(st2), "finalize")
+        self.assertEqual(nodes.route_after_plan(st2), "verify")
 
 
 if __name__ == "__main__":

@@ -122,8 +122,11 @@ class BindingCheckTest(unittest.TestCase):
     """先钉检查函数本身：它得能抓到错的东西，否则又是一层自证。"""
 
     def _reg(self, value, where="data.seed_generate:CX104_CALIBRATIONS",
-             at="2026-11-07 08:30"):
-        return {value: {"where": where, "at": at}}
+             at=None):
+        # at 默认跟随登记册上的真实时点：种子时间轴随运行日平移，写死 11-07 08:30
+        # 会让这条测试自己比种子先过期（报"时点不存在"而不是它想验的"值不对"）。
+        return {value: {"where": where,
+                        "at": at or CRITERION_LITERALS["0.42"]["at"]}}
 
     def test_value_mismatch_is_caught(self):
         p = check_bindings([{"id": "X", "final_required": ["0.99"]}],
@@ -206,9 +209,15 @@ class RealBankBindingTest(unittest.TestCase):
         self.assertGreaterEqual(len(CRITERION_LITERALS), 3)
 
     def test_seed_really_has_the_value(self):
-        """不经过登记册，直接查种子：11-07 08:30 那次漂移是 0.42。"""
+        """不靠登记册自证：按登记册声明的时点回到种子，取到的必须真是 0.42。
+
+        时点不再写死（种子时间轴随运行日平移），但这条测试的用意不变——
+        它验的是"登记册说那个时点有这个值"和"种子里那个时点真有这个值"一致。
+        """
         got = {ts.strftime("%Y-%m-%d %H:%M"): d for ts, d in CX104_CALIBRATIONS}
-        self.assertAlmostEqual(got["2026-11-07 08:30"], 0.42)
+        at = CRITERION_LITERALS["0.42"]["at"]
+        self.assertIn(at, got, f"登记册的时点 {at} 在种子里不存在")
+        self.assertAlmostEqual(got[at], 0.42)
 
 
 if __name__ == "__main__":

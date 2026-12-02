@@ -720,16 +720,22 @@ def route_after_plan(state):
                               left=deadline_left(state)))
 
     # 两条结束路径分开走，不再汇进同一个出口：
-    #   budget_exhausted → finalize，结论是"预算掐断的半成品"
+    #   budget_exhausted → verify，结论是"预算掐断的半成品"（2026-12-02 从 finalize 改）
     #   enough           → check，先按规则自查一遍；不通过就把原因回喂，让它自己改
     # 之前两者都走 verify→finalize，报告上无法区分，一次 12 步没结论的运行
     # 和一次 3 步干净收工的运行长得一模一样。
     # 时间到不再给任何回环机会：check 也要调一次模型，预算烧完之后
     # 它就是第二次超时。步数用尽还要看模型是否还想继续，时间用尽不用看。
+    #
+    # 但**跳过 check 不等于跳过 verify**。verify 是纯字符串比对、一次模型都不调
+    # （`nodes.verify` → `claims.verify_final`），而 `final` 只有它写。原来这两条
+    # 直接回 finalize，于是 12 步烧完的那种运行：final 从未被写 → 前端拿到空字符串，
+    # `session_summary` 写成「结论「」」，多轮时还会把上一轮的 final 当这一轮输出。
+    # 拓扑上 verify → finalize 是唯一出口，两条结束路径只是绕开了 check 这道要钱的闸。
     if stop == STOP_DEADLINE_EXHAUSTED:
-        return "finalize"
+        return "verify"
     if stop == STOP_BUDGET_EXHAUSTED and has_calls:
-        return "finalize"
+        return "verify"
     if stop == STOP_NEED_MORE and has_calls:
         return "act"
     # 剩下的都当"模型不再调工具"。这里仍然按实际消息判断，不信字段：
@@ -1383,7 +1389,13 @@ def finalize(state):
     turn = int(state.get("turn") or 1)
     tools = ",".join(state.get("tool_names") or []) or "无"
     user_head = (state.get("user_msg") or "").replace("\n", " ")[:50]
-    final = state.get("final", "")
+    final = state.get("final") or ""
+    if not final:
+        # 预算/时间耗尽且 verify 也没拿到任何结论时的最后一层兜底。
+        # 没有它，前端看到的是空白正文 + 「结论「」」的跨轮摘要——
+        # 用户分不清"系统认为没结论"和"系统坏了"。这一句只陈述事实，不编结论、
+        # 不伪造可引用项，所以不会给判据制造假证据。
+        final = {"conclusion": "（本轮预算耗尽，未能得出可验证的结论；已执行的调用见上方记录。）"}
     # 便宜分支"先做后纠"：把假设写在结论最前面，用户一眼能看出我是按什么理解的。
     # 安全前提：verify 已经在 finalize 之前跑完，这里只加前缀、不动 claims，
     # 不会凭空造出一个可引用的事实。也只在 intent_note 非空时加——

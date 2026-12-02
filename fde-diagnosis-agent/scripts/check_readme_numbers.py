@@ -49,7 +49,15 @@ def flat(text):
 
 
 def latest_report():
-    cands = sorted((ROOT / "eval").glob("report_2*.json"))  # 只认 report_YYYYMMDD_HHMM
+    # `--only` 验证跑的命名是 `report_YYYYMMDD_HHMM_<commit>_only.json`，它只跑
+    # 一两条用例，汇总口径与全量不同。2026-12-02 实测：跑完 `--only=H1` 后，
+    # 这份单条报告按字典序成了"最新报告"，README 的 15/15、22.0s、code_hash
+    # 全被它带偏，闸直接红——而 README 一个字都没错。
+    # 排除 `_only`：验证跑可以随便跑，不该动首页数字。
+    cands = sorted(
+        p for p in (ROOT / "eval").glob("report_2*.json")  # 只认 report_YYYYMMDD_HHMM
+        if not p.stem.endswith("_only")
+    )
     if not cands:
         raise SystemExit("找不到正式报告（eval/report_YYYYMMDD_HHMM*.json），无法对账")
     p = cands[-1]

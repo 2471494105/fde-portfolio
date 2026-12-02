@@ -48,12 +48,24 @@ SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
 # 而不是拿旧期望去审新库。
 SEED_COUNTS = {"devices": 5, "work_orders": 1, "defect_logs": 1000, "alarms": 8}
 
-# 这个值随指纹方案走：2026-12-01 从 bytes-v0 换成 lf-v1（取字节前把 CRLF 归一成 LF），
-# 于是 9caa1322fbfc → d64648786219。**这不是"种子变了"，是算法换了**——
-# 旧值还留在历史报告里，与 v1 的数不可横比（见 app/meta.py 的 HASH_SCHEME）。
-# 失效条件：002_data.sql 的字节一变这里立刻红。红了先分清是"种子真改"还是
-# "方案又换了"，再改这个数——别把它当成可以顺手抹掉的噪音。
-EXPECTED_SEED_HASH = "d64648786219"
+# 种子指纹**不再钉死**。2026-12-02 起种子时间轴随运行日平移（`seed_generate.T()`，
+# 锚点 = 运行日 - 1），`002_data.sql` 每天重生成一次字节就变一次；钉一个常量等于
+# 每天主动红一次，而"每天都红的检查"用不了一周就会被当成噪音跳过——比不写更糟。
+#
+# 改法是现算"磁盘上这份种子"的指纹，比对"库里落的是不是这一份"：
+#   · 文件新 + 库旧  → 指纹不一致，红（真正要拦的那种）；
+#   · 文件旧 + 库旧  → 指纹一致但两边都过期，由 `check_criterion_bindings.py`
+#     的「种子里 vs 库里」时点比对兜住，不会一起骗过。
+# 失效条件：如果 002_data.sql 从没被重生成过，本检查会静默通过；所以它只负责
+# "库 = 文件"，不负责"文件 = 今天"——后者是上面那条对账脚本的事，两边合起来才闭合。
+def _current_seed_hash():
+    import hashlib
+    from pathlib import Path as _Path
+    p = _Path(__file__).resolve().parents[1] / "data" / "seed" / "002_data.sql"
+    return hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:12]
+
+
+EXPECTED_SEED_HASH = _current_seed_hash()
 
 # 事实层覆盖：client_a 是评测用的生产租户，7 个属性 × 设备数。
 FACT_TENANT = "client_a"

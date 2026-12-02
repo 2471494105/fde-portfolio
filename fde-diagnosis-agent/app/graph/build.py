@@ -52,7 +52,13 @@ ROUTE_UNDERSTAND = {
     "plan": "plan", "lookup": "lookup", "knowledge": "knowledge",
     "refuse": "refuse", "ask_user": "ask_user",
 }
-ROUTE_PLAN = {"act": "act", "check": "check", "finalize": "finalize", "plan": "plan"}
+# 出口里必须有 "verify"：2026-12-02 起预算耗尽 / 时间耗尽不再直冲 finalize。
+# 那两条路原来为了跳过 check（要调一次模型）把 verify 一起跳了，而 verify 是
+# 纯字符串判据、不调模型，且是**唯一写 final 的节点**——跳过它等于交出空结论。
+# "finalize" 这个键已删：route_after_plan 不再返回它，留着等于声明一条不该走的路，
+# 谁把 return 改回去都不会有闸红。现在由 scripts/check_graph_topology.py 的
+# 不变量 3 钉住「声明 == 实际 return」。
+ROUTE_PLAN = {"act": "act", "check": "check", "plan": "plan", "verify": "verify"}
 # 回环目标必须包含"结论是谁写的"那两类：知识题和查表题的结论不走 plan，
 # 一律回 plan 等于逼它们重走一遍诊断流程，语义完全不对（T1 就是这么丢的回环）。
 ROUTE_CHECK = {"plan": "plan", "verify": "verify",

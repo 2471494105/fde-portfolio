@@ -13,12 +13,46 @@
 告警码为仿真实格式自编（E-xxx），非厂商官方文档原文。
 """
 
+import os
 import random
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 RNG = random.Random(42)
-START = datetime(2026, 11, 1, 0, 0, 0)
+
+# ── 数据时间轴锚点 ────────────────────────────────────────────────
+# 约束来源：评测题面大量使用相对时间词（「昨天」「最近 7 天」），种子若把日期
+#   写死，从锚点的第二天起「昨天」就查不到任何数据。DOC-117 §8 记过一次：
+#   锚点停在 2026-11-14，到 12-01 已差 17 天，模型按墙钟解释「昨天」时窗口全空。
+# 依据：锚点默认取「运行日 - 1」，使「昨天」恒有数据；要复现旧报告时用
+#   FDE_SEED_ANCHOR=2026-11-14 固定回历史锚点（生成出的 SQL 与旧版逐字节一致）。
+# 失效条件：题面若改用绝对日期（「11 月 5 号」那种），锚点必须固定成那个日期，
+#   不能再用 today-1——否则题面和数据会一起漂，用例永远对不上。
+_OLD_ANCHOR = date(2026, 11, 14)  # 历史种子最后一天（11-01 起 14 天）
+_ANCHOR = (
+    date.fromisoformat(os.environ["FDE_SEED_ANCHOR"])
+    if os.environ.get("FDE_SEED_ANCHOR")
+    else date.today() - timedelta(days=1)
+)
+SHIFT = _ANCHOR - _OLD_ANCHOR
+
+
+def T(s):
+    """把写死的历史时间戳平移到当前锚点。字符串或 datetime 都收。
+
+    为什么是"平移"而不是全改成 now() 表达式：种子是一份可 diff 的静态 SQL，
+    全改相对表达式之后就再也读不出「几号几点发生了什么」；平移保留原始编排
+    （同步标定、11-07 标定告警、11-08 误判陡增），只整体挪日期。
+
+    哪些**不**平移：install_date（设备安装日）、last_replaced_at（上次换灯日）、
+    「装机调试设定」那几条亮度记录——它们是历史事实，不是近期观测。
+    批次号 B20261105、工单号 WO-20261105-001 同理，是标识符不是时间。
+    """
+    dt = s if isinstance(s, datetime) else datetime.fromisoformat(str(s))
+    return dt + SHIFT
+
+
+START = T(datetime(2026, 11, 1, 0, 0, 0))
 DAYS = 14
 
 DEVICES = [
@@ -55,11 +89,15 @@ BAD_BATCH = "B20261105"  # CX-102 的问题批次
 #   tests/test_criterion_bindings.py 会红并指出"改判据或改种子，二者必居其一"。
 #   **没有做成"从证据现取"是有意的**：判据若从返回体里取真值，取不到时只能放过，
 #   那就会退化成假绿（I3 的老形态）。宁可让它在种子上硬绑、由测试看守。
+#
+# 时间走 T()：整体随锚点平移，但 0.42 与「标定告警→次日误判陡增」的相对位置
+# 不变。eval/trajectories.py 的 CRITERION_LITERALS["0.42"]["at"] 也随它动态算，
+# 不再写死 2026-11-07 08:30。
 CX104_CALIBRATIONS = [
-    (datetime(2026, 8, 12, 10, 0), 0.05),
-    (datetime(2026, 9, 20, 14, 0), 0.08),
-    (datetime(2026, 10, 26, 9, 30), 0.11),
-    (datetime(2026, 11, 7, 8, 30), 0.42),
+    (T(datetime(2026, 8, 12, 10, 0)), 0.05),
+    (T(datetime(2026, 9, 20, 14, 0)), 0.08),
+    (T(datetime(2026, 10, 26, 9, 30)), 0.11),
+    (T(datetime(2026, 11, 7, 8, 30)), 0.42),
 ]
 
 # 告警码字典（仿真实格式自编）
@@ -200,8 +238,8 @@ def main():
     # brightness 变更历史：CX-101 两次下调（典型的"治标"操作）
     bh = [
         ("CX-101", "2025-03-12 09:00:00", 85, "装机调试设定"),
-        ("CX-101", "2026-09-15 14:20:00", 80, "夜班误判升高，下调亮度"),
-        ("CX-101", "2026-10-20 10:05:00", 65, "误判持续，再次下调"),
+        ("CX-101", T("2026-09-15 14:20:00"), 80, "夜班误判升高，下调亮度"),
+        ("CX-101", T("2026-10-20 10:05:00"), 65, "误判持续，再次下调"),
         ("CX-102", "2025-05-20 09:00:00", 80, "装机调试设定"),
         ("CX-103", "2024-11-08 09:00:00", 78, "装机调试设定"),
         ("CX-104", "2024-08-15 09:00:00", 82, "装机调试设定"),
@@ -214,7 +252,7 @@ def main():
     cal_rows = []
     # 正常设备：8 月起约每 18 天一次，漂移在正常范围
     for dev in ["CX-101", "CX-102", "CX-103", "CX-105"]:
-        base = datetime(2026, 8, 1)
+        base = T(datetime(2026, 8, 1))
         for i in range(6):
             ts = base + timedelta(days=i * 18 + RNG.randrange(5), hours=RNG.randrange(9, 17))
             drift_mm = round(RNG.uniform(0.03, 0.16), 3)
@@ -238,11 +276,11 @@ def main():
 
     # alarm_events：CX-101 有光源寿命告警，CX-105 无告警（污染不报码）
     ae = [
-        ("2026-11-03 02:14:00", "CX-101", "E-202"),
-        ("2026-11-09 23:40:00", "CX-101", "E-202"),
-        ("2026-11-12 01:05:00", "CX-101", "W-502"),
-        ("2026-11-06 15:22:00", "CX-104", "E-301"),
-        ("2026-11-08 14:30:00", "CX-104", "E-301"),
+        (T("2026-11-03 02:14:00"), "CX-101", "E-202"),
+        (T("2026-11-09 23:40:00"), "CX-101", "E-202"),
+        (T("2026-11-12 01:05:00"), "CX-101", "W-502"),
+        (T("2026-11-06 15:22:00"), "CX-104", "E-301"),
+        (T("2026-11-08 14:30:00"), "CX-104", "E-301"),
     ]
     out.append("INSERT INTO alarm_events (ts, device_id, code) VALUES")
     out.append(",\n".join(f"({sql_str(r[0])}, {sql_str(r[1])}, {sql_str(r[2])})" for r in ae) + ";")
@@ -285,7 +323,7 @@ def main():
          "high", "更换1号工位光源后复测同批物料",
          "query_light_usage#cumulative_hours=8620",
          "seed-cx101-20261105", "处理中", "设备科",
-         "2026-11-05 09:30:00", "light_degradation"),
+         T("2026-11-05 09:30:00"), "light_degradation"),
     ]
     out.append("INSERT INTO work_orders (order_id, device_id, root_cause, severity, actions, "
                "evidence_refs, idempotency_key, status, assignee_group, created_at, "

@@ -104,6 +104,40 @@ def mut_readme_unit_tests(root: Path) -> list[str]:
     return ["README.md"]
 
 
+def mut_topology_dead_key(root: Path) -> list[str]:
+    """把 ROUTE_PLAN 里那条已经删掉的 finalize 死键加回去。
+
+    这就是 2026-12-02 拓扑闸第一次运行时抓到的真实形态：`route_after_plan` 的
+    return 已经改成 "verify"，但声明层面那条路还开着——谁把 return 改回去都不会红。
+    不变量 3（声明 == 实现）必须当场叫，否则它只是句口号。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "graph" / "build.py"
+    _mutate_text(
+        p,
+        r'(ROUTE_PLAN = \{"act": "act", "check": "check")',
+        lambda m: m.group(1) + ', "finalize": "finalize"',
+        "ROUTE_PLAN 加回 finalize 死键",
+    )
+    return ["fde-diagnosis-agent/app/graph/build.py"]
+
+
+def mut_axis_boundary_registry_back(root: Path) -> list[str]:
+    """把判据字面量登记册加回尺子轴——D-27 的原始形态。
+
+    `eval/criterion_literals.py` 不参与 judge()，改它不该动 grader_hash。
+    加回 GRADER_FILES，轴分界线闸必须当场叫；否则这份账本又会变成
+    "改一个时点就让基线不可比"。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "meta.py"
+    _mutate_text(
+        p,
+        r'(GRADER_FILES = \(\n    "eval/run_eval\.py",)',
+        lambda m: m.group(1) + '\n    "eval/criterion_literals.py",',
+        "把 criterion_literals 加回 GRADER_FILES",
+    )
+    return ["fde-diagnosis-agent/app/meta.py"]
+
+
 def mut_dual_ruler_reinstate(root: Path) -> list[str]:
     """给 I3 注回一组措辞尺：结构尺与措辞尺讲同一件事，必须红。
 
@@ -250,6 +284,22 @@ TABLE = [
         "stdout": "退化",
         "why": "引用夹具期望计数 +1：判据空转不能安静通过",
     },
+    {
+        "name": "graph_topology",
+        "gate": "fde-diagnosis-agent/scripts/check_graph_topology.py",
+        "args": [],
+        "touch": "mut_topology_dead_key",
+        "stdout": "死键",
+        "why": "ROUTE_PLAN 加回 finalize 死键：D-7 上一轮遗留的形态，声明与实现分叉必须当场红",
+    },
+    {
+        "name": "axis_boundary",
+        "gate": "fde-diagnosis-agent/scripts/check_axis_boundary.py",
+        "args": [],
+        "touch": "mut_axis_boundary_registry_back",
+        "stdout": "不变量3",
+        "why": "把判据字面量登记册加回尺子轴：D-27 的形态，不参与 judge() 的账本混进 grader_hash",
+    },
 ]
 
 _MUTATORS = {
@@ -260,6 +310,8 @@ _MUTATORS = {
     "mut_criteria_expect_stat": mut_criteria_expect_stat,
     "mut_render_items_dropped": mut_render_items_dropped,
     "mut_meta_neg_emptied": mut_meta_neg_emptied,
+    "mut_topology_dead_key": mut_topology_dead_key,
+    "mut_axis_boundary_registry_back": mut_axis_boundary_registry_back,
     "_mutate_broken": _mutate_broken,
 }
 

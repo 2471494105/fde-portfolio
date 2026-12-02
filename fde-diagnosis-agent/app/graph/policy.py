@@ -11,6 +11,7 @@
 **这一层不许 import `nodes`。** 依赖方向是 nodes → compose → io → policy。
 """
 
+import hashlib
 import os
 import re
 import time
@@ -135,6 +136,27 @@ def clamp_timeout(left, cap):
     if left is None:
         return cap
     return max(1.0, min(float(cap), float(left)))
+# 单个参数值超过这个长度就压成「前 12 字 + 4 位摘要」。
+#
+# 为什么必须压、又为什么不能整串压：`claims._sig_matches` 是拿模型抄来的值和
+# 候选值**逐字比**（子集匹配）。整串 hash 一旦落进 evidence，模型就再也抄不出
+# 原值，引用会整片断掉；而完全不压，`group_by` 的 5 维组合（37 字）会把指纹
+# 撑到一两百字。
+# 依据：当前唯一走压缩分支的是 `group_by`，合法取值共 31 种组合（5 个维度任选），
+# 12 字前缀 + 4 位摘要（65536）下碰撞率为 0；短值（`device_id`、`time_from`）
+# 全部原样保留，模型抄引用不受影响。
+# 失效条件：若某个参数的合法取值里出现"前 12 字相同、摘要也相同"的两项，两者会
+# 重新合成同一指纹；维度表扩到让前缀不再唯一时必须重算这个规则。
+_SIG_VALUE_MAX = 20
+
+
+def _sig_val(v):
+    s = str(v)
+    if len(s) <= _SIG_VALUE_MAX:
+        return s
+    return s[:12] + "~" + hashlib.blake2b(s.encode("utf-8"), digest_size=2).hexdigest()
+
+
 def _call_sig(args):
     """这次调用的参数指纹：`device_id=CX-104,group_by=defect`。
 
@@ -145,6 +167,13 @@ def _call_sig(args):
     指纹取自**参数**而不是序号，是因为参数是语义（模型记得住"按缺陷分组的
     那次"），序号是位置（跨轮必漂）。空值和 None 跳过，键排序，保证同一组
     参数永远得到同一个字符串——校验端要靠它做等值比较。
+
+    **整体不截断**（2026-12-02 改）。原来是 `sig[:79] + "…"`，而键按字母序排，
+    aspects / device_id / group_by 都在 time_from / time_to 前面——被切掉的
+    永远是时间窗。实测：`group_by=station,batch,defect_type,hour,day` 配两个不同
+    `time_from`，指纹长度都是 80、字符串完全相同，于是 `_same_call_evidence`
+    误判成同一次调用，工具不真跑、直接把旧窗口的结果还回去。
+    现在改为「长值逐项压缩、整体不截断」：键名全保留，时间窗完整，长度由值决定。
     """
     if not isinstance(args, dict):
         return ""
@@ -153,11 +182,8 @@ def _call_sig(args):
         v = args[k]
         if v is None or v == "":
             continue
-        parts.append(f"{k}={v}")
-    sig = ",".join(parts)
-    # 超长指纹会挤掉 payload 预算，又没人真能抄下来。截断并留省略号，
-    # 两边（payload 与校验）用同一条规则，所以仍能等值比较。
-    return sig if len(sig) <= 80 else sig[:79] + "…"
+        parts.append(f"{k}={_sig_val(v)}")
+    return ",".join(parts)
 # 有副作用的调用：重复调用本身就是被测行为，不能当成"同一次查询"复用。
 # 合并成 work_order 之后，"写"不再是一个工具名，而是 action=create 这个参数值，
 # 所以判定必须看参数——只看工具名会把 action=query 也当成写、跳过同参复用。

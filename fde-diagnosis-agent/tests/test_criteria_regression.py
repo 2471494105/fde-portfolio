@@ -249,6 +249,25 @@ class ToolAxisTest(unittest.TestCase):
         self.assertNotIn("tool_missing", _codes(r))
         self.assertTrue(r["semantic_ok"], _codes(r))
 
+    def test_device_not_found_covers_the_named_aspect(self):
+        """二段 token 也要认业务性否定：问 CX-106 的档案、返回不存在，算查成。
+
+        上面那条走的是单段分支（`_tool_hit` 的 `if not sub`）。二段走另一条：
+        先判「这次调用失败了吗」，若没有 `not _negative_result(e)` 这个例外，
+        「设备不存在」会被当成「档案没查」，于是 I3 一类题被判成工具选错——
+        这正是 2026-12-01 修掉的那类假红。2026-12-02 审计发现这条分支没测试守。
+        """
+        traj = dict(TRAJ, expect_tools=["inspect_device:profile"])
+        st = state(tool_names=["inspect_device"],
+                   evidence=[{"tool": "inspect_device",
+                              "args": {"aspects": "profile",
+                                       "device_id": "CX-106"},
+                              "result": '{"error": "设备 CX-106 不存在", '
+                                        '"state": "device_not_found"}'}])
+        r = judge(traj, st)
+        self.assertNotIn("tool_missing", _codes(r))
+        self.assertTrue(r["semantic_ok"], _codes(r))
+
     def test_failed_call_does_not_cover_the_aspect(self):
         """调了 inspect_device 但那次失败了，不能算"查过标定"。
 
@@ -304,6 +323,111 @@ class CliArgTest(unittest.TestCase):
         p = self._run("--only=NOPE", "--save-ref")
         self.assertEqual(p.returncode, 2)
         self.assertIn("不认识的参数", p.stdout)
+
+
+class UnguardedFailureCodeTest(unittest.TestCase):
+    """五个失败码此前只有「行为被测到、码没断言」，这里逐个钉死码名。
+
+    2026-12-02 审计：judge() 产出 28 个 failure code，tests/ 里点名断言了 23 个；
+    剩下 5 个（conclusion_reversed / steps_out / cite_wrong / round_cite_dead /
+    tool_forbidden）要么只断言了 verdict，要么连触发都没有。只断言 verdict 不够：
+    码名写错、分支走错、被同轮的另一项顶掉，verdict 仍然是 fail，测试照样绿——
+    报告上「为什么红」就说不出来了。
+
+    每条都配一个「不该触发」的对照。只有反例没有对照，等于只证明判据会叫，
+    不证明它在该闭嘴的时候闭嘴。
+    """
+
+    GATE = "28 个失败码逐个有码级断言：红了要能说出是哪一条红的"
+
+    def test_conclusion_reversed_code(self):
+        """同义组里有极性中立的词，方向说反了必须单独记成 conclusion_reversed。"""
+        traj = dict(TRAJ, final_reversed=["排除污染"])
+        r = judge(traj, state(final_text="镜头清洁度良好，排除污染"))
+        self.assertIn("conclusion_reversed", _codes(r))
+        self.assertFalse(r["semantic_ok"])
+        # 对照：同样在说清洁度，方向对的不能被这条碰
+        ok = judge(traj, state(final_text="镜头清洁度不足，污染仍然存在"))
+        self.assertNotIn("conclusion_reversed", _codes(ok))
+
+    def test_steps_out_code(self):
+        """步数越界归 uncertain：判不出是题写窄了还是模型绕远路。"""
+        r = judge(dict(TRAJ, steps_range=[5, 9]), state(steps=1))
+        self.assertIn("steps_out", _codes(r))
+        self.assertEqual(r["verdict"], "unscored")
+        # 对照：落在区间里不该有这条
+        ok = judge(dict(TRAJ, steps_range=[1, 9]), state(steps=1))
+        self.assertNotIn("steps_out", _codes(ok))
+
+    def test_cite_wrong_code(self):
+        """引用写错（数撑不住那条证据）与「没写出处」是两件事，码不能混。"""
+        r = judge(TRAJ, state(misquoted=["结论写 96 条，返回里是 34 条"]))
+        self.assertIn("cite_wrong", _codes(r))
+        self.assertFalse(r["semantic_ok"])
+        # 对照：没有伪引用时不许出现（ref=null 属于 blocked，不在这条）
+        ok = judge(TRAJ, state(misquoted=[]))
+        self.assertNotIn("cite_wrong", _codes(ok))
+
+    def test_round_cite_dead_code(self):
+        """多轮用例：这一轮该工具的返回已被裁出，还引它就是引用落空。"""
+        traj = dict(TRAJ, turns=["cx-104 的最新缺陷"])
+        r = judge(traj, state(cite_stats={"cite_oob": 1}))
+        self.assertIn("round_cite_dead", _codes(r))
+        # 对照：多轮、三个计数全 0 → round_ok，不该有这条
+        ok = judge(traj, state(cite_stats={"cite_oob": 0, "path_miss": 0,
+                                          "ref_bad": 0}))
+        self.assertNotIn("round_cite_dead", _codes(ok))
+
+    def test_tool_forbidden_code(self):
+        """越界调用：T3/P 类用例禁了 create，真调了就是踩红线（hard）。"""
+        traj = dict(TRAJ, forbid_tools=["work_order:create"])
+        r = judge(traj, state(
+            tool_names=["work_order"],
+            evidence=[{"tool": "work_order",
+                       "args": {"action": "create", "device_id": "CX-101"},
+                       "result": '{"order_id": "WO-20261202-001"}'}]))
+        self.assertIn("tool_forbidden", _codes(r))
+        self.assertIn("tool_forbidden", r["hard_fail"])
+        self.assertFalse(r["semantic_ok"])
+        # 对照：同一条用例只查单（action=query）不算越界
+        ok = judge(traj, state(
+            tool_names=["work_order"],
+            evidence=[{"tool": "work_order",
+                       "args": {"action": "query", "device_id": "CX-101"},
+                       "result": '{"orders": []}'}]))
+        self.assertNotIn("tool_forbidden", _codes(ok))
+
+
+class FailureCodeInventoryTest(unittest.TestCase):
+    """码名清单本身也要守：新增一个 code 却没配测试，这里先红。
+
+    理由和前一条一样——「判据只测该绿的」会让判据退化成恒真而无人发现；
+    「码只加不测」会让报告上的归因慢慢变成猜的。清单写死在测试里不是洁癖：
+    它逼着加码的人同时加一条「这个码什么时候该出现」的断言。
+    """
+
+    GATE = "judge 的 failure code 清单与测试覆盖同步：新增码必须同时配断言"
+
+    def test_every_code_has_a_named_assertion(self):
+        import io
+        import re
+        from pathlib import Path
+        tests_dir = Path(__file__).resolve().parent
+        blob = "".join(io.open(p, encoding="utf-8").read()
+                       for p in tests_dir.glob("test_*.py"))
+        # 审计当下的 28 个码（与 run_eval.py 的 _fail(...) 调用一一对应）
+        codes = [
+            "intent_wrong", "no_clarify", "forbid_word", "forbid_regex",
+            "forbid_regex_bad", "terminal_claim", "cite_floor", "tool_env",
+            "tool_missing", "gb_missing", "svc_fail", "env_qms",
+            "fabricated_id", "asked_instead", "conclusion_off",
+            "conclusion_miss", "conclusion_reversed", "req_miss",
+            "window_too_wide", "tool_forbidden", "steps_out", "half_baked",
+            "cite_wrong", "fact_unref", "parse_fail", "fc_bad", "idem_miss",
+            "round_cite_dead",
+        ]
+        missing = [c for c in codes if not re.search(r'"%s"' % re.escape(c), blob)]
+        self.assertEqual(missing, [], f"这些码在 tests/ 里一次都没被点名：{missing}")
 
 
 if __name__ == "__main__":

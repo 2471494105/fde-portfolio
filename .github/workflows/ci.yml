@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1041 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1051 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1041 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1051 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -115,6 +115,39 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/prove_gates.py
+
+  # 判据变异闸：把 judge() 的每处判据真弄坏一次，看单测会不会叫（2026-12-02 加）。
+  # 和 grader job 里的 prove_gates 不是一回事：那个测"闸的红绿"，这个测"判据本身
+  # 有没有测试守着"。加它的直接原因：2026-12-02 审计发现这份表已有两条锚点随源码
+  # 重构失效（HASH_SCHEME 从 lf-v1 升到 lf-v2、_call_succeeded 那行加了
+  # `and not _negative_result(e)`），而它不在任何自动路径上——烂了只显示成"跳过 2 个"，
+  # 读起来像"不严重"。锚点过期 = 这条变异体不存在 = 判据少一个守卫。
+  # 两步：先秒级验锚点（表过期立刻失败），再全量跑（13 个变异体，每个跑一次单测）。
+  criteria-mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fde-diagnosis-agent/requirements.txt
+      - name: install
+        run: python -m pip install -r requirements.txt
+      - name: 锚点是否仍存在（表过期即失败）
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_criteria_mutants.py --verify-anchors
+      - name: 13 个变异体逐个跑（每个都必须被杀死）
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_criteria_mutants.py
 
   # 文档索引闸：标题篇数 / 表格行数 / docs 里的文件数，三方必须一致。
   # 为什么值得单独一个 job：索引唯一的职责是回答「哪篇能信」，而它骗过一次人

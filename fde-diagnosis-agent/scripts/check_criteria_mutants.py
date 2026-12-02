@@ -10,6 +10,13 @@
     python -X utf8 scripts/check_criteria_mutants.py               # 全跑
     python -X utf8 scripts/check_criteria_mutants.py --list        # 只列
     python -X utf8 scripts/check_criteria_mutants.py --only group  # 名字含 group 的
+    python -X utf8 scripts/check_criteria_mutants.py --verify-anchors  # 只验表是否过期（秒级，CI 用）
+
+2026-12-02 加的 `--verify-anchors` 解决一个真实事故：这份表里两条锚点早已
+随源码重构失效（HASH_SCHEME 从 lf-v1 升到 lf-v2、_call_succeeded 那行加了
+`and not _negative_result(e)`），但因为它不进 CI，没人跑，烂了没声音——全跑时
+只显示「跳过 2 个」，读起来像「不严重」。锚点过期等于这条变异体不存在，
+判据就少一个守卫。所以拆出一个不跑测试的秒级模式，供 CI 每 push 检查一次。
 
 判读
     基线必须是 "OK"。"杀死"= 改坏后测试变红，这是想要的；
@@ -51,8 +58,8 @@ MUTANTS = [
      "semantic_ok 删掉工具格式错那一项"),
     ("eval/trials.py", "    scope_bad = scope_issues(reports, len(order))",
      "    scope_bad = []", "聚合范围判据恒空"),
-    ("app/meta.py", 'HASH_SCHEME = "lf-v1"', 'HASH_SCHEME = "bytes-v0"',
-     "指纹退回不归一化 CRLF"),
+    ("app/meta.py", 'HASH_SCHEME = "lf-v2"', 'HASH_SCHEME = "lf-v1"',
+     "指纹方案号退回 lf-v1（旧口径，报告分不出「算法换了」）"),
     # ── 三态与半成品 ──────────────────────────────────────────
     ("eval/run_eval.py",
      '_UNSCORED_OWNERS = ("env", "case", "scorer", "uncertain")',
@@ -76,14 +83,33 @@ MUTANTS = [
      "    return True",
      "只查档案也算按工位聚合过（假绿）"),
     ("eval/run_eval.py",
+     "        if _call_succeeded(e) is False and not _negative_result(e):",
      "        if _call_succeeded(e) is False:",
-     "        if False:",
-     "调用报错也照 args 记账（旧 I3 形态）"),
+     "二段 token 不认业务性否定（问不存在的设备被判「工具没查成」）"),
 ]
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def verify_anchors(picked):
+    """只查锚点：每个 old 片段必须在对应文件里恰好出现 1 次。
+
+    不跑测试，秒级。锚点过期 = 这条变异体已经不存在，但它不会报错，
+    只会被记成「跳过」——所以需要一个便宜的方式在每次 push 时发现它。
+    返回 [(说明, 原因)]，空列表表示全部有效。
+    """
+    bad = []
+    for rel, old, _new, desc in picked:
+        path = ROOT / rel
+        if not path.exists():
+            bad.append((desc, f"文件不存在：{rel}"))
+            continue
+        n = path.read_text(encoding="utf-8").count(old)
+        if n != 1:
+            bad.append((desc, f"锚点出现 {n} 次（应为 1）：{old.strip()[:60]}"))
+    return bad
 
 
 def run_tests():
@@ -116,12 +142,26 @@ def main(argv):
     ap = argparse.ArgumentParser(description="判据变异探针")
     ap.add_argument("--list", action="store_true", help="只列变异体，不执行")
     ap.add_argument("--only", default="", help="只跑说明里含该片段的变异体")
+    ap.add_argument("--verify-anchors", action="store_true",
+                    help="只验证锚点是否仍唯一存在（不跑测试，秒级）")
     args = ap.parse_args(argv)
 
     picked = [m for m in MUTANTS if not args.only or args.only in m[3]]
     if not picked:
         print(f"没有说明含 '{args.only}' 的变异体")
         return 2
+
+    if args.verify_anchors:
+        bad = verify_anchors(picked)
+        if bad:
+            print("!! 锚点失效：变异表已过期（源码改过，表没跟上）")
+            for desc, why in bad:
+                print(f"  - {desc}：{why}")
+            print("   修法：把 old 片段换成当前源码里的原文；语义变了就改说明。")
+            print("   不修 = 这条变异体不存在，判据少一个守卫。")
+            return 1
+        print(f"锚点全部有效：{len(picked)} 个，各出现 1 次")
+        return 0
 
     if args.list:
         for rel, _, _, desc in picked:
@@ -155,7 +195,7 @@ def main(argv):
             text = originals[path].decode("utf-8")
             if text.count(old) != 1:
                 skipped.append((desc, text.count(old)))
-                print(f"  跳过  {desc}：锚点出现 {text.count(old)} 次")
+                print(f"  过期  {desc}：锚点出现 {text.count(old)} 次（表过期，这条变异体等于不存在）")
                 continue
             try:
                 path.write_bytes(text.replace(old, new).encode("utf-8"))

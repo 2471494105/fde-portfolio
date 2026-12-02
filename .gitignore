@@ -56,6 +56,17 @@ fde-diagnosis-agent/eval/report_eval.json
 # 四轴全换：code d941870b566b / grader 73e5d41856cb / cases 63ee3baef14d / seed 2822fbbb87d9。
 # 旧的 2230（a380d4b）继续留在库里当历史对照，不删索引——它证明那一版跑过 27/27。
 !fde-diagnosis-agent/eval/report_20261202_1852_5d9cd64.json
+# 2026-12-02 21:15 换基线：D-39 四项收口后重跑（工具轴分两级、两套拆分、诊断轴补登），
+# 四轴 code 79c29570c332 / grader 8325a1d175bc / cases f78528a98564 / seed 2822fbbb87d9。
+# 1852 那份**留在索引里**：README 与报告台账都按文件名引它当历史对照，删了索引 CI 上就是 404。
+#
+# 上一轮的教训（这次 CI 当场红了两个 job）：numbers 与 grader 两个 job 都靠
+# `latest_report()` 取"最新报告"现算期望值。1852 是当时唯一入库的一份，所以 CI 拿着
+# 旧基线去核新 README，12 条全报"不符"；变异表那条 readme_numbers 的控制组也一起红。
+# 换基线的动作因此固定成三步：① 放行新报告；② 提交它；③ 本地跑一遍
+# `check_readme_numbers.py` 与 `prove_gates.py`——**只看本机绿是不够的：本机有未入库的
+# 报告，CI 没有**。
+!fde-diagnosis-agent/eval/report_20261202_2115_3e730bf.json
 # k=3 的另外两轮（2026-12-01 深夜，DOC-114）：只作「三轮对照」的证据，不是基线。
 # 放子目录还有一个硬理由：check_readme_numbers.py 只认 eval/report_2*.json，
 # 留在根目录会被当成「最新报告」，把 README 里 1926 的数字全判成不符。

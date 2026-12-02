@@ -39,6 +39,11 @@ fde-rag-demo/
 fde-diagnosis-agent/eval/report_*.json
 fde-diagnosis-agent/eval/history.jsonl
 fde-diagnosis-agent/eval/report_eval.json
+# 巡检日志（`logs/patrol_YYYYMMDD.log`）：运行产物，每跑一次写一份。
+# 2026-12-02 补：这一类从一开始就没被挡，只是没人在意，`git status` 常年多一行 `?? logs/`。
+# 挡掉它不影响可追溯——巡检结论落进 `eval/health_daily.log`（已被上面规则挡着，只在本机），
+# 台账里引自检结论时按 `eval/报告状态.md` 的登记去本机取。
+fde-diagnosis-agent/logs/
 # 例外：README 点名的基线报告必须入库（2026-12-01 定）。
 # 理由：README 写着「每个数字都能在报告里核对」，而报告被上面那条忽略了——
 # 点进去是 404，这句话就是假的。只放行被点名的那一份，不是整个目录：

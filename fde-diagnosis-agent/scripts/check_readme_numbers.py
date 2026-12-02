@@ -48,6 +48,33 @@ def flat(text):
     return re.sub(r"\s+", "", text)
 
 
+def declared_baseline():
+    """README 里**点名**的那份基线报告（第一次出现的 report_…json）。
+
+    2026-12-02 21:30 实测的坑：`eval/trials.py --n=3` 的三轮各写一份完整报告
+    `report_<ts>_<commit>.json` 到 `eval/` 根目录，命名与手工全量**一模一样**。
+    于是三份 k=3 轮次报告按字典序成了"最新报告"，首页的 370.0 s / 13.7 s/条
+    被第 3 轮的 397 s / 14.7 s/条顶掉，闸报红——而 README 一个字都没错。
+
+    修法不是再加一串后缀黑名单（`_only` / `_cap` 已经各踩一次），而是换口径：
+    **README 自己点名了哪份，就核哪份**。首页写「这一组数字属于哪次跑」这件事
+    本来就在正文里明说，闸按声明取数，才不会因为目录里多了一次跑就翻脸。
+
+    退路：README 没点名或点名的文件不在库里，才回到"扫最新"的老逻辑。
+    失效条件：若 README 声明了一份已被替换的旧基线，这道闸不会报——那是
+    `eval/报告状态.md` 的登记与人工复核管的，不是这里能判的。
+    """
+    for readme in (ROOT_README, SUB_README):
+        try:
+            text = readme.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        m = re.search(r"report_2[0-9]{7}_[0-9]{4}_[0-9a-f]{7,}\.json", text)
+        if m and (ROOT / "eval" / m.group(0)).is_file():
+            return ROOT / "eval" / m.group(0)
+    return None
+
+
 def latest_report():
     # `--only` 验证跑的命名是 `report_YYYYMMDD_HHMM_<commit>_only.json`，它只跑
     # 一两条用例，汇总口径与全量不同。2026-12-02 实测：跑完 `--only=H1` 后，
@@ -61,7 +88,13 @@ def latest_report():
     # 排除 `_only` 与 `_cap`：前者是单条验证跑，后者是能力套（另一套口径，
     # 且当前为空——空的更不该冒充"最新全量"）。D-36 拆两套时漏了这一处，
     # 2026-12-02 的 `report_*_cap.json` 按字典序成了"最新报告"，首页 15/15
-    # 会被一份 0 条报告顶掉。同一类漏洞第二次出现，所以这里一次写清两种后缀。
+    # 会被一份 0 条报告顶掉。
+    # 第三次（2026-12-02 21:30）：k=3 的三轮报告命名与手工全量相同，同样会顶掉
+    # 首页数字。三次同类问题说明黑名单这条路走不通，所以先看 README 点名的那份
+    # （见 `declared_baseline`），扫最新只当退路。
+    declared = declared_baseline()
+    if declared is not None:
+        return declared, json.loads(declared.read_text(encoding="utf-8"))
     cands = sorted(
         p for p in (ROOT / "eval").glob("report_2*.json")  # 只认 report_YYYYMMDD_HHMM
         if "_only" not in p.stem and "_cap" not in p.stem

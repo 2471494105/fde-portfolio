@@ -269,6 +269,44 @@ def mut_state_field_dup_owner(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/app/graph/state.py"]
 
 
+def mut_axis_completeness_d40_back(root: Path) -> list[str]:
+    """把 mock_qms/server.py 从行为轴里删掉——就是 D-4 没修的那个状态。
+
+    它决定 W3 的建单判决（幂等键含不含日期、去重 WHERE 的状态黑名单、
+    返回体 code 那套 200+业务码陷阱），删掉这一行之后，改它四个指纹一格不动。
+    轴完整性闸必须当场点名，否则这道闸等于没装。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "meta.py"
+    _mutate_text(p, r'\n    "mock_qms/server\.py",', "",
+                 "把 mock_qms/server.py 从 BEHAVIOR_FILES 删掉")
+    return ["fde-diagnosis-agent/app/meta.py"]
+
+
+def mut_axis_whitelist_reason_blank(root: Path) -> list[str]:
+    """把白名单里一条理由清空——"懒得写"是白名单腐化的起点。
+
+    判据 2 守的只有「非空」，拦不住「写得漂亮但不对」。这个上限写在
+    check_axis_completeness.py 的局限里；但「连写都不写」必须拦。
+    """
+    p = root / "fde-diagnosis-agent" / "scripts" / "check_axis_completeness.py"
+    _mutate_text(p, r'"app/ds/base\.py":\n(?:        "[^"]*",?\n)+',
+                 '"app/ds/base.py": "",\n', "清空白名单理由")
+    return ["fde-diagnosis-agent/scripts/check_axis_completeness.py"]
+
+
+def mut_axis_whitelist_phantom(root: Path) -> list[str]:
+    """往白名单塞一条永远走不到的路——白名单变成垃圾桶。
+
+    判据 3 守的是"白名单不许当仓库"：进了白名单的文件必须真的在评测链上，
+    否则它挡住的是一条不存在的路径，而真正的漏项仍在链上没人管。
+    """
+    p = root / "fde-diagnosis-agent" / "scripts" / "check_axis_completeness.py"
+    _mutate_text(p, r"(OFF_AXIS = \{\n)",
+                 lambda m: m.group(1) + '    "app/ghost.py": "永远不用，先记着",\n',
+                 "白名单加一条不存在的路径")
+    return ["fde-diagnosis-agent/scripts/check_axis_completeness.py"]
+
+
 def _mutate_broken(root: Path) -> list[str]:
     """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
     return []
@@ -377,6 +415,30 @@ TABLE = [
         "stdout": "一个字段两个归属",
         "why": "reset 表里也塞进 device_id：两个机制都在管同一字段，判据 2 必须红",
     },
+    {
+        "name": "axis_completeness_d4",
+        "gate": "fde-diagnosis-agent/scripts/check_axis_completeness.py",
+        "args": [],
+        "touch": "mut_axis_completeness_d40_back",
+        "stdout": "不变量1",
+        "why": "把 mock_qms/server.py 从行为轴删掉：D-4 没修的状态，链上文件无归属必须红",
+    },
+    {
+        "name": "axis_completeness_reason",
+        "gate": "fde-diagnosis-agent/scripts/check_axis_completeness.py",
+        "args": [],
+        "touch": "mut_axis_whitelist_reason_blank",
+        "stdout": "不变量2",
+        "why": "清空白名单里的理由：白名单不许空着进",
+    },
+    {
+        "name": "axis_completeness_phantom",
+        "gate": "fde-diagnosis-agent/scripts/check_axis_completeness.py",
+        "args": [],
+        "touch": "mut_axis_whitelist_phantom",
+        "stdout": "不变量3",
+        "why": "往白名单塞一条不存在的路径：白名单不许变成垃圾桶",
+    },
 ]
 
 _MUTATORS = {
@@ -392,6 +454,9 @@ _MUTATORS = {
     "mut_state_field_unregistered": mut_state_field_unregistered,
     "mut_understand_drops_key": mut_understand_drops_key,
     "mut_state_field_dup_owner": mut_state_field_dup_owner,
+    "mut_axis_completeness_d40_back": mut_axis_completeness_d40_back,
+    "mut_axis_whitelist_reason_blank": mut_axis_whitelist_reason_blank,
+    "mut_axis_whitelist_phantom": mut_axis_whitelist_phantom,
     "_mutate_broken": _mutate_broken,
 }
 

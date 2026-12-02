@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 958 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 979 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 958 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 979 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -162,6 +162,19 @@ jobs:
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_state_fields.py
 
+      # 轴完整性闸（2026-12-02，D-4）：评测链（run_eval + mock_qms）的 import 闭包里，
+      # 每个 .py 必须在四轴之一，或在带理由的 OFF_AXIS 白名单里；未登记即红。
+      # 起因：`mock_qms/server.py` 决定 W3 的建单判决却不在任何轴里——改了它，
+      # 四个指纹一格不动，报告继续声称「与旧基线可比」。同一形状还有
+      # `app/ds/__init__.py`：七个源在轴里，选源那个开关在轴外。
+      # 白名单三条约束（不空理由 / 必须在链上 / 轴上文件必须存在）都由它自己判。
+      # 纯 AST + import app/meta（只依赖标准库），与 axis boundary 同 job。
+      - name: axis completeness
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_axis_completeness.py --verbose
+
   # 数字闸：README 里每一个能机器复算的数，都从报告 / 目录 / 测试里现算再比对。
   # 为什么值得单独一个 job：2026-12-01 一天之内首页被写错五次——26 条用例（实为 27）、
   # 603 条单测（实为 800）、8 个工具（实为 4 个）、67 个白送词（实为 60）、11 条已知限制
@@ -189,10 +202,10 @@ jobs:
           PYTHONUTF8: "1"
         run: python scripts/check_readme_numbers.py
 
-  # 闸的门面：43 个 check_/verify_ 脚本，每个都必须有非零出口，且要能说清"怎么被证明会红"。
+  # 闸的门面：49 个 check_/verify_ 脚本，每个都必须有非零出口，且要能说清"怎么被证明会红"。
   # 为什么值得单独一个 job：单测、契约、判据、索引、数字五关都在看"结果对不对"，
   # 没有一关在看"闸本身还是不是闸"。节点 3 就是这么发现 3 个脚本算完只 print 的。
-  # 它不做什么：默认不判「没进变异表」为红（44 个里 5 个有条目，--strict 才红），
+  # 它不做什么：默认不判「没进变异表」为红（49 个里 10 个有条目，--strict 才红），
   # 只列清单；不报"单测是否间接跑到"，名字对不上，静态看不出来就别猜。纯标准库、无依赖，一秒。
   gates:
     runs-on: ubuntu-latest

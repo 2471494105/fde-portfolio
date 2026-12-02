@@ -29,6 +29,30 @@ from eval import run_eval
 from mock_qms import server
 
 
+def _drop_insert_block(text, table):
+    """删掉 `INSERT INTO <table>` 那一条语句，返回 (新文本, 删掉的行数)。
+
+    只做文本层面的整段移除，不解析 SQL。为什么整段删而不是删含 `WO-` 的那一行：
+    那条 INSERT 是多行的，只删一行会留下半条语句——合成语料如果自己就是坏的，
+    "闸在坏语料上会响"这条结论也就不干净了。这份语料只喂给标识搜索，
+    不执行，所以删完不必可执行，但要结构完整。
+    """
+    out, dropped, inside = [], 0, False
+    opener = f"INSERT INTO {table}"
+    for line in text.splitlines(keepends=True):
+        if not inside and line.strip().startswith(opener):
+            inside = True
+            dropped += 1
+            continue
+        if inside:
+            dropped += 1
+            if line.rstrip().endswith(");"):
+                inside = False
+            continue
+        out.append(line)
+    return "".join(out), dropped
+
+
 # ── 修复②之后的历史用例适配 ─────────────────────────────────────────────
 # 8 个工具合成 4 个之后，这份用例里上百处证据仍按旧工具名 + 扁平结构写着。
 # 它们测的是校验逻辑（值比对、items 配对、失败码、回环），不是工具层形状，
@@ -4320,10 +4344,23 @@ class SeedCoverageGateTest(unittest.TestCase):
         self.assertGreater(n_ids, 0, "一个标识都没扫到 = 闸没生效，不是万事大吉")
 
     def test_gate_fires_on_seed_before_work_orders(self):
-        bak = "002_data.sql.bak_before_wo_seed"
-        if not (ROOT / "data" / "seed" / bak).exists():
-            self.skipTest("备份不入库，缺这份快照时跳过反向验证")
-        missing, _doc_only, _n, deps = self.mod.check(bak)
+        # 2026-12-02：原来读 data/seed/002_data.sql.bak_before_wo_seed。
+        # 那份快照不入库，CI 上这条只能 skip——于是"补 WO 之前的种子会被这道闸报红"
+        # 这句在流水线上无人看守（D-35）。改成现合成：拿真种子，把 work_orders
+        # 那条 INSERT 整段删掉，就是"补种子之前"的样子。
+        # 好处是快照不再是一份会随主文件演进而悄悄过期的副本；代价是这段合成
+        # 逻辑本身要知道种子长什么样——找不到那条 INSERT 就判红，不静默跳过。
+        src = (ROOT / "data" / "seed" / "002_data.sql").read_text(encoding="utf-8")
+        stripped, n_dropped = _drop_insert_block(src, "work_orders")
+        self.assertGreater(n_dropped, 0,
+                           "种子里找不到 work_orders 的 INSERT：合成逻辑要跟着改，别让它静默变成空语料")
+        self.assertNotIn("WO-", stripped, "合成失败：删掉之后不该还留着 WO-")
+
+        with tempfile.TemporaryDirectory() as td:
+            snapshot = Path(td) / "002_data.sql"
+            snapshot.write_text(stripped, encoding="utf-8")
+            missing, _doc_only, _n, deps = self.mod.check(str(snapshot))
+
         self.assertIn("WO-", missing, "补种子之前 WO- 根本不存在，这道闸必须报红")
         self.assertEqual({c for c, _f in deps["WO-"]}, {"W1", "W3", "W4"},
                          "报红时要能指认是哪几条用例在依赖它")

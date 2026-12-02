@@ -69,7 +69,13 @@ def seed_files(only=None):
     验这道闸在真缺东西时会不会响。正常跑不传它。
     """
     if only:
-        p = SEED_DIR / only
+        # only 可以是 SEED_DIR 里的文件名，也可以是绝对路径（2026-12-02 起）：
+        # 反向验证原来靠 data/seed/002_data.sql.bak_before_wo_seed 这份不入库的
+        # 快照，CI 上永远 skip。改成"测试里现合成一份没有 WO- 的种子"之后，
+        # 语料活在临时目录里，读不到就返回空列表，让调用方判红而不是静默通过。
+        p = Path(only)
+        if not p.is_absolute():
+            p = SEED_DIR / only
         return [p] if p.exists() else []
     return sorted(p for p in SEED_DIR.glob("*.sql") if ".bak_" not in p.name)
 

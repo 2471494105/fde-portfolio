@@ -1,6 +1,7 @@
 # 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1069 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
-# 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
+# 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
+# 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
 name: ci
 
@@ -33,6 +34,56 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
+
+  # 真库闸：整套用例在"有一个活的 PostgreSQL"的前提下再跑一遍（2026-12-02，D-35）。
+  # 为什么不是给 unittest job 加 PG：单测保持 hermetic 是这套测试的设计前提，
+  # 那两条 `PG 不可用就 skip` 的用例在那个 job 里 skip 是有意的；这条 job 负责回答
+  # 另一个问题——连上真库之后，它们到底绿不绿。两个答案要分开看，不能拿一个盖另一个。
+  # 判重两条之所以必须用真库：Dedupe 的全部内容就是 `ON CONFLICT DO NOTHING` + RETURNING，
+  # 换成内存替身，验的是替身的判重，不是 Postgres 的判重——假库永远告诉你判重成功。
+  # 种子反向验证不需要库，它在这里一起跑只是"整套再跑一遍"的副作用。
+  # skip 数必须为 0：`OK (skipped=3)` 看起来像"绿"，实际是三条没人看守。
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fde_rag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fde-diagnosis-agent/requirements.txt
+      - name: install
+        run: python -m pip install -r requirements.txt
+      - name: 单测（连真库，skip 数必须为 0）
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+          FDE_PG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -q 2>&1 | tee /tmp/unittest.log
+          if grep -q "skipped=" /tmp/unittest.log; then
+            echo "!! 真库已经在了，仍有 skip —— 每条 skip 要么修好，要么在账本里点名写清理由"
+            grep -n -A3 "skipped" /tmp/unittest.log || true
+            exit 1
+          fi
 
   # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1069 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。

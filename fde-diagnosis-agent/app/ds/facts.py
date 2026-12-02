@@ -65,6 +65,39 @@ FACT_KEYS = (
 VALID_FROM_BASIS = ("ingested", "effective")
 DEFAULT_BASIS = "ingested"
 
+# close_reason 的登记册。一个原因一个标签，每个标签自带一条可机器判的断言。
+#
+# 为什么必须登记而不是随手写字符串：`superseded` 的语义是"我被同一键的新值
+# 取代了"，因此它**必须**有后继行的 `supersedes` 指回自己。一旦有人把别的
+# 关闭情形也写成 `superseded`，报告就会说"版本链完好"，而实际上那个键根本
+# 没有后继——这是 D-19 那条断链的形状。
+#
+# `orphan:unknown` 是存量专用：它承认"这行被关了，但为什么关已经不可考"。
+# 新写入**禁止**用它（`sync()` 走 plan 产出，plan 只会给 superseded 与
+# deleted:*）。留这个标签是为了让历史数据能如实标注，而不是逼人去编一个
+# 看起来像成因的值——编出来的原因比空着更坏。
+CLOSE_REASON_EXACT = {
+    "superseded": "被同一键的新值取代；必须有后继行的 supersedes 指回本行",
+}
+# 带冒号的才做前缀匹配：冒号是"这一族 + 具体原因"的分隔符。
+# `superseded` 不进前缀表——放开前缀就等于承认 `superseded2` 也是合法原因，
+# 而它没有任何判据能判（"我去取代了谁"这件事没人查得动）。
+CLOSE_REASON_PREFIXES = {
+    "deleted:": "L-1 判删；关而不开是正确语义，冒号后接删除原因",
+    "orphan:": "存量遗留：关而不开且成因不可考（只用于历史数据，新写入禁止）",
+}
+
+
+def close_reason_ok(reason):
+    """这个 close_reason 在登记册里吗？空值不算合法（关就得说为什么关）。"""
+    r = str(reason or "")
+    if not r:
+        return False
+    if r in CLOSE_REASON_EXACT:
+        return True
+    return any(r.startswith(p) for p in CLOSE_REASON_PREFIXES)
+
+
 
 def fact_value(v):
     """把库里的值转成能放进 jsonb 的形态。

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.ds.facts import (  # noqa: E402
     FACT_KEYS,
     blank_cells,
+    close_reason_ok,
     fact_hash,
     fact_value,
     plan_facts,
@@ -131,6 +132,36 @@ class PlanFactsTest(unittest.TestCase):
     def test_basis_is_carried_on_every_open(self):
         plan = plan_facts({}, rows_to_facts([DEVICE_ROW]), basis="effective")
         self.assertTrue(all(o["valid_from_basis"] == "effective" for o in plan["opens"]))
+
+
+class CloseReasonRegistryTest(unittest.TestCase):
+    """close_reason 的登记册：一个原因一个标签，认不出来的就是错。
+
+    这条判据存在的理由：`superseded` 自带一条断言（必须有后继指回），
+    所以一旦有人把"关而不开"也写成 `superseded`，报告会说版本链完好。
+    登记册不阻止人写错值，但能让错值**当场不被承认**。
+    """
+
+    def test_superseded_is_registered(self):
+        self.assertTrue(close_reason_ok("superseded"))
+
+    def test_deleted_prefix_is_registered(self):
+        self.assertTrue(close_reason_ok("deleted:event:upstream_purge"))
+        self.assertTrue(close_reason_ok("deleted:"))
+
+    def test_orphan_prefix_is_registered(self):
+        """存量专用标签：承认"说不出成因"，好过编一个像成因的值。"""
+        self.assertTrue(close_reason_ok("orphan:no_successor"))
+
+    def test_empty_reason_is_not_registered(self):
+        """关了就得说为什么关，空串不是一种原因。"""
+        self.assertFalse(close_reason_ok(""))
+        self.assertFalse(close_reason_ok(None))
+
+    def test_invented_reason_is_not_registered(self):
+        for r in ("supersede", "SUPERSEDED", "batch_reload", "superseded2"):
+            with self.subTest(r=r):
+                self.assertFalse(close_reason_ok(r))
 
 
 class PlanIssuesTest(unittest.TestCase):

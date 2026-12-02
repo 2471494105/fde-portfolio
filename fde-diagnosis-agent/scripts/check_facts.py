@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT))
 from app.ds.facts import (  # noqa: E402
     FACT_KEYS,
     blank_cells,
+    close_reason_ok,
     fact_hash,
     fact_value,
     plan_facts,
@@ -217,6 +218,18 @@ def sync(prod, sbx, tenant=SELFTEST_TENANT, source=SOURCE):
         current = read_current(prod, tenant)
         plan = plan_facts(current, incoming, tenant=tenant, source=source,
                           retire_entities=retire_entities)
+
+        # 落库前先自证：plan 自相矛盾就一行都不写。
+        #
+        # 这条闸原来只在自检里跑（`plan_issues` 进 step 结果），落库路径不查。
+        # 于是"关了旧行但没开新行"这种 plan 照样能写进库，写出来的正是
+        # D-19 抓到的那种行：`close_reason='superseded'` 却没有任何后继指回它。
+        # 一旦落库，事后只能靠扫描发现，而扫描本身可能只覆盖自检租户。
+        # 在写入点拒绝，比在事后找它便宜得多。
+        bad = plan_issues(plan)
+        if bad:
+            raise RuntimeError(
+                "事实同步被拒绝：决策自相矛盾，一行都没写 —— " + "；".join(bad))
 
         for c in plan["closes"]:
             # valid_to IS NULL 条件不能省：重复关同一条会让时间窗变成负的
@@ -418,11 +431,26 @@ def prod_chain_audit(prod, tenant):
         "count(*) FILTER (WHERE close_reason = 'superseded') AS sup, "
         "count(*) FILTER (WHERE supersedes IS NOT NULL) AS has_sup "
         "FROM facts.device_fact WHERE tenant = %s", (tenant,)).fetchone()
+    # close_reason 登记册核对。写成未登记就红，是因为一个没登记的原因
+    # 既进不了任何判据、也不会被任何报告读到——它等于「关闭了，但没人知道为什么」。
+    reasons = prod.execute(
+        "SELECT close_reason AS r, count(*) AS n FROM facts.device_fact "
+        "WHERE tenant = %s AND close_reason IS NOT NULL GROUP BY 1 ORDER BY 1",
+        (tenant,)).fetchall()
+    reasons = {r["r"]: r["n"] for r in reasons}
+    unregistered = {k: v for k, v in reasons.items() if not close_reason_ok(k)}
+    # orphan:* 是"已如实标注的缺口"，不是错误：不红，但必须能被读出来。
+    # 单独计数，是为了让"检查绿了"与"这里有一条谁也说不出成因的关闭"
+    # 能同时被看到——绿表示没谎报，不表示没缺口。
+    orphan_n = sum(v for k, v in reasons.items() if k.startswith("orphan:"))
     return {
         "tenant": tenant,
         "rows": total["n"],
         "superseded_total": total["sup"],
         "supersedes_links": total["has_sup"],
+        "close_reasons": reasons,
+        "unregistered_reasons": unregistered,
+        "orphan_n": orphan_n,
         "multi_current": [
             {"entity_id": r["entity_id"], "fact_key": r["fact_key"], "rows": r["n"]}
             for r in cur],
@@ -438,7 +466,7 @@ def prod_chain_audit(prod, tenant):
         "old_closed": not cur,
         "new_supersedes_old": not orphan,
         "view_single_row": not view_multi,
-        "ok": not (cur or orphan or view_multi),
+        "ok": not (cur or orphan or view_multi) and not unregistered,
     }
 
 
@@ -898,12 +926,20 @@ def main(argv=None) -> int:
     if prod_chain["orphan_closed"]:
         first = prod_chain["orphan_closed"][0]
         same = sum(1 for r in prod_chain["orphan_closed"] if r["cur_value_same"])
-        tail = (f"；其中 {same} 条的同键当前值与它相同（更像整批重灌被标成 superseded，"
-                "不是丢了一次改值指针）") if same else ""
+        tail = (f"；其中 {same} 条的同键当前值与它相同（值与关闭前一致，"
+                "不是一次改值丢了指针）") if same else ""
         issues.append(
             f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['orphan_closed'])} 条"
             f" superseded 行没有后继指回（如 {first['entity_id']}.{first['fact_key']} id={first['id']}）："
             f"旧值关了、新值没登记 supersedes，从当前值回溯上一版在数据上做不到{tail}")
+    # close_reason 必须是登记过的值。没登记的原因既进不了判据、也不会被任何
+    # 报告读到，等于"这行关了，但没人知道为什么"——它比 superseded 却没有后继
+    # 更隐蔽：后者至少还能被"找孤儿"扫到。
+    if prod_chain["unregistered_reasons"]:
+        bad = "、".join(f"{k}×{v}" for k, v in sorted(prod_chain["unregistered_reasons"].items()))
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有未登记的 close_reason：{bad}"
+            "（登记册在 app/ds/facts.py 的 CLOSE_REASON_PREFIXES）")
     if prod_chain["view_multi"]:
         issues.append(
             f"当前值视图里有 {len(prod_chain['view_multi'])} 个键不止一行（「当前值」不成立）")

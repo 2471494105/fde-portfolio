@@ -72,7 +72,8 @@ class ProdChainGateTest(unittest.TestCase):
         "prod_versioning": {"tenant": "client_a", "rows": 43,
                             "superseded_total": 1, "supersedes_links": 0,
                             "multi_current": [], "orphan_closed": [],
-                            "view_multi": [],
+                            "view_multi": [], "close_reasons": {},
+                            "unregistered_reasons": {}, "orphan_n": 0,
                             "old_closed": True, "new_supersedes_old": True,
                             "view_single_row": True, "ok": True},
     }
@@ -110,6 +111,31 @@ class ProdChainGateTest(unittest.TestCase):
                                     ok=False)
         out = "".join(dh.facts_issues(f))
         self.assertIn("多条当前值", out)
+
+    def test_unregistered_close_reason_is_red(self):
+        """没登记的原因进不了任何判据，也读不出——必须红。"""
+        f = dict(self.BASE)
+        f["prod_versioning"] = dict(self.BASE["prod_versioning"],
+                                    close_reasons={"batch_reload": 1},
+                                    unregistered_reasons={"batch_reload": 1},
+                                    ok=False)
+        out = "".join(dh.facts_issues(f))
+        self.assertIn("未登记的 close_reason", out)
+        self.assertIn("batch_reload", out)
+
+    def test_orphan_is_visible_but_not_red(self):
+        """orphan 是"已如实标注的缺口"：不判红，但不能因此让检查假装没事。
+
+        这条钉住的是取舍：改标签能让孤儿关闭不再命中 superseded 判据，
+        但"有一条关闭说不出成因"这件事仍在。绿只表示没谎报。
+        """
+        f = dict(self.BASE)
+        f["prod_versioning"] = dict(self.BASE["prod_versioning"],
+                                    close_reasons={"orphan:no_successor": 1},
+                                    orphan_n=1, ok=True)
+        out = "".join(dh.facts_issues(f))
+        self.assertNotIn("未登记的 close_reason", out)
+        self.assertNotIn("没有后继指回", out)
 
 
 class DirtyProbeGateTest(unittest.TestCase):

@@ -224,5 +224,15 @@
   "prod_span_hours": 0.5,
   "selftest_tenant": "fcheck",
   "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-02 15:21:26",
+  "prod_tenant": "client_a",
+  "prod_rows": 43,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 1,
+  "prod_span_hours": 0.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
  }
 ]

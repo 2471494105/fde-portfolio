@@ -58,3 +58,9 @@ COMMENT ON COLUMN facts.device_fact.valid_from_basis IS
     'valid_from 的口径：ingested=到货时刻（当前唯一能做到的），effective=上游明确给的生效时刻';
 COMMENT ON COLUMN facts.device_fact.supersedes IS
     '这一行取代了哪一行；链条断了就没有「从 A 改到 B」可讲，只剩一堆孤立的值';
+COMMENT ON COLUMN facts.device_fact.close_reason IS
+    '关闭原因，登记册见 app/ds/facts.py 的 CLOSE_REASON_EXACT / CLOSE_REASON_PREFIXES：'
+    'superseded（精确值）=被同键新值取代，必须有后继 supersedes 指回；'
+    'deleted:<原因>=L-1 判删，关而不开正确；'
+    'orphan:<说明>=存量遗留、成因不可考，只用于历史数据、新写入禁止';
+

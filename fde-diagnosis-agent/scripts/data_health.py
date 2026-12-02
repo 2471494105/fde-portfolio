@@ -173,11 +173,18 @@ def facts_issues(f):
         if pv.get("new_supersedes_old") is not True:
             orph = pv.get("orphan_closed") or []
             same = sum(1 for r in orph if r.get("cur_value_same"))
-            tail = (f"；{same} 条的同键当前值未变（更像整批重灌被标成 superseded）"
+            tail = (f"；{same} 条的同键当前值未变（值与关闭前一致）"
                     if same else "")
             out.append(
                 f"生产租户 {pv.get('tenant')} 有 {len(orph)} 条"
                 f" superseded 行没有后继指回（旧值关了、新值没登记：回溯不了上一版{tail}）")
+        # 未登记的原因：既进不了判据、也不会被任何报告读到，等于"关了但没人知道为什么"
+        unreg = pv.get("unregistered_reasons") or {}
+        if unreg:
+            out.append(
+                f"生产租户 {pv.get('tenant')} 有未登记的 close_reason："
+                f"{'、'.join(f'{k}×{v}' for k, v in sorted(unreg.items()))}"
+                "（登记册在 app/ds/facts.py）")
         if pv.get("view_single_row") is not True:
             out.append("当前值视图里有键不止一行（「当前值」不成立）")
 
@@ -568,10 +575,18 @@ def main() -> int:
           f"与当前值一致 {fc.get('checked')} 项（不符 {len(fc.get('mismatched') or [])} 项）")
     qd = payload["quarantine"]
     iso = fa.get("isolation") or {}
+    pv = fa.get("prod_versioning") or {}
     print(f"生产事实层    {iso.get('prod_tenant')} {iso.get('prod_rows_before')} → "
           f"{iso.get('prod_rows_after')} 行"
           f"（{'未动' if iso.get('unchanged') else '被验收动了'}），"
           f"验收租户 {iso.get('selftest_tenant')} {iso.get('selftest_rows')} 行")
+    # orphan 不判红，但必须出现在这一屏里。它表示"有条关闭说不出成因"——
+    # 让检查变绿的方式是如实标注，不是让这个数消失。绿表示没谎报，不表示没缺口。
+    if pv.get("orphan_n"):
+        rs = pv.get("close_reasons") or {}
+        detail = "、".join(f"{k}×{v}" for k, v in sorted(rs.items()) if k.startswith("orphan:"))
+        print(f"              其中有 {pv['orphan_n']} 条关闭原因不可考（{detail}）："
+              "已如实标注，不判红；它不构成版本链")
     delta_text = "" if qd["delta"] is None else f"（较上次 {qd['delta']:+d} 条）"
     readable_text = "" if qd["readable"] else "**读不到**："
     print(f"隔离区        {readable_text}{qd['rows']} 条{delta_text}（来自检查夹具，见 note）")

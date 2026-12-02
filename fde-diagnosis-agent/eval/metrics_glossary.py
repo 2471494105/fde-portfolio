@@ -184,6 +184,22 @@ GLOSSARY = {
         "how": "mock QMS 没起导致建单工具不可达的条数（env_n 的子集）",
         "unit": "条",
     },
+    "qms_model_err_n": {
+        "cn": "建单失败·模型侧",
+        "how": "建单返回 device_not_found 或参数校验未通过的次数（不豁免，算模型能力）",
+        "unit": "次",
+    },
+    "qms_server_err_n": {
+        "cn": "建单失败·系统缺陷",
+        "how": "建单返回 5xx 或 200 但协议不合规的次数（我方缺陷，不是环境）",
+        "unit": "次",
+    },
+    "qms_unknown_err_n": {
+        "cn": "建单失败·未归因",
+        "how": "建单失败但返回体既不带 state/http_status 也不匹配环境特征串的次数",
+        "unit": "次",
+            "note": ">0 表示归因表本身有缺口，要补返回体的字段",
+    },
     "clean_n": {
         "cn": "剔除后条数",
         "how": "n 减去被环境干扰的条数",

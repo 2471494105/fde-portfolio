@@ -373,6 +373,75 @@ def version_chain(prod, entity_id, fact_key, tenant=SELFTEST_TENANT):
     ]
 
 
+def prod_chain_audit(prod, tenant):
+    """在生产租户上跑三条版本链判据，不看这个租户是不是自检租户。
+
+    为什么必须单独做：上面七步在 `SELFTEST_TENANT` 跑，验的是**脚本自己的写入
+    逻辑**——TRUNCATE 重来一遍、改一个值、断言两行成链。它对"我们会不会写历史"
+    是有效的，对"生产租户手里到底有没有历史"完全无效。前者绿、后者断，报告就会
+    同时说"版本链正常"和"回溯不了上一版"，而且没人发现这两句在打架。
+
+    三条判据与自检用同一套（old_closed / new_supersedes_old / view_single_row），
+    差别只在对象：这里是 `PROD_TENANT` 的全部行，不是一条造出来的链。
+    """
+    cur = prod.execute(
+        "SELECT entity_id, fact_key, count(*) AS n FROM facts.device_fact "
+        "WHERE tenant = %s AND valid_to IS NULL GROUP BY 1, 2 HAVING count(*) > 1",
+        (tenant,)).fetchall()
+    # close_reason='superseded' 的语义是"我被一个新值取代了"，因此必须有一行
+    # 的 supersedes 指回我。没有后继行的 superseded 不是版本链，是断链：
+    # 旧值关了、新值没登记，中间那段("从什么改成了什么")在数据上不存在。
+    #
+    # 顺带比一次同键当前值：值相同说明更可能是「整批清空后重灌」被标成了
+    # superseded，而不是「改值丢了指针」。两种成因要修的东西完全不同
+    # （改 close_reason 口径 vs 补回写链逻辑），报告里不能只报"断了"。
+    orphan = prod.execute(
+        "SELECT f.id, f.entity_id, f.fact_key, "
+        "       c.value IS NOT DISTINCT FROM f.value AS same_value "
+        "FROM facts.device_fact f "
+        "LEFT JOIN facts.device_fact c "
+        "  ON c.tenant = f.tenant AND c.entity_id = f.entity_id "
+        " AND c.fact_key = f.fact_key AND c.valid_to IS NULL "
+        "WHERE f.tenant = %s AND f.close_reason = 'superseded' AND NOT EXISTS ("
+        "  SELECT 1 FROM facts.device_fact n "
+        "  WHERE n.tenant = f.tenant AND n.supersedes = f.id)",
+        (tenant,)).fetchall()
+    # 视图是调用方唯一该读的出口；它若有同键两行，"当前值"这个词就不成立。
+    view_multi = prod.execute(
+        "SELECT tenant, entity_id, fact_key, count(*) AS n "
+        "FROM facts.device_fact_current GROUP BY 1, 2, 3 HAVING count(*) > 1"
+    ).fetchall()
+    # 统计口径：superseded 总数用来判断"这个租户到底有没有发生过改值"，
+    # 0 表示从来没改过——那时 supersedes 全空不是断链，是没历史。
+    total = prod.execute(
+        "SELECT count(*) AS n, "
+        "count(*) FILTER (WHERE close_reason = 'superseded') AS sup, "
+        "count(*) FILTER (WHERE supersedes IS NOT NULL) AS has_sup "
+        "FROM facts.device_fact WHERE tenant = %s", (tenant,)).fetchone()
+    return {
+        "tenant": tenant,
+        "rows": total["n"],
+        "superseded_total": total["sup"],
+        "supersedes_links": total["has_sup"],
+        "multi_current": [
+            {"entity_id": r["entity_id"], "fact_key": r["fact_key"], "rows": r["n"]}
+            for r in cur],
+        "orphan_closed": [
+            {"id": r["id"], "entity_id": r["entity_id"], "fact_key": r["fact_key"],
+             "cur_value_same": bool(r["same_value"])}
+            for r in orphan],
+        "view_multi": [
+            {"tenant": r["tenant"], "entity_id": r["entity_id"],
+             "fact_key": r["fact_key"], "rows": r["n"]}
+            for r in view_multi],
+        # 无改值时不判断链：没有 superseded 行，就没有"该有后继"的期望。
+        "old_closed": not cur,
+        "new_supersedes_old": not orphan,
+        "view_single_row": not view_multi,
+        "ok": not (cur or orphan or view_multi),
+    }
+
+
 def main(argv=None) -> int:
     json_out = ""
     seed_prod = False
@@ -638,6 +707,9 @@ def main(argv=None) -> int:
                      "fact_keys": list(FACT_KEYS), **dr}
 
         chain = version_chain(prod, "CX-101", "line", tenant=SELFTEST_TENANT)
+        # 同一套判据在生产租户上再跑一遍。两条结果都进 json，
+        # 因为它们回答的不是同一件事："我们会不会写历史"与"历史还在不在"。
+        prod_chain = prod_chain_audit(prod, PROD_TENANT)
         total = count_rows(prod, SELFTEST_TENANT)
         cur = current_rows(prod, SELFTEST_TENANT)
 
@@ -817,6 +889,24 @@ def main(argv=None) -> int:
         issues.append(f"CX-101.line 版本链 {len(chain)} 行（改一次应恰好 2 行）")
     elif chain[0]["valid_to"] is None or chain[1]["supersedes"] != chain[0]["id"]:
         issues.append("版本链不成立：旧行没关或新行没指回旧行")
+    # 生产租户的三条。这里报出来，是因为"自检绿"没有资格替生产数据作证：
+    # 上面这条链是脚本自己造的，下面这条链是客户手里真实的那条。
+    if prod_chain["multi_current"]:
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['multi_current'])} 个键"
+            "同时存在多条当前值（valid_to 为空：两条都是「现在」）")
+    if prod_chain["orphan_closed"]:
+        first = prod_chain["orphan_closed"][0]
+        same = sum(1 for r in prod_chain["orphan_closed"] if r["cur_value_same"])
+        tail = (f"；其中 {same} 条的同键当前值与它相同（更像整批重灌被标成 superseded，"
+                "不是丢了一次改值指针）") if same else ""
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['orphan_closed'])} 条"
+            f" superseded 行没有后继指回（如 {first['entity_id']}.{first['fact_key']} id={first['id']}）："
+            f"旧值关了、新值没登记 supersedes，从当前值回溯上一版在数据上做不到{tail}")
+    if prod_chain["view_multi"]:
+        issues.append(
+            f"当前值视图里有 {len(prod_chain['view_multi'])} 个键不止一行（「当前值」不成立）")
 
     status = "ok" if not issues else "fail"
 
@@ -843,6 +933,9 @@ def main(argv=None) -> int:
                 "view_single_row": sum(1 for r in chain if r["valid_to"] is None) == 1,
             },
             "uniqueness": uniq,
+            # 自检租户的链（上面那段）验写入逻辑；这一段验生产数据本身。
+            # 两个都留着，缺一个就会有一句话没人能证伪。
+            "prod_versioning": prod_chain,
             "consistency": cons,
             "survives_sandbox_reset": surv,
             "isolation": isolation,

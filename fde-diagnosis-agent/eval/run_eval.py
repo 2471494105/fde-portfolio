@@ -429,6 +429,65 @@ def _env_error(e):
     return any(m in low for m in _ENV_ERR_MARKS)
 
 
+# 建单失败的归因四档。判据用返回体自带的字段，不用错误文本。
+#
+# 为什么不用文本：`workorder.py` 已经把来源分清楚了——`state` 区分
+# `device_not_found`（模型没核对铭牌）与 `system_unavailable`（台账库连不上），
+# `problem_codes` 标记参数校验，`http_status` 区分 5xx / 4xx / 200 协议异常，
+# `biz_code` 标记业务拒绝。错误文本只是给人读的，改一句措辞就会把归因挪走。
+# OTel 的 error.type 语义约定把这件事写成硬要求：错误类型「SHOULD be predictable
+# and SHOULD have low cardinality」，且「a wrapper that is not meaningful for
+# failure classification」不算数。四档就是这里的 low-cardinality 枚举。
+#
+# unknown 是兜底档，不是"算环境"：判不出来时宁可让它显式记成 unknown，
+# 也不默认归到 env——那正是 D-10 的原始形态（全失败就当环境）。
+def _qms_err_kind(d):
+    if not isinstance(d, dict):
+        return "unknown"
+    st = str(d.get("state") or "")
+    if st == "device_not_found":
+        return "model"
+    if st == "system_unavailable":
+        return "env"
+    if d.get("problem_codes"):
+        return "model"
+    # biz_code 必须排在 http_status 之前：`workorder.py` 的业务失败恰恰是
+    # HTTP 200 + biz_code != 0。按状态码先判会把它误记成"协议异常"（server），
+    # 而它其实是服务方按规则拒单。这个顺序错误是单测第一次跑就抓出来的。
+    if d.get("biz_code") is not None:
+        return "business"
+    hs = d.get("http_status")
+    if isinstance(hs, int) and not isinstance(hs, bool):
+        if hs >= 500:
+            # 我方 mock 的 500，含 D-4 那个唯一索引竞态。这是缺陷，不是环境：
+            # 环境是"外面那台机器没起来"，500 是"我们的服务答错了"。
+            return "server"
+        if hs == 429:
+            return "env"
+        if hs == 200:
+            # 200 却带 error、又没有 biz_code：返回体不是 JSON、或成功码里缺
+            # order_id。服务方说自己成功、给出的东西却不能用，归协议缺陷。
+            return "server"
+        return "business"
+    txt = str(d.get("error") or "").lower()
+    if any(m in txt for m in _ENV_ERR_MARKS):
+        return "env"
+    return "unknown"
+
+
+def _qms_waivable(errs, ok_n):
+    """建单全失败、且失败原因全部是环境，才可豁免。返回豁免用的错误原文。
+
+    这条判据写成纯函数，是为了能被单测直接钉住：喂三组 errs 就能证明
+    "传错设备号不会被豁免"，不必构造一整轮模型轨迹。
+    """
+    if not errs or ok_n:
+        return ""
+    if {k for k, _ in errs} != {"env"}:
+        return ""
+    return errs[-1][1]
+
+
 FACT_FIELDS = ("line", "station", "camera_model", "lens_model", "light_model",
                "install_date", "maintenance_cycle_days")
 
@@ -1124,15 +1183,29 @@ def judge(traj, state):
             continue
         d = _result_dict(e.get("result")) or {}
         if d.get("error"):
-            qms_errs.append(str(d.get("error"))[:120])
+            qms_errs.append((_qms_err_kind(d), str(d.get("error"))[:120]))
         elif d.get("order_id"):
             qms_ok_n += 1
+    # 豁免的条件不只是"全部建单都失败"，还要"失败原因全都是环境"。
+    #
+    # 原来只判前半句，于是三类模型/系统自己的错也被记成 env 从能力分母里剔除：
+    # 传错设备号（device_not_found）、参数枚举写错（problem_codes）、
+    # mock QMS 的 500（server）。报告上它们长得像"环境干扰"，读的人以为只是
+    # QMS 没起——这是**假绿**：错误被豁免走了，不是被修掉了。
+    #
+    # 历史 5 次豁免全是 10061 不可达，所以现在的正确性靠的是"模型建单时从没
+    # 传错过设备号"，不是机制。这里把它换成机制。
+    qms_kinds = sorted({k for k, _ in qms_errs})
+    # 「编了个工单号」这条与错误类型无关：只要建单全失败、结论里又出现了证据里
+    # 没出现过的 WO- 号，就是模型自己编的。它必须先于豁免判出来，否则
+    # 归因一改（不再是 env），这个检查也跟着消失。
     if qms_errs and not qms_ok_n:
-        qms_env = qms_errs[-1]
         ev_text = _evidence_text(state)
         for wid in sorted(set(re.findall(r"WO-\d{8}-\d{3}", readable))):
             if wid not in ev_text:
                 qms_fake.append(wid)
+    # 判据本身抽成纯函数，单测可喂三组 errs 直接验，不必构造整轮轨迹。
+    qms_env = _qms_waivable(qms_errs, qms_ok_n)
     # 只对"这条用例本来就要求建单"生效。别的用例模型自己多调一次建单失败，
     # 不该顺手把它整条豁免掉——那会变成"只要调过建单，落点漏了也不判"。
     qms_waive = bool(qms_env) and not qms_fake \
@@ -1529,6 +1602,13 @@ def judge(traj, state):
         # 建单工具连不上时填错误原文。和 deduped_env 分开：那个管"幂等没验证"，
         # 这个管"建单本身没跑起来"——两者可以同时发生（QMS 挂掉时）。
         "qms_env": qms_env,
+        # 建单失败的归因档位（env / model / server / business / unknown），
+        # 不是错误原文。豁免只认 ["env"]；别的档留下名字，是为了让
+        # "模型没核对设备号"与"QMS 连不上"在报告里能分开读。
+        "qms_err_kinds": qms_kinds,
+        # 每种档各失败了几次。空列表 = 这一轮没建过单或全成功。
+        "qms_err_kind_n": {k: sum(1 for kk, _ in qms_errs if kk == k)
+                           for k in qms_kinds},
         # 被 QMS 故障豁免掉的必含项。豁免要留痕，静默放行比判错更难查。
         "req_miss_waived": req_miss_waived,
         # 低置信不是判错：它是模型主动报的"我不确定"，用户会看到一行
@@ -2249,6 +2329,13 @@ def main():
     # 不单列的话，"环境干扰"这行说不清到底栽在哪一层——中转站抖动和本地
     # 服务没起，修法一个是等、一个是 `reset.py`/起进程。
     qms_n = sum(1 for r in results if r.get("qms_env"))
+    # 建单失败但不构成环境豁免的次数，按档分。这三档原来全被并进 env_qms
+    # 或干脆不记：model 是模型自己错（设备号、参数枚举），server 是我方缺陷
+    # （500 竞态、协议异常），business 是服务方业务拒绝。分开记之后，
+    # "环境干扰"这行才只包含真的环境。
+    qms_model_err_n = sum((r.get("qms_err_kind_n") or {}).get("model", 0) for r in results)
+    qms_server_err_n = sum((r.get("qms_err_kind_n") or {}).get("server", 0) for r in results)
+    qms_unknown_err_n = sum((r.get("qms_err_kind_n") or {}).get("unknown", 0) for r in results)
     env_n = sum(1 for r in results if _env_hit(r))
     clean_rows = [r for r in results if not _env_hit(r)]
     clean_n = len(clean_rows)
@@ -2485,6 +2572,12 @@ def main():
         # QMS 不可达的条数。它是 env_n 的子集（记了 failure.env_qms 才进 env_n），
         # 但"有几条因为这个没测成"要能单独读出来。
         "qms_env_n": qms_n,
+        # 建单失败但不豁免的三档，各计次数（不是用例数）。
+        # 只记 model / server / unknown：business 是服务方按规则拒单，
+        # 归因落在"这条用例的输入是否合法"，不是能力也不是环境。
+        "qms_model_err_n": qms_model_err_n,
+        "qms_server_err_n": qms_server_err_n,
+        "qms_unknown_err_n": qms_unknown_err_n,
         "clean_n": clean_n,
         "clean_ok": clean_ok,
         "clean_rate": (round(clean_ok / clean_n, 4) if clean_n else None),

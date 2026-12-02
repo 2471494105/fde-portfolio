@@ -160,6 +160,27 @@ def facts_issues(f):
     if v.get("view_single_row") is not True:
         out.append("视图里这个键不止一行当前值")
 
+    # 上面三条跑在自检租户上，验的是"脚本会不会写历史"。生产租户的同一套判据
+    # 另有一段。缺了它，报告就会用"自检绿"替生产数据作证——而这两件事的
+    # 答案可以相反，D-19 就是这么来的：自检 2 行成链，生产 1 条断链。
+    pv = f.get("prod_versioning") or {}
+    if not pv:
+        out.append("生产租户的版本链没扫（检查只验了自检租户，等于没验客户数据）")
+    else:
+        if pv.get("old_closed") is not True:
+            out.append(f"生产租户 {pv.get('tenant')} 有键同时存在多条当前值"
+                       f"（{len(pv.get('multi_current') or [])} 个键）")
+        if pv.get("new_supersedes_old") is not True:
+            orph = pv.get("orphan_closed") or []
+            same = sum(1 for r in orph if r.get("cur_value_same"))
+            tail = (f"；{same} 条的同键当前值未变（更像整批重灌被标成 superseded）"
+                    if same else "")
+            out.append(
+                f"生产租户 {pv.get('tenant')} 有 {len(orph)} 条"
+                f" superseded 行没有后继指回（旧值关了、新值没登记：回溯不了上一版{tail}）")
+        if pv.get("view_single_row") is not True:
+            out.append("当前值视图里有键不止一行（「当前值」不成立）")
+
     u = f.get("uniqueness") or {}
     if u.get("rejected") is not True:
         out.append("同键第二条当前值没被唯一索引拒绝（约束是装饰）")

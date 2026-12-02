@@ -1,7 +1,7 @@
 {
- "checked_at": "2026-12-02 11:58:13",
+ "checked_at": "2026-12-02 15:11:16",
  "contract": {
-  "checked_at": "2026-12-02 11:58:13",
+  "checked_at": "2026-12-02 15:11:16",
   "db": "fde_rag",
   "expect": "clean",
   "prefix": "",
@@ -12,7 +12,7 @@
   "status": "ok"
  },
  "matrix": {
-  "checked_at": "2026-12-02 11:58:12",
+  "checked_at": "2026-12-02 15:11:16",
   "db": "fde_sandbox",
   "forms": [
    {
@@ -86,7 +86,7 @@
   "status": "ok"
  },
  "incremental": {
-  "checked_at": "2026-12-02 11:58:12",
+  "checked_at": "2026-12-02 15:11:16",
   "db": "fde_sandbox",
   "steps": [
    {
@@ -251,7 +251,7 @@
   "status": "ok"
  },
  "delete": {
-  "checked_at": "2026-12-02 11:58:12",
+  "checked_at": "2026-12-02 15:11:16",
   "db": "fde_sandbox",
   "content_hash_cols": {
    "cols": [
@@ -506,7 +506,7 @@
   "status": "ok"
  },
  "facts": {
-  "checked_at": "2026-12-02 11:58:13",
+  "checked_at": "2026-12-02 15:11:16",
   "host_db": {
    "facts": "fde_rag",
    "current": "fde_sandbox"
@@ -613,18 +613,18 @@
    "fact_key": "line",
    "chain": [
     {
-     "id": 2574,
+     "id": 2758,
      "value": "3号线",
-     "valid_from": "2026-12-02 11:58:13",
-     "valid_to": "2026-12-02 11:58:13",
+     "valid_from": "2026-12-02 15:11:16",
+     "valid_to": "2026-12-02 15:11:16",
      "supersedes": null
     },
     {
-     "id": 2605,
+     "id": 2789,
      "value": "1号线B",
-     "valid_from": "2026-12-02 11:58:13",
+     "valid_from": "2026-12-02 15:11:16",
      "valid_to": null,
-     "supersedes": 2574
+     "supersedes": 2758
     }
    ],
    "old_closed": true,
@@ -634,6 +634,26 @@
   "uniqueness": {
    "rejected": true,
    "constraint": "device_fact_unique_current"
+  },
+  "prod_versioning": {
+   "tenant": "client_a",
+   "rows": 43,
+   "superseded_total": 1,
+   "supersedes_links": 0,
+   "multi_current": [],
+   "orphan_closed": [
+    {
+     "id": 265,
+     "entity_id": "CX-101",
+     "fact_key": "line",
+     "cur_value_same": true
+    }
+   ],
+   "view_multi": [],
+   "old_closed": true,
+   "new_supersedes_old": false,
+   "view_single_row": true,
+   "ok": false
   },
   "consistency": {
    "checked": 35,
@@ -725,8 +745,10 @@
    "rows": 44,
    "current": 35
   },
-  "issues": [],
-  "status": "ok"
+  "issues": [
+   "生产租户 client_a 有 1 条 superseded 行没有后继指回（如 CX-101.line id=265）：旧值关了、新值没登记 supersedes，从当前值回溯上一版在数据上做不到；其中 1 条的同键当前值与它相同（更像整批重灌被标成 superseded，不是丢了一次改值指针）"
+  ],
+  "status": "fail"
  },
  "quarantine": {
   "db": "fde_sandbox",
@@ -739,6 +761,8 @@
   },
   "note": "绝对值 1 条来自增量检查的固定夹具（id=4、ts=2027-01-01），不是生产脏数据；「隔离区涨了会不会被发现」由增量检查第 [11] 步每轮造一次 +1 再收回证明（见 incremental.quarantine_probe），所以这里的 delta 只在固定夹具缺席时才不是 0；生产库的隔离区请单独跑 check_data_contract.py --dsn=<生产库>"
  },
- "issues": [],
- "status": "ok"
+ "issues": [
+  "生产租户 client_a 有 1 条 superseded 行没有后继指回（旧值关了、新值没登记：回溯不了上一版；1 条的同键当前值未变（更像整批重灌被标成 superseded））"
+ ],
+ "status": "fail"
 }

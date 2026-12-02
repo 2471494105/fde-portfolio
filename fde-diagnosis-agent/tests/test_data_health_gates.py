@@ -49,6 +49,69 @@ class QuarantineProbeGateTest(unittest.TestCase):
         self.assertEqual(len(dh.quarantine_probe_issues(qp)), 1)
 
 
+class ProdChainGateTest(unittest.TestCase):
+    """data_health 侧：生产租户的版本链必须单独扫，自检绿不能替它作证。
+
+    D-19：七步自检在 fcheck 租户跑，验的是"脚本自己会不会写历史"；生产租户
+    client_a 那条链断了，报告却照样说 versioning 正常。这两件事的答案可以相反，
+    所以必须各有一条判据。
+
+    这里不构造"全绿"的最小输入：facts_issues 还会查删除传导、多租户隔离、
+    列漂移等七八条，缺字段就各自报红，断言 len==1 会被它们干扰。
+    要钉的只有一件事——**目标那条红在不在这批红里**。
+    """
+
+    BASE = {
+        "versioning": {"old_closed": True, "new_supersedes_old": True,
+                       "view_single_row": True},
+        "uniqueness": {"rejected": True},
+        "consistency": {"checked": True, "mismatched": []},
+        "survives_sandbox_reset": {"facts_before": 36, "facts_after": 36,
+                                   "sandbox_rows_after_truncate": 0},
+        "policy": {"fact_keys": ["line", "station"], "valid_from_basis": "ingested"},
+        "prod_versioning": {"tenant": "client_a", "rows": 43,
+                            "superseded_total": 1, "supersedes_links": 0,
+                            "multi_current": [], "orphan_closed": [],
+                            "view_multi": [],
+                            "old_closed": True, "new_supersedes_old": True,
+                            "view_single_row": True, "ok": True},
+    }
+
+    def test_green_prod_block_does_not_add_a_red(self):
+        """生产段全绿时，prod 那条判据本身不该再多报一条。"""
+        out = dh.facts_issues(self.BASE)
+        self.assertFalse(any("生产租户" in x for x in out))
+
+    def test_missing_prod_block_is_red(self):
+        """自检有证据、生产没有 = 只验了脚本，没验客户数据。"""
+        f = dict(self.BASE)
+        f.pop("prod_versioning")
+        out = dh.facts_issues(f)
+        self.assertIn("生产租户的版本链没扫", "".join(out))
+
+    def test_orphan_closed_is_red_even_when_selftest_green(self):
+        """自检三项全 True，生产有 1 条没有后继——必须红，这正是 D-19 的形状。"""
+        f = dict(self.BASE)
+        f["prod_versioning"] = dict(self.BASE["prod_versioning"],
+                                    new_supersedes_old=False,
+                                    orphan_closed=[{"id": 265, "entity_id": "CX-101",
+                                                    "fact_key": "line"}],
+                                    ok=False)
+        out = "".join(dh.facts_issues(f))
+        self.assertIn("没有后继指回", out)
+        self.assertIn("1 条", out)
+
+    def test_multi_current_is_red(self):
+        f = dict(self.BASE)
+        f["prod_versioning"] = dict(self.BASE["prod_versioning"],
+                                    old_closed=False,
+                                    multi_current=[{"entity_id": "CX-101",
+                                                    "fact_key": "line", "rows": 2}],
+                                    ok=False)
+        out = "".join(dh.facts_issues(f))
+        self.assertIn("多条当前值", out)
+
+
 class DirtyProbeGateTest(unittest.TestCase):
     """data_health 侧：客户脏样本必须六条 B 类全中。
 

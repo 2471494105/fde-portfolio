@@ -1816,6 +1816,48 @@ def _stamp_preflight(timeout: int = 5):
     return True, f"8010 与当前代码同版（code_hash={proc.get('code_hash')}）"
 
 
+def _reset_orders_preflight():
+    """把 `work_orders` 清回确定起点。返回 (ok, 一句话)。
+
+    为什么从"人工约定"改成"起跑前自动执行"
+    ------------------------------------
+    批处理那段注释原来写着「表本身在每个全量开始前由 mock_qms/reset.py 清空」，
+    但全文件没有任何调用。于是它是一条人工约定，而人工约定在评测里等于没有：
+
+    2026-12-02 两轮全量（18:12、18:31）各留下两张单，单号一模一样
+    （WO-20261202-001 CX-101 / WO-20261202-002 CX-103），中间那次
+    `--only=I9` 只能靠手工清库。忘了清，I9 立刻回到「有单」分支、命中 `WO-`
+    判绿——而这条用例存在的意义正是「库里没有单时怎么回答」，那个分支
+    一次也没被测到。
+
+    为什么失败必须拒跑而不是打警告
+    ------------------------------
+    清不干净 ≠ 跑得动。残留单会让 W1 第 1 轮的 `deduped=True` 来自上一轮，
+    让 I9 走有单分支；报告上是一个正常数字，而它测的不是这棵树的行为。
+    依据（Anthropic《Demystifying evals for AI agents》）：
+    "Each trial should be isolated by starting from a clean environment ...
+     Shared state can also artificially inflate performance."
+
+    失效条件
+    --------
+    · 若 mock QMS 改成每个 trial 独立 schema/库，这一步应删掉而不是留作冗余——
+      那时它清的是别人的数据。
+    · 若 QMS 换成真实工单系统，必须改成「造一个隔离租户」，不能删表。
+    · 备份目录 `mock_qms/backups/` 只增不减，长期会堆；现在一轮一份、约 1 KB，
+      不该被"清理"顺手删掉——它是「这一轮起点是什么」的唯一证据。
+    """
+    try:
+        from mock_qms.reset import reset_work_orders
+        r = reset_work_orders(dry=False, backup=True)
+    except Exception as exc:
+        return False, f"work_orders 清空失败：{type(exc).__name__}: {exc}"
+
+    msg = f"work_orders {r['before']} → {r['after']}（起点已隔离"
+    if r["backup_path"]:
+        msg += f"，备份 {Path(r['backup_path']).name}"
+    return True, msg + "）"
+
+
 def main():
     only = None
     workers = 1
@@ -1831,6 +1873,10 @@ def main():
             continue
         elif arg == "--no-stamp-check":
             # F7 的逃生口，同样在下面读取。不加这个分支，它会被当成未知参数退 2。
+            continue
+        elif arg == "--keep-orders":
+            # 不清 work_orders 的逃生口（调试现场用），在起跑前那段读取。
+            # 不加这个分支同样会被"未知参数"拦下——那个拦是对的，但这条要放行。
             continue
         elif arg.startswith("--"):
             # 2026-12-01 实测事故：`--only I8`（空格）不被识别，only 保持 None，
@@ -2033,7 +2079,25 @@ def main():
     # 不同：它们要共用 checkpointer（见 one()），而 checkpointer 是进程内
     # 单例、只有一条连接，并发写会直接报 "another command is already in
     # progress"。W1 同时命中两类——它是一条"建单 + 再建一次应去重"的多轮用例。
-    # 表本身在每个全量开始前由 mock_qms/reset.py 清空，保证这次跑的起点确定。
+    #
+    # 起点隔离：这句原来是「表本身在每个全量开始前由 mock_qms/reset.py 清空」，
+    # 而全文件没有任何调用——写了等于没写。2026-12-02 两轮全量各留两张单，
+    # 中间只能手工清，忘了清 I9 就回到「有单」分支。现在改成真的执行（见
+    # _reset_orders_preflight）。放在三道 preflight 之后：先确认这棵树能被评，
+    # 再动数据——反过来会出现"库已经删了，才发现缺轴/异版"。
+    if "--keep-orders" in sys.argv[1:]:
+        print("!! --keep-orders：本轮不清 work_orders。I9 会走「有单」分支，"
+              "W1 的 deduped 可能来自上一轮残留——\n"
+              "   这一轮的数字不能拿去和干净起点的轮次横比。\n")
+    else:
+        _ok, _msg = _reset_orders_preflight()
+        print(("[ok] " if _ok else "!! ") + _msg)
+        if not _ok:
+            print("   清不干净就没有确定的起点：残留单会让 W1 直接 dedup、"
+                  "让 I9 走有单分支，\n"
+                  "   报告上的绿不是这棵树做出来的。先手动跑 "
+                  "python -X utf8 mock_qms/reset.py 看它报什么。")
+            return 2
     serial = [t for t in targets if t["type"] == "建单" or t.get("turns")]
     parallel = [t for t in targets if not (t["type"] == "建单" or t.get("turns"))]
 

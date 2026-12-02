@@ -51,6 +51,11 @@ fde-diagnosis-agent/eval/report_eval.json
 # 2026-12-01 19:26 换基线：I3 判据从措辞尺换成结构尺（DOC-113），grader/cases 两轴都变了。
 # 1841 留着当历史（它的 I3 是旧尺子判的），1926 是当前基线。
 !fde-diagnosis-agent/eval/report_20261201_1926_eac8341.json
+# 2026-12-02 换基线：I9 的引用组补了 4 个自然措辞（旧判据把「设备 CX-101没有任何工单记录」
+# 判成没答到，是子串不匹配），起跑前自动清 work_orders，reset/status_policy 补进行为轴。
+# 四轴全换：code d941870b566b / grader 73e5d41856cb / cases 63ee3baef14d / seed 2822fbbb87d9。
+# 旧的 2230（a380d4b）继续留在库里当历史对照，不删索引——它证明那一版跑过 27/27。
+!fde-diagnosis-agent/eval/report_20261202_1852_5d9cd64.json
 # k=3 的另外两轮（2026-12-01 深夜，DOC-114）：只作「三轮对照」的证据，不是基线。
 # 放子目录还有一个硬理由：check_readme_numbers.py 只认 eval/report_2*.json，
 # 留在根目录会被当成「最新报告」，把 README 里 1926 的数字全判成不符。

@@ -167,6 +167,20 @@ def _create_work_order(device_id: str, root_cause: str, root_cause_code: str, se
     }
 
 
+def _no_order_note(scope_text: str, extra: str = "") -> str:
+    """「查到了、确实是 0 张」时的 note 文案。
+
+    抽成函数而不是在 return 里内联，是因为这句话同时是两个判据的输入面：
+    一是 `app/graph/nodes.py` 的 lookup 模板把它原样拼进 final_text，
+    二是 `eval/trajectories.py` 的 I9 要求 final_text 转述工单状态。
+    2026-12-02 之前这两处各写一份自然语言、靠人脑对齐，结果判据写"没有工单"、
+    文案写"没有任何工单记录"，把一个正确回答判成了红。
+    现在测试（tests/test_grader_transcript_coverage.py）直接拿这个函数的返回值
+    当"合法答案"喂判据，改文案时判据跟不上会立刻红。
+    """
+    return f"{scope_text}{extra}没有任何工单记录。这是查询结果，不是建单记录缺失。"
+
+
 def _query_work_order(device_id: str = "", status: str = "", limit: int = 10) -> dict:
     """工具 8：查历史工单（只读）。
 
@@ -274,7 +288,7 @@ def _query_work_order(device_id: str = "", status: str = "", limit: int = 10) ->
             "count": 0,
             "orders": [],
             "state": "no_order",
-            "note": f"{scope_text}{extra}没有任何工单记录。这是查询结果，不是建单记录缺失。",
+            "note": _no_order_note(scope_text, extra),
             "hint": HINT["no_order"],
         }
 

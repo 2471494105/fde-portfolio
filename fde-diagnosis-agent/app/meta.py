@@ -109,6 +109,21 @@ BEHAVIOR_FILES = (
     # 它坏了，多轮用例的三条会从「接上了」变成「每轮从零开始」——而这是
     # 评测里真实存在的开关（run_eval 的 workers==1 就走它）。
     "app/graph/persistence.py",
+    # ---- 2026-12-02（晚）补登记：起跑前清库把 reset 拉进了评测链 ----
+    #
+    # mock_qms/reset.py：评测起点由它决定。原来 `run_eval.py` 的注释写着
+    # 「表本身在每个全量开始前由 mock_qms/reset.py 清空」，但没有任何调用，
+    # 于是全量跑完留两张单（WO-20261202-001/002），下一轮的 I9 走「有单」分支、
+    # W1 第 1 轮直接 dedup。改成起跑前真调它之后，它就在闭包里了——
+    # 而它清哪些行、清不清，直接改同一批用例的数字。这与 `mock_qms/server.py`
+    # 是同一个形态（D-4），只是它在起跑侧而不是服务侧。
+    "mock_qms/reset.py",
+    # app/ds/status_policy.py：客户「闭环」口径的唯一来源。`reset.py` 的
+    # `_open_rows()` 用它挑出「还占着幂等键」的行，服务端去重 WHERE 也用它。
+    # 改一个未闭环状态词，同一台设备第二天能不能再建单就变了，而 code_hash
+    # 原本一格不动。已知残余：它读的 `data/mapping/status_policy.json`
+    # 仍不在任何轴里（记在账本 D-34），所以「只改 json 不改 py」目前仍不可见。
+    "app/ds/status_policy.py",
     # 2026-11-30 修复②：判据口径从这条轴里**搬出去了**，见下面的 GRADER_FILES。
     # 原来 eval/run_eval.py 登记在这里，于是"只改判据"也会让 code_hash 变，
     # 整份报告被宣告不可横比——哪怕模型行为一个字没动。那一天就是这么来的：

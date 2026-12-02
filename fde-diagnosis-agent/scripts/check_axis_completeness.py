@@ -110,6 +110,21 @@ OFF_AXIS = {
     "eval/reference.py":
         "参考解重判：拿一份已知好答案重判，验的是「判据会不会把好答案判死」，"
         "结果进报告 meta 的漂移信号，不参与正式 verdict。",
+    # ---- 2026-12-02（晚）：reset.py 进评测链后，把数据质检这一族也带了进来 ----
+    #
+    # 链路：run_eval → mock_qms.reset → app.ds.status_policy → app.ds.checks
+    #       → app.ds.field_checks。reset 与 status_policy 已登记进行为轴
+    #       （它们决定起点和建单去重口径，真的改数字）；这两个不登记，理由如下。
+    "app/ds/checks.py":
+        "数据质检判据（状态词折法、看板关闭词、契约计数），只决定 preflight 里"
+        "「数据健康 ok 不 ok」——不 ok 就拒跑，ok 则任何一条 verdict 都不读它。"
+        "改它不会让一份已经跑起来的报告换个数字，只会让报告跑不成。"
+        "已知残余：它读的 data/mapping/check_rules.json 不在任何轴里（账本 D-34），"
+        "所以「只放宽规则、不放宽代码」会让脏行进库而指纹不动——那时影响的是"
+        "agent 查到的值，不是这里的判定。",
+    "app/ds/field_checks.py":
+        "同上，行级字段判据（0–100、未来时间）。由 data/mapping/field_rules.json"
+        "驱动，只进数据健康计数，不改 verdict；同一个已知残余（D-34）。",
 }
 
 

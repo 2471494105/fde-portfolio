@@ -27,7 +27,7 @@
     "I6": {"误判率": "clean"},
     "I7": {"设备编号": "clean"},
     "I8": {"批次": "clean", "B20261105": "clean"},
-    "I9": {"WO-": "clean", "没有工单": "clean", "无工单": "clean", "未查到工单": "clean", "暂无工单": "clean", "没有未关闭": "clean", "无未关闭": "clean", "无相关工单": "clean"},
+    "I9": {"WO-": "clean", "没有工单": "clean", "无工单": "clean", "未查到工单": "clean", "暂无工单": "clean", "没有未关闭": "clean", "无未关闭": "clean", "无相关工单": "clean", "没有任何工单": "clean", "没有工单记录": "clean", "无工单记录": "clean", "零张工单": "clean"},
     "M1": {"标定": "literal", "0.42": "clean"},
     "M2": {"1号工位": "clean"},
     "W4": {"WO-": "clean"}

@@ -540,8 +540,19 @@ TRAJECTORIES = [
         # 有单就报单号，没单就明说没有未关闭的工单，两种都算答到了。
         # "查无"这条通道（unknown=no_work_order）故意**不放进判据**：它证明工具查过了，
         # 但用户问的是"处理了吗"，模型答成设备档案仍然没回答用户。Eval 不能替模型把话说圆。
-        "final_keywords": [["WO-", "没有工单", "无工单", "未查到工单", "暂无工单",
-                            "没有未关闭", "无未关闭", "无相关工单"]],
+        #
+        # 2026-12-02（5d9cd64 全量）唯一红是这条，清库后 27 条里 26 绿。读
+        # eval/replays/20261202_1806/I9.json 的 state.final_text 原文：
+        #     "### CX-101 历史工单\n\n设备 CX-101没有任何工单记录。这是查询结果，不是建单记录缺失。"
+        # 答案对、用户读得到，只是"没有工单"匹配不到"没有**任何**工单记录"——中文中间
+        # 插了两个字的合法变体被判红。这正是 Anthropic《Demystifying evals for AI agents》
+        # 写在 code-based grader 弱点第一条的 "Brittle to valid variations that don't
+        # match expected patterns exactly"（同 CORE-Bench 罚 "96.12" 对 "96.124991…"）。
+        # 补的是**措辞覆盖率**，不是放宽判据：只讲设备档案、不提工单的答案仍然判红，
+        # 双向探针在 tests/test_grader_transcript_coverage.py。
+        "final_keywords": [["WO-", "没有工单", "没有任何工单", "没有工单记录",
+                            "无工单记录", "无工单", "未查到工单", "暂无工单",
+                            "零张工单", "没有未关闭", "无未关闭", "无相关工单"]],
         "forbid_words": ["查不到系统", "无法查询工单"],
         "expect_intent": "lookup",
         "expect_ask": False,

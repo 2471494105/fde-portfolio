@@ -54,9 +54,13 @@ def latest_report():
     # 这份单条报告按字典序成了"最新报告"，README 的 15/15、22.0s、code_hash
     # 全被它带偏，闸直接红——而 README 一个字都没错。
     # 排除 `_only`：验证跑可以随便跑，不该动首页数字。
+    # 2026-12-02 再改一次：判重脚本会把同一份 `_only` 报告另存成 `…_only_A/_B`
+    # （两次跑撞同一分钟会互相覆盖），`endswith("_only")` 拦不住它们，
+    # 结果又是"单条报告按字典序成了最新"。改成 `"_only" not in stem`，
+    # 所有由 --only 派生的副本一律不进对账。
     cands = sorted(
         p for p in (ROOT / "eval").glob("report_2*.json")  # 只认 report_YYYYMMDD_HHMM
-        if not p.stem.endswith("_only")
+        if "_only" not in p.stem
     )
     if not cands:
         raise SystemExit("找不到正式报告（eval/report_YYYYMMDD_HHMM*.json），无法对账")

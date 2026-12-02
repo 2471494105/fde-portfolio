@@ -18,10 +18,12 @@
 """
 
 import ast
+import os
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -116,12 +118,24 @@ class UsageAccountingTest(unittest.TestCase):
         self.assertEqual(sum(snap[k] for k in llm._USAGE_KEYS) + snap["calls"], 0)
 
     def test_get_client_carries_probe(self):
-        """真客户端也要挂着探针——上面几条用的是假 client，绕过了懒加载单例。"""
+        """真客户端也要挂着探针——上面几条用的是假 client，绕过了懒加载单例。
+
+        不 skip 的理由（2026-12-02 CI 实测）：原来 `没有 key 就 skip`，于是这条在流水线上
+        永远没人守，而 CI 的 skip 数正是靠它撑着——D-35 要求"真库那条 job 的 skip 为 0"，
+        红的就是它。构造 OpenAI 客户端**不发任何请求**，给一把假 key 就能走同一条代码路径，
+        所以没有理由再退化成 skip。
+        """
+        old_client = llm._client
+        llm._client = None                      # 清掉懒加载单例，逼它重新构造
         try:
-            client = llm.get_client()
-        except RuntimeError as exc:
-            self.skipTest(f"没有 key，跳过真客户端检查：{exc}")
-        self.assertTrue(getattr(client.chat.completions, "_usage_probe", False))
+            with mock.patch.dict(os.environ, {"FDE_API_KEY": "sk-test-not-a-real-key"}):
+                client = llm.get_client()
+            self.assertTrue(getattr(client.chat.completions, "_usage_probe", False),
+                            "get_client() 返回的客户端没挂探针 = 用量永远是 0")
+            # 幂等：同一个 client 再挂一次不许包两层（包两层=一次调用记两次）
+            self.assertIs(llm.attach_usage_probe(client), client)
+        finally:
+            llm._client = old_client            # 别把假 key 的客户端留给后面的用例
 
 
 class FailureOwnerTest(unittest.TestCase):

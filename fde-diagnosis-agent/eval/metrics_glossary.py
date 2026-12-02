@@ -418,6 +418,42 @@ GLOSSARY = {
         "unit": "字典",
         "note": "空字典表示本轮没有失败，不代表没统计",
     },
+    # ---- 失败条目的三类归属（D-31，2026-12-02）----
+    "fail_items_n": {
+        "cn": "失败条目总数",
+        "how": "本轮所有用例的 failure 条目之和（一条用例可以红多码）",
+        "unit": "条",
+        "note": "四个 owner_*_n 之和必须等于它；只读一条用例算一次的是 fail_cases_by_owner",
+    },
+    "owner_model_n": {
+        "cn": "算模型",
+        "how": "failure.owner=model 的条目数：模型真答错/没做到",
+        "unit": "条",
+    },
+    "owner_case_n": {
+        "cn": "算用例",
+        "how": "failure.owner=case 的条目数：用例或判据自己写坏（如正则写错）",
+        "unit": "条",
+        "note": "这档非零时，先修考卷再看通过率，别调 prompt",
+    },
+    "owner_machine_n": {
+        "cn": "算机器",
+        "how": "failure.owner=env/scorer 的条目数：链路、服务、判据解析失败",
+        "unit": "条",
+        "note": "与 env_n 不同：env_n 按用例数、这一档按失败条目数",
+    },
+    "owner_unknown_n": {
+        "cn": "分不清",
+        "how": "failure.owner=uncertain 的条目数：判据自述说不清是谁的错",
+        "unit": "条",
+        "note": "不是漏统计。它非零时，「三类之和 == 总数」不成立，这是诚实结果",
+    },
+    "fail_cases_by_owner": {
+        "cn": "按用例的归属",
+        "how": "以用例为单位的归属计数，一条用例只算一次；多归属记 `mixed:a+b`",
+        "unit": "字典",
+        "note": "分母是失败的用例数，不是 fail_items_n——别和条目级那四档混读",
+    },
 
     # ---- 运行与留痕 ----
     "fc_fail": {

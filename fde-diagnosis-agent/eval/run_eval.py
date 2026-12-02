@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.graph.build import run  # noqa: E402
+from app.graph import llm as _llm  # noqa: E402
 from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 停止原因的取值只此一份，评测这里直接引用常量，不再手抄字符串。
 # 手抄一次就多一份可以各自漂移的副本——这正是"同一份事实存两份"最常见的起手式。
@@ -874,6 +875,55 @@ def _terminal_hits(text, evidence_text="", detail=None):
         detail["quote"] = ex_quote
         detail["verbatim"] = ex_verb
     return hits
+
+
+# ---------------- 失败条目的三类归属（D-31，2026-12-02） ----------------
+#
+# failure 里本来就有 `owner`（judge 产出，五档：model / case / env / scorer /
+# uncertain）。D-31 要的是"算模型 / 算用例 / 算机器"三类。两者之间差的是一层
+# **归纳**，不是一个新判定——所以这里只做映射，不重新判谁错：重新判一遍就等于
+# 在报告里放两套归因，哪天两套不一致，读的人无从选择。
+#
+# 为什么不把 uncertain 硬塞进某一类：它现在的含义是"判据自己也说不清是谁的错"
+# （`steps_out` 记 uncertain——步数越界既可能是模型绕路，也可能是用例把上界
+# 写窄了）。塞进模型会让"模型失败数"凭空变大，塞进用例同理。所以单独留一档、
+# 单独印出来，口径写成 `三类 + 分不清 = 失败条目总数`。三类严格相加等于总数
+# 只在 uncertain 为 0 时成立——那恰好是"这条链没出说不清的事"的证明。
+OWNER_BUCKETS = {
+    "model": "model",        # 模型答错
+    "case": "case",          # 用例 / 判据写坏
+    "env": "machine",        # 环境、服务、链路
+    "scorer": "machine",     # 判据自身解析失败，同属"机器这一侧"
+    "uncertain": "unknown",  # 判据说不清
+}
+BUCKET_LABELS = {"model": "算模型", "case": "算用例",
+                 "machine": "算机器", "unknown": "分不清"}
+
+
+def owner_buckets(results):
+    """把每条用例的 failure 条目归进 模型 / 用例 / 机器 / 分不清。
+
+    未知 owner（将来新加的第六档）落进 unknown，**不默认算模型**：
+    默认算模型的话，一串新加的失败码会静默抬高"模型不行"的数字。
+    """
+    counts = {"model": 0, "case": 0, "machine": 0, "unknown": 0}
+    for r in results:
+        for f in (r.get("failure") or []):
+            counts[OWNER_BUCKETS.get(f.get("owner"), "unknown")] += 1
+    return counts
+
+
+def case_bucket(r):
+    """这条用例的失败算谁：单一归属就是它，多归属写成 `mixed:a+b`。
+
+    一条用例同时红了"模型没查够"和"环境超时"时，只报一个归属是撒谎；
+    报两个又会让"每条用例一个归属"的统计做不了，所以写成显式的 mixed。
+    """
+    buckets = sorted({OWNER_BUCKETS.get(f.get("owner"), "unknown")
+                      for f in (r.get("failure") or [])})
+    if not buckets:
+        return ""
+    return buckets[0] if len(buckets) == 1 else "mixed:" + "+".join(buckets)
 
 
 def judge(traj, state):
@@ -2107,6 +2157,20 @@ def main():
     got = {}
 
     def one(traj):
+        # D-31：这条用例花了多少。只在单 worker 下按条归属——`llm` 里的累加器是
+        # 进程级共享的，并发时"本条前后做差"里会混进别人的调用（跑得越快的条越脏）。
+        # 并发下记 None，并让 meta.usage 明确写 `per_case=False`：一个缺席的数
+        # 必须能从报告里读出来是"没测"，而不是"测了等于 0"。
+        usage_before = _llm.usage_snapshot() if workers == 1 else None
+
+        def _with_usage(r):
+            if usage_before is None:
+                r["usage"] = None
+            else:
+                after = _llm.usage_snapshot()
+                r["usage"] = {k: after[k] - usage_before[k] for k in after}
+            return r
+
         # 429 是中转站限流，不是模型的问题，直接判失败会把"跑法"记成"能力"。
         # I2/T2 就被这样冤枉过一次：同一份代码，串行补跑就对了。
         # 只重试这一类错误、且只重试一次——超时、JSON 错该判就判，
@@ -2130,14 +2194,14 @@ def main():
                                     use_checkpoint=True)
                 else:
                     state = run(traj["input"], trace_run=True, use_checkpoint=use_ckpt)
-                return traj, state, judge(traj, state)
+                return traj, state, _with_usage(judge(traj, state))
             except Exception as exc:
                 name, msg = type(exc).__name__, str(exc)
                 is_429 = "RateLimitError" in name or "429" in msg
                 if attempt == 0 and is_429:
                     time.sleep(_retry_after(msg))
                     continue
-                return traj, None, {
+                return traj, None, _with_usage({
                     "id": traj["id"], "type": traj["type"], "semantic_ok": False,
                     # 跑挂了是评测机器的问题，不是模型答错：三态记 unscored，
                     # 不进通过率分母。原来给 False 等于把超时/429 算成模型不会做。
@@ -2168,7 +2232,7 @@ def main():
                     "cite_stats": {}, "round_ok": False, "round_detail": "",
                     "turns": len(traj.get("turns") or []),
                     "final_head": "",
-                }
+                })
 
     # 判据输入快照的目录名。在 record 定义之前算好：record 是并在 enable 里被
     # 并发调用的，若在它内部现算时间，跨分钟就会把一个 run 劈成两个目录。
@@ -2277,6 +2341,9 @@ def main():
 
     for r in results:
         flag = "OK" if r["semantic_ok"] else "FAIL"
+        # D-31：每条用例的失败归属（模型/用例/机器，混合记 mixed）。只算一次，
+        # 汇总与明细用同一个函数——两处各算一遍迟早对不上。
+        r["fail_owner"] = case_bucket(r)
         print(f"[{r['id']}] {flag} 步数{r['steps']} 工具{len(r['tools'])}")
         if not r["semantic_ok"]:
             print(f"     原因: {'; '.join(r['reasons'])}")
@@ -2366,6 +2433,16 @@ def main():
     bare_n = sum(1 for r in results
                  if (r.get("cite_stats") or {}).get("bare_conclusion"))
 
+    # D-31：失败条目的三类归属。恒等式 `模型+用例+机器+分不清 == 失败条目总数`
+    # 由单测钉住（tests/test_failure_owner_buckets.py）；这里现算，不抄常量。
+    owners = owner_buckets(results)
+    owner_items_n = sum(owners.values())
+    by_case_owner = {}
+    for r in results:
+        key = r.get("fail_owner") or ""
+        if key:
+            by_case_owner[key] = by_case_owner.get(key, 0) + 1
+
     print("\n" + "=" * 60)
     # 三态：判不出的（env / case / scorer / uncertain）不进分母。
     # 口径必须印在数字旁边——否则读的人会拿 ok/n 自己算一遍，算出一个被环境故障拖低的数。
@@ -2394,6 +2471,19 @@ def main():
     else:
         print("引文核对      未运行   （本次没有「抄原文」的引用；0/0 不代表合格）")
     print(f"结论空 claims {bare_n}/{n}   （结论写数字但不给 claims，等于把内容挪到检查外）")
+    # D-31：失败归因。行里必须同时印"合计"——只印三类时，读的人无法自己验
+    # "三类加起来等于总数"，而这句话正是这条指标的意义所在。
+    if owner_items_n:
+        print(f"失败归属      {BUCKET_LABELS['model']} {owners['model']} / "
+              f"{BUCKET_LABELS['case']} {owners['case']} / "
+              f"{BUCKET_LABELS['machine']} {owners['machine']} / "
+              f"{BUCKET_LABELS['unknown']} {owners['unknown']}"
+              f"   （失败条目合计 {owner_items_n}，按条不按用例）")
+        if owners["unknown"]:
+            print("              └ 「分不清」= 判据自述的 uncertain，不是漏统计；"
+                  "三类之和等于总数只在这档为 0 时成立")
+    else:
+        print("失败归属      无失败条目   （0/0 不是满分之外的含义，是确实没有判死的条目）")
     # 这两行原来按 n 平均，没设期望的用例按 1.0 计入：27 条里 4 条没设
     # expect_tools、12 条没设 expect_group_by，分母里掺了没设过条件的人。
     # 现在与 kw 同构——只对设了条件的求平均，且把「几条有判据」印在同一行。
@@ -2732,6 +2822,15 @@ def main():
         "cite_derived": cite_derived,
         "cite_cover": cite_cover,
         "failure_kinds": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
+        # D-31：失败条目的归属。`fail_items_n` 是分母，四个 owner_* 是分子，
+        # 恒等式 fail_items_n == 四者之和由单测与下面的断言共同守。
+        "fail_items_n": owner_items_n,
+        "owner_model_n": owners["model"],
+        "owner_case_n": owners["case"],
+        "owner_machine_n": owners["machine"],
+        "owner_unknown_n": owners["unknown"],
+        # 按用例的归属（一条用例算一次），混合的记 `mixed:a+b`，键名带 mixed 前缀。
+        "fail_cases_by_owner": dict(sorted(by_case_owner.items())),
         "cite_rate": round(cite_rate, 4),
         "cover_rate": round(cover_rate, 4),
         "cite_cut": cite_cut,
@@ -2761,8 +2860,36 @@ def main():
         # 历史落盘失败条数。和 replay_failed 分开：它俩不是同一件事。
         "history_failed": list(history_failed),
     }
+    # D-31：这一轮花了多少 token。放 meta 不放 summary——summary 回答"模型做得
+    # 怎么样"，usage 回答"跑这一轮花了多少"，读它的人和用途都不同。
+    # `per_case=False` 是并发跑时的显式口径：总量仍是全进程累计（每次调用都加了
+    # 一次），但分不出哪条用例花的，所以明细里那条 usage 记 None 而不是 0。
+    u = _llm.usage_snapshot()
+    meta["usage"] = {
+        "prompt_tokens": u["prompt_tokens"],
+        "completion_tokens": u["completion_tokens"],
+        "total_tokens": u["total_tokens"],
+        "cached_prompt_tokens": u["cached_prompt_tokens"],
+        "reasoning_tokens": u["reasoning_tokens"],
+        "calls": u["calls"],
+        "per_case": workers == 1,
+    }
     report = {"meta": meta, "summary": summary, "results": results}
     text = json.dumps(report, ensure_ascii=False, indent=1)
+
+    # 成本一行：没有它，报告上的耗时旁边就永远缺"花了多少钱"。
+    # calls=0 而 elapsed 非 0 是可能的（全部走缓存/兜底），所以两件事分开说。
+    print(f"\ntoken 用量    prompt {meta['usage']['prompt_tokens']} + "
+          f"completion {meta['usage']['completion_tokens']} = "
+          f"total {meta['usage']['total_tokens']}"
+          f"   （{meta['usage']['calls']} 次调用"
+          + ("，按条归属已写入明细" if meta["usage"]["per_case"]
+             else "，并发跑：只记总量，不按条归属") + "）")
+    # 恒等式：失败条目数 == failure_kinds 各码计数之和。两者由不同代码路径统计
+    # （一条数 failure 列表、一条数 code 字典），相等才说明"没有一条失败被记漏码"。
+    if owner_items_n != sum(kinds.values()):
+        print(f"!! 失败条目数对不上：failure 列表 {owner_items_n} 条，"
+              f"failure_kinds 合计 {sum(kinds.values())} 条")
 
     # 带 commit 的归档件：这一份只对应这一个代码版本，以后能和别的报告比
     # --only 出来的文件名带 _only 后缀：它是验证跑，不是基线，别混进基线目录里冒充全量。

@@ -25,6 +25,7 @@ Ollama 默认上下文 2050，超长 prompt 静默截断且不报错——
 """
 
 import os
+import threading
 from pathlib import Path
 
 from openai import OpenAI
@@ -102,6 +103,95 @@ def chat_kwargs() -> dict:
 
 _client = None
 
+# ---------------- token 用量记账（D-31，2026-12-02） ----------------
+#
+# 为什么记在适配层，而不是各调用点：
+#   `nodes.py` 有三处 `chat.completions.create`（意图判断 370 / 主循环 687 /
+#   另一处 1359）。计数写在调用点，漏一处就少一块数字；而且**漏了不报错**——
+#   报告只是某项偏小，读报告的人无从发现。适配层是唯一必经之地。
+#
+# 为什么不让调用方自己读 `resp.usage`：
+#   调用方拿到 resp 只关心 choices，没有一处会顺手读 usage；这不是纪律问题，
+#   是一个人只会写自己需要的东西。探针挂在 create 上，谁都绕不过。
+#
+# 不上 OpenTelemetry：这一层要回答的是"这一轮花了多少 token、哪类任务更贵"，
+# 不是链路追踪。真需要跨进程汇总时再说，不要为一句统计引入一个 SDK。
+_USAGE_KEYS = ("prompt_tokens", "completion_tokens", "total_tokens",
+               "cached_prompt_tokens", "reasoning_tokens")
+
+_lock = threading.Lock()
+_usage = dict({k: 0 for k in _USAGE_KEYS}, calls=0)
+
+
+def reset_usage():
+    """把本轮计数清零。评测每条用例前后各调一次，才能算"这条花了多少"。"""
+    with _lock:
+        for k in _USAGE_KEYS:
+            _usage[k] = 0
+        _usage["calls"] = 0
+
+
+def usage_snapshot():
+    """当前累计用量（拷贝，不许外部直接改内部字典）。"""
+    with _lock:
+        return dict(_usage)
+
+
+def _int_or_zero(v):
+    return v if isinstance(v, int) else 0
+
+
+def _record_usage(resp):
+    """把一次响应的 usage 累进全局计数。
+
+    三处"取不到"都按 0 记，**不按 0 当成"没花 token"**——两者的区别由 `calls`
+    承担：`calls` 永远 +1，所以"调了 5 次但 token 是 0"在报告里是看得出来的
+    （calls=5 而 total=0），不会被当成"这一轮没花钱"。
+    取不到的原因有三类：provider 不返回 usage、流式响应（stream=True 时这里拿到
+    的是 Stream 对象不是一个响应）、以及中转站把 usage 字段剥了。
+    """
+    u = getattr(resp, "usage", None)
+    pid = getattr(u, "prompt_tokens_details", None)
+    cid = getattr(u, "completion_tokens_details", None)
+    vals = {
+        "prompt_tokens": _int_or_zero(getattr(u, "prompt_tokens", None)),
+        "completion_tokens": _int_or_zero(getattr(u, "completion_tokens", None)),
+        "total_tokens": _int_or_zero(getattr(u, "total_tokens", None)),
+        "cached_prompt_tokens": _int_or_zero(getattr(pid, "cached_tokens", None)),
+        "reasoning_tokens": _int_or_zero(getattr(cid, "reasoning_tokens", None)),
+    }
+    # total 缺失时用两项之和补：DeepSeek 官方端点一直给 total，中转站常只给前两项。
+    if not vals["total_tokens"]:
+        vals["total_tokens"] = vals["prompt_tokens"] + vals["completion_tokens"]
+    with _lock:
+        _usage["calls"] += 1
+        for k, v in vals.items():
+            _usage[k] += v
+
+
+def attach_usage_probe(client):
+    """把 `client.chat.completions.create` 包一层，返回**同一个** client 对象。
+
+    幂等：`get_client()` 是懒加载单例，但测试会拿新 client 反复调本函数。
+    不改类型、不换对象：`nodes.py` 把返回值标注成 `OpenAI`，换成代理类会让
+    类型标注变成谎话，也会让任何 `isinstance` 判断在别处失效。
+    """
+    comps = client.chat.completions
+    if getattr(comps, "_usage_probe", False):
+        return client
+    orig = comps.create
+
+    def create(*args, **kwargs):
+        resp = orig(*args, **kwargs)
+        # 流式：resp 是 Stream，没有 usage，`_record_usage` 会按"取不到"处理。
+        _record_usage(resp)
+        return resp
+
+    comps.create = create
+    comps._usage_probe = True
+    return client
+
+
 
 def get_client() -> OpenAI:
     """OpenAI 兼容客户端。
@@ -134,4 +224,5 @@ def get_client() -> OpenAI:
             # 12 个并发 × 360 s 是单 worker 最坏的线程占用时长，不设闸就是等它自己耗尽。
             _client = OpenAI(api_key=api_key, base_url=BASE_URL,
                              timeout=CALL_TIMEOUT, max_retries=2)
+        attach_usage_probe(_client)
     return _client

@@ -151,6 +151,6 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 
 ### 7.4 代价：判据指纹换代
 
-`run_eval.py` 在 `GRADER_FILES` 里，改 `_fixture_preflight` 就动了 `grader_hash`（`8325a1d175bc` → `5dd93a47e574`）。因此 `verdict_cases.json` 的快照必须重批——`fixtures_build.py --check` 先报 "0 处不一致"（证明只动了接线、没动 `judge_conclusion`），再 `--write` 只更新头字段。重批后 `check_verdict` 44/44、`check_criteria` 19/19。
+`run_eval.py` 在 `GRADER_FILES` 里，改 `_fixture_preflight` 就动了 `grader_hash`（`8325a1d175bc` → `5dd93a47e574`）。因此 `verdict_cases.json` 的快照必须重批——`fixtures_build.py --check` 先报 "0 处不一致"（证明只动了接线、没动 `judge_conclusion`），再 `--write` 只更新头字段。重批后 `check_verdict` 44/44、`check_criteria` 19/19；单测 1102 条、`prove_gates` 18/18、`check_criteria_mutants` 13/13，CI run `46917522850` 9 job 全绿（`9645c5f`）。
 
 `fixture_hash` 同时变（`d7264127a18c` → `acca825f2b78` → 重批快照后 `095f7c0bcc3a`：`verdict_cases.json` 的头字段也是内容，重批会再动一次）。与上一轮不同，这次 **grader 轴也变了**，所以旧基线 `2115_3e730bf` 在判据指纹上不再同代，需要一次全量重建基线；夹具轴本身仍不是可比性轴（见第四节）。

@@ -13,6 +13,26 @@ from app.tools.db import connect
 
 EMBED_MODEL = "nomic-embed-text"
 
+# 相似度下限。低于它的结果不返回，让「查不到」成为可判定的输出。
+#
+# 依据：2026-12-02 用 4 个 query 实测 score 分布——
+#   相关问句   0.8529 / 0.8164 / 0.8127 / 0.7906 / 0.7819 / 0.7332
+#   无关问句   0.6930 / 0.6841 / 0.6782 / 0.6925 / 0.6890 / 0.6662
+# 两段只隔 0.04，取 0.72：略偏相关侧（宁可多给一条，也不漏），
+# 但仍高于所有无关样本。相关组最低的 0.7332 是"告警码对照表 E-101"，
+# 已经压到无关区间上沿——这个数不宽裕。
+#
+# 不加这个界时，任何问题（包括"红烧肉怎么做"）都返回满 top_k，
+# 于是 `if not rows` 那个"未命中"分支在业务上从未触发过：
+# 工具没有"查不到"这个状态，模型也就没有理由拒答。
+# 依据 Anthropic《Writing effective tools for agents》关于错误响应的要求：
+# 让调用方拿到"具体、可据以行动"的信息，而不是一个看起来成功的空壳。
+#
+# 失效条件（任一成立都要重测，不能沿用 0.72）：
+#   换 embedding 模型（现为 nomic-embed-text）、换语料、改 chunk 切分长度。
+# 这个阈值只对当前 33 个 chunk 的分布成立。
+_MIN_SCORE = 0.72
+
 # 冲突时给出参考权威顺序，但结论必须由人确认，不替用户裁定
 DOC_PRIORITY = {"厂商手册": 1, "质量目标": 2, "厂内SOP": 3, "保养计划": 4, "调试记录": 5}
 
@@ -32,16 +52,36 @@ def search_manual(query: str, top_k: int = 3) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("""
             SELECT source, doc_type, section, content,
+                   doc_version, effective_from,
                    1 - (embedding <=> %s::vector) AS score
             FROM device_manual_chunks
             WHERE embedding IS NOT NULL
+              AND 1 - (embedding <=> %s::vector) >= %s
             ORDER BY embedding <=> %s::vector
             LIMIT %s
-        """, (vlit, vlit, top_k))
+        """, (vlit, vlit, _MIN_SCORE, vlit, top_k))
         rows = cur.fetchall()
+        if not rows:
+            # 区分"库是空的"和"库里有货但都不够像"。两者对模型的动作完全不同：
+            # 前者是环境没准备好，后者是本题在手册里没有依据、应当明说查不到。
+            cur.execute("""SELECT count(*) AS n FROM device_manual_chunks
+                           WHERE embedding IS NOT NULL""")
+            indexed = cur.fetchone()["n"]
 
     if not rows:
-        return {"query": query, "chunks": [], "message": "手册库为空或未命中"}
+        if not indexed:
+            return {"query": query, "chunks": [], "min_score": _MIN_SCORE,
+                    "state": "index_empty",
+                    "message": "手册库为空（没有已建索引的片段），不是没命中"}
+        return {
+            "query": query, "chunks": [], "min_score": _MIN_SCORE,
+            "state": "no_match",
+            "message": (
+                f"未命中：{indexed} 个片段里没有一条相似度达到 {_MIN_SCORE}。"
+                "这表示手册里没有能支撑这个问题的条款——"
+                "不要用主题相近但说的不是一回事的条款顶替，直接说明查不到。"
+            ),
+        }
 
     return {
         "query": query,
@@ -51,10 +91,17 @@ def search_manual(query: str, top_k: int = 3) -> dict:
                 "source_doc": r["source"],
                 "doc_type": r["doc_type"],
                 "section": r["section"],
+                # NULL 表示未登记，不是"没有版本"。读的人要能区分"旧文档"
+                # 和"不知道是哪版"——把后者当后者处理，比编一个版本号安全。
+                "doc_version": r["doc_version"],
+                "effective_from": str(r["effective_from"]) if r["effective_from"] else None,
                 "score": round(r["score"], 4),
             }
             for r in rows
         ],
+        # 门槛一起给出去：0.73 这个分数离 0.72 只差一点，模型该知道它勉强过线，
+        # 而不是把"刚够门槛"读成"高度相关"。
+        "min_score": _MIN_SCORE,
     }
 
 
@@ -128,7 +175,7 @@ def _conflict_for_one(param_name, keys, cur):
     chosen, status, candidates = _resolve_param(param_name, keys)
 
     cur.execute("""
-        SELECT source, doc_type, section, params
+        SELECT source, doc_type, section, params, doc_version, effective_from
         FROM device_manual_chunks
         WHERE params ? %s
         ORDER BY source
@@ -156,6 +203,10 @@ def _conflict_for_one(param_name, keys, cur):
             "doc_type": r["doc_type"],
             "section": r["section"],
             "value": (r["params"] or {}).get(chosen),
+            # 版本与生效日跟着取值一起走。少了它们，"哪个新"这个问题
+            # 只能靠 doc_type 的权威顺序代替回答，而那是另一回事。
+            "doc_version": r["doc_version"],
+            "effective_from": str(r["effective_from"]) if r["effective_from"] else None,
         }
         for r in rows
     ]
@@ -166,6 +217,13 @@ def _conflict_for_one(param_name, keys, cur):
     authoritative = None
     if has_conflict:
         authoritative = min(values, key=lambda v: DOC_PRIORITY.get(v["doc_type"], 9))["doc_type"]
+
+    # 按生效日排出的"最新那份"，独立于按类型的排序。
+    # 全为 NULL 时给 None——不是"并列最新"，是"这件事没法判"。
+    dated = [v for v in values if v["effective_from"]]
+    latest_by_date = None
+    if dated:
+        latest_by_date = max(dated, key=lambda v: v["effective_from"])["doc_type"]
 
     # 冲突说明按实际取值分组来写。
     # 原来这里写死"两类文档取值不同"，而 values 可能来自四份文档
@@ -195,6 +253,28 @@ def _conflict_for_one(param_name, keys, cur):
                 f"另有 {len(missing_docs)} 份文档未给出该参数"
                 f"（{'、'.join(missing_docs)}）。"
             )
+        # 时间维度必须单独交代，不能并进上面那句"请人工确认"就算完：
+        # 读者要知道的下一件事是"凭什么判"——按类型排还是按日期排。
+        undated = [v["doc_type"] for v in values if not v["effective_from"]]
+        if undated:
+            # 同一类型可能有多条记录（两条调试记录各说一个值），
+            # 列名字去重、说数量说条数——否则句子会写"4 份（…、调试记录、调试记录）"。
+            names = list(dict.fromkeys(undated))
+            conflict_note += (
+                f"其中 {len(undated)} 条记录未登记生效日（{'、'.join(names)}），"
+                "这部分无法按新旧比较；"
+            )
+        if latest_by_date and authoritative and latest_by_date != authoritative:
+            conflict_note += (
+                f"按类型最权威的是「{authoritative}」，按生效日最新的是「{latest_by_date}」——"
+                "两者指向不同文档。这不是笔误：类型权威性与时间权威性在这里冲突，"
+                "必须人工确认以哪份为准，不能默认新的或旧的。"
+            )
+        elif not latest_by_date:
+            conflict_note += (
+                "全部相关文档都没有生效日，因此没有任何时间依据可判新旧；"
+                "likely_authoritative 只按文档类型排序，不代表它更新。"
+            )
 
     out = {
         "param_name": chosen,
@@ -202,6 +282,8 @@ def _conflict_for_one(param_name, keys, cur):
         "value_count": len(distinct),
         "conflicts": values,
         "likely_authoritative": authoritative,
+        # 独立于类型排序的第二个答案；None 表示"判不了"，不是"没有更晚的"。
+        "latest_by_date": latest_by_date,
         "note": conflict_note,
     }
     # 归一化过就明说，否则引用时会拿"光源亮度"去写 ref，而库里只有"光源亮度设定"——

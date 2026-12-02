@@ -162,6 +162,21 @@ COMMENT ON TABLE device_manual_chunks IS '视觉检测设备手册/作业指导�
 
 -- 已存在的表补列（CREATE TABLE IF NOT EXISTS 不会修改已有表结构）
 ALTER TABLE device_manual_chunks ADD COLUMN IF NOT EXISTS params JSONB;
+-- 版本与生效日：没有这两列，"哪份文档更新"在 schema 层就无法回答，
+-- check_doc_conflict 只能按 doc_type 排权威（厂商手册 > 厂内SOP），
+-- 而类型权威性 ≠ 时间权威性——一份 2025 年的厂商手册和 2026 年的厂内 SOP
+-- 冲突时，按类型会把旧的判成权威，现场依据却可能是新 SOP。
+-- 允许 NULL 是核心设计：不知道就是不知道，填一个猜的版本号比留空更坏。
+-- 依据 IBM Db2 temporal 定义：application period（valid time）由应用提供、
+-- 表示"相对现实世界何时成立"，与系统自动维护的 transaction time 不是一回事；
+-- created_at 属于后者，不能拿来当 effective_from 用。
+ALTER TABLE device_manual_chunks ADD COLUMN IF NOT EXISTS doc_version TEXT;
+ALTER TABLE device_manual_chunks ADD COLUMN IF NOT EXISTS effective_from DATE;
+
+COMMENT ON COLUMN device_manual_chunks.created_at IS
+    '入库时刻（transaction time），不是文档生效日；生效日看 effective_from';
+COMMENT ON COLUMN device_manual_chunks.effective_from IS
+    '文档生效日（valid time），来自文档本身；NULL = 未登记，不能按新旧比较';
 
 CREATE INDEX IF NOT EXISTS idx_dmc_embedding
     ON device_manual_chunks USING hnsw (embedding vector_cosine_ops);

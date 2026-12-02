@@ -585,9 +585,15 @@ def ask_user(state):
         )
     elif phen and not known_dev:
         # 现象已经有了，只缺设备号——不能说成"需要两个信息"
+        #
+        # 原来这里写"当前库里有 CX-101 ~ CX-105"，是不过 verify 的直接断言：
+        # ask_user → END 是唯一一条没有 claims 可查的出口（模板生成，不调模型），
+        # 所以这句话永远不会被护栏发现。台账加一台设备，它就开始说假话。
+        # 改成给"格式"而不是"枚举"：编号规则的失效条件（换编号体系）比
+        # 台账成员的失效条件（加一台设备）宽得多，而引导性几乎不损失。
         final = (
             f"你提到「{phen_show}」，还缺一个设备编号。\n\n"
-            "当前库里有 CX-101 ~ CX-105；如果涉及多台，说设备号或工位号都行。"
+            "设备编号形如 CX-101；如果涉及多台，说设备号或工位号都行。"
         )
     elif known_dev and not phen:
         final = (
@@ -598,7 +604,7 @@ def ask_user(state):
     else:
         final = (
             "需要两个信息才能开始：\n\n"
-            "1. 设备编号（当前库里有 CX-101 ~ CX-105）\n"
+            "1. 设备编号（形如 CX-101）\n"
             "2. 你想做什么——排查异常、看数据，还是查手册里的规则条款"
         )
     # 低置信降级时，先告诉用户"我是按哪种理解在问"
@@ -1032,6 +1038,10 @@ def act(state):
                     "fact_key": ref.get("fact_key"),
                     "fact_id": ref.get("fact_id"),
                     "valid_from": ref.get("valid_from"),
+                    # 口径必须跟着时间一起搬。这是白名单重建，漏一个字段下游就
+                    # 只看到"有效起始时刻"而看不到"这个时刻是什么口径"——
+                    # 于是 11-26 14:15 这个入库时刻会被当成"自 11-26 起有效"。
+                    "valid_from_basis": ref.get("valid_from_basis"),
                     "valid_to": ref.get("valid_to"),
                     "value": ref.get("value"),
                     # 判据要在多轮里挑「最近一轮」那条：同一台设备查过三次，
@@ -1120,6 +1130,7 @@ def lookup(state):
                     "fact_key": ref.get("fact_key"),
                     "fact_id": ref.get("fact_id"),
                     "valid_from": ref.get("valid_from"),
+                    "valid_from_basis": ref.get("valid_from_basis"),
                     "valid_to": ref.get("valid_to"),
                     "value": ref.get("value"),
                     "turn": turn,

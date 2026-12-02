@@ -102,7 +102,7 @@ def _device_profile(device_id: str) -> dict:
         # 「这条记录在结论时刻还有效吗」，答案就是 valid_to 是不是 NULL。
         # 只拿 id 不拿 valid_to，「当时有效」只能靠"它来自 current 视图"这句话，
         # 判据就退化成"信工具自己的声明"。视图口径若变了，这里要同步。
-        cur.execute("""SELECT fact_key, id, valid_from, valid_to, value
+        cur.execute("""SELECT fact_key, id, valid_from, valid_from_basis, valid_to, value
                        FROM facts.device_fact
                        WHERE tenant = %s AND entity_id = %s AND valid_to IS NULL""",
                     (FACTS_TENANT, device_id))
@@ -114,6 +114,14 @@ def _device_profile(device_id: str) -> dict:
     fact_refs = [
         {"fact_key": k, "fact_id": fact_rows[k]["id"],
          "valid_from": _fmt(fact_rows[k]["valid_from"]),
+         # `valid_from` 这个名字承诺的是 valid time（现实世界里这个值从何时成立），
+         # 但库里 88 行全是 basis=ingested，也就是 transaction time（这行何时灌进库）。
+         # 两种时间不能混称——IBM Db2 官方定义：system period 是系统维护的"事务何时发生"，
+         # application period 是应用维护的"相对现实世界何时成立"；SQL:2011 进一步用
+         # GENERATED ALWAYS 把这个区别写死在 schema 上，不让它靠注释维持。
+         # 我们做不到 GENERATED ALWAYS，退一步：把口径一起带出去，让读的人自己判，
+         # 而不是让列名替数据说话。basis 为空 = 这行没登记口径，同样要能看出来。
+         "valid_from_basis": fact_rows[k]["valid_from_basis"],
          # 非 None = 这条记录在工具调用时已经关闭，不能用来回指「现在」的事实。
          # 正常情况下这里是空的（查询条件就是 valid_to IS NULL）；
          # 字段留着是为了让判据能验，而不是让判据相信。

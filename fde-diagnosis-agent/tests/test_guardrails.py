@@ -1566,7 +1566,13 @@ class AskUserWordingTest(unittest.TestCase):
         # 测试若耦合"final 一定是字符串"，改成 dict 时会在四条无关用例上误报。
         txt = out["final_text"]
         self.assertIn("误判率有点高", txt)
-        self.assertIn("CX-101 ~ CX-105", txt)
+        # 2026-12-02 改契约：这里原来断言"含 CX-101 ~ CX-105"，锁的是
+        # "文案枚举了台账成员"。枚举会随台账变化变成假话，而 ask_user → END
+        # 是唯一不过 verify 的出口（模板生成、没有 claims 可查），
+        # 说了假话也没有任何一道闸能发现。
+        # 现在守反向：给格式（失效条件=换编号体系），不给范围（失效条件=加一台设备）。
+        self.assertIn("形如 CX-101", txt)
+        self.assertNotIn("CX-101 ~ CX-105", txt)
         self.assertNotIn("需要两个信息", txt)
 
     def test_confirmed_device_in_slots_is_not_asked_again(self):
@@ -3818,9 +3824,18 @@ class DocConflictMultiParamTest(unittest.TestCase):
         return mock.patch.object(manual, "connect", return_value=cm)
 
     @staticmethod
-    def _rows(values):
+    def _rows(values, dated=None):
+        """dated: {doc_type: "2026-05-01"}，给指定文档类型补生效日。
+
+        默认两列都是 None——这对应库里的真实状态（33 个 chunk 一个都没登记），
+        不是"测试懒得填"。留空这件事本身就是被测对象。
+        """
+        dated = dated or {}
         return [
-            {"source": f"doc{i}", "doc_type": dt, "section": f"s{i}", "params": {"阈值": v}}
+            {"source": f"doc{i}", "doc_type": dt, "section": f"s{i}",
+             "params": {"阈值": v},
+             "doc_version": None,
+             "effective_from": dated.get(dt)}
             for i, (dt, v) in enumerate(values)
         ]
 
@@ -3843,13 +3858,48 @@ class DocConflictMultiParamTest(unittest.TestCase):
         self.assertEqual(res["by_param"]["阈值"]["conflicts"], res["conflicts"],
                          "by_param 里的内容必须与扁平字段一致")
 
+    def test_all_undated_says_it_cannot_compare_by_time(self):
+        """全部没有生效日时，必须明说"判不了"，不能让类型排序假装成时间排序。
+
+        这是 D-18 的验收点：库里 33 个 chunk 一个都没登记生效日。
+        加列之前，输出里只有 likely_authoritative="厂商手册"，
+        读者会把它读成"厂商手册最新"——但那只是按 doc_type 排的权威顺序，
+        与时间无关。空着不说，就等于用一个假答案顶替一个真问题。
+        """
+        cur = self._cur(["阈值"], {"阈值": self._rows([("厂内SOP", "0.8"), ("厂商手册", "0.9")])})
+        with self._patch(cur):
+            res = manual.check_doc_conflict("阈值")
+        self.assertIsNone(res["latest_by_date"], "没有生效日时必须给 None，不能编一个")
+        self.assertIn("没有任何时间依据", res["note"])
+        self.assertIn("只按文档类型排序", res["note"])
+
+    def test_type_and_time_authority_conflict_is_surfaced(self):
+        """两种权威性打架时，同时给出两个答案，不替人裁定。
+
+        厂商手册（类型第 1）标 2024-01，厂内 SOP（类型第 3）标 2026-05：
+        按类型厂商手册权威，按时间厂内 SOP 更新。现场最容易搞反的就是这一种。
+        """
+        cur = self._cur(
+            ["阈值"],
+            {"阈值": self._rows(
+                [("厂商手册", "0.9"), ("厂内SOP", "0.8")],
+                dated={"厂商手册": "2024-01-10", "厂内SOP": "2026-05-20"},
+            )},
+        )
+        with self._patch(cur):
+            res = manual.check_doc_conflict("阈值")
+        self.assertEqual(res["likely_authoritative"], "厂商手册")
+        self.assertEqual(res["latest_by_date"], "厂内SOP")
+        self.assertIn("类型权威性与时间权威性在这里冲突", res["note"])
+
     def test_multi_param_reports_each(self):
         cur = self._cur(
             ["阈值", "周期"],
             {
                 "阈值": self._rows([("厂内SOP", "0.8"), ("厂商手册", "0.9")]),
                 "周期": [{"source": "p1", "doc_type": "保养计划", "section": "s0",
-                          "params": {"周期": "30"}}],
+                          "params": {"周期": "30"},
+                          "doc_version": None, "effective_from": None}],
             },
         )
         with self._patch(cur):
@@ -3864,7 +3914,8 @@ class DocConflictMultiParamTest(unittest.TestCase):
             ["阈值", "周期"],
             {"阈值": self._rows([("厂内SOP", "0.8")]),
              "周期": [{"source": "p1", "doc_type": "保养计划", "section": "s0",
-                       "params": {"周期": "30"}}]},
+                       "params": {"周期": "30"},
+                       "doc_version": None, "effective_from": None}]},
         )
         with self._patch(cur):
             res = manual.check_doc_conflict("阈值，周期")
@@ -4695,6 +4746,106 @@ class DeadlineBudgetTest(unittest.TestCase):
         st2 = dict(st)
         st2["messages"] = [{"role": "assistant", "content": "结论"}]
         self.assertEqual(nodes.route_after_plan(st2), "verify")
+
+
+class SearchManualFloorTest(unittest.TestCase):
+    """search_manual 必须有相似度下限（D-17，2026-12-02）。
+
+    加下限之前："红烧肉怎么做" 也返回满 top_k 条，score 0.67–0.69。
+    `if not rows: return "手册库为空或未命中"` 那个分支在业务上从未触发过——
+    33 个 chunk 全有 embedding，rows 永远非空。于是工具没有"查不到"这个状态，
+    模型没有理由拒答，而"查不到就说查不到"在手册检索上是结构缺失。
+
+    依据：Anthropic《Writing effective tools for agents》要求错误与空响应
+    给出具体、可据以行动的信息；"看起来成功但给的是无关内容"比报错更坏。
+    """
+
+    def _cur(self, rows, indexed=33):
+        class _Cur:
+            def __init__(self):
+                self._rows = []
+                self.seen_args = []
+
+            def execute(self, sql, args=None):
+                self.seen_args.append(list(args or ()))
+                if "count(*)" in sql:
+                    self._rows = [{"n": indexed}]
+                else:
+                    self._rows = list(rows)
+
+            def fetchall(self):
+                return self._rows
+
+            def fetchone(self):
+                return self._rows[0] if self._rows else None
+
+        return _Cur()
+
+    def _patch(self, cur):
+        conn = mock.MagicMock()
+        cur_cm = mock.MagicMock()
+        cur_cm.__enter__.return_value = cur
+        conn.cursor.return_value = cur_cm
+        cm = mock.MagicMock()
+        cm.__enter__.return_value = conn
+        return mock.patch.object(manual, "connect", return_value=cm)
+
+    @staticmethod
+    def _row(score, **kw):
+        r = {"source": "s", "doc_type": "厂商手册", "section": "3.2",
+             "content": "内容", "doc_version": None, "effective_from": None,
+             "score": score}
+        r.update(kw)
+        return r
+
+    def test_threshold_is_bound_into_the_query(self):
+        """阈值必须真的进了 SQL 参数，不能只是模块里有个常量。"""
+        cur = self._cur([self._row(0.85)])
+        with mock.patch.object(manual, "embed",
+                               return_value={"embeddings": [[0.0] * 8]}), self._patch(cur):
+            manual.search_manual("光源亮度")
+        bound = [a for args in cur.seen_args for a in args]
+        self.assertIn(manual._MIN_SCORE, bound,
+                      "相似度下限没绑进查询：常量在、条件不在，等于没加")
+
+    def test_nothing_above_floor_returns_no_match(self):
+        cur = self._cur([], indexed=33)
+        with mock.patch.object(manual, "embed",
+                               return_value={"embeddings": [[0.0] * 8]}), self._patch(cur):
+            r = manual.search_manual("红烧肉怎么做")
+        self.assertEqual(r["chunks"], [])
+        self.assertEqual(r["state"], "no_match")
+        self.assertIn("未命中", r["message"])
+        self.assertIn("直接说明查不到", r["message"])
+
+    def test_empty_index_is_not_no_match(self):
+        """库是空的 vs 库里有货但都不像，对模型是两个不同动作，不能报同一句。"""
+        cur = self._cur([], indexed=0)
+        with mock.patch.object(manual, "embed",
+                               return_value={"embeddings": [[0.0] * 8]}), self._patch(cur):
+            r = manual.search_manual("光源亮度")
+        self.assertEqual(r["state"], "index_empty")
+        self.assertIn("手册库为空", r["message"])
+
+    def test_hit_returns_floor_and_temporal_columns(self):
+        cur = self._cur([self._row(0.85),
+                         self._row(0.79, doc_version="v3")])
+        with mock.patch.object(manual, "embed",
+                               return_value={"embeddings": [[0.0] * 8]}), self._patch(cur):
+            r = manual.search_manual("光源亮度")
+        self.assertEqual(len(r["chunks"]), 2)
+        self.assertEqual(r["min_score"], manual._MIN_SCORE)
+        self.assertIsNone(r["chunks"][0]["doc_version"])
+        self.assertEqual(r["chunks"][1]["doc_version"], "v3")
+
+    def test_floor_sits_between_measured_groups(self):
+        """0.72 必须落在实测两段之间：相关组最低 0.7332、无关组最高 0.6930。
+
+        换 embedding 模型或换语料时这条会提醒重测——阈值不是可以随便调的数字，
+        它是那 12 个样本量出来的位置。
+        """
+        self.assertGreater(manual._MIN_SCORE, 0.6930)
+        self.assertLess(manual._MIN_SCORE, 0.7332)
 
 
 if __name__ == "__main__":

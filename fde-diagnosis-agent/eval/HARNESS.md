@@ -1,0 +1,182 @@
+# 评测 harness 契约（HARNESS）
+
+这份文件不是教程，是**断言清单**：评测里每个名词在本仓落在哪、有哪五条不变量、违反时谁叫、以及 32 道闸为什么现在是 32 道、要收成几道。
+
+它只写"必须成立什么"，不写"怎么实现"。实现写在 `eval/run_eval.py`、`eval/trials.py`、`app/meta.py`、`scripts/check_*.py` 里；两者冲突时以本文为准，然后改代码或改本文，不许两边各说一套。
+
+依据（一手材料，不用二手总结）：
+
+- Anthropic《Demystifying evals for AI agents》：task / trial / grader / transcript / outcome / harness / suite 的定义；trial 必须从干净环境起；评产物不评路径；先可疑尺子再疑模型；capability 与 regression 两套；套件要有明确 owner。
+  <https://www.anthropic.com/research/demystifying-evals-for-ai-agents>
+- Bazel Glossary「Action key」：缓存键由任务元数据算出，"要做的事变了 key 就必须变"；输出按内容寻址（CAS）。
+  <https://bazel.build/reference/glossary>
+
+---
+
+## 一、七个名词，本仓落点
+
+| 名词 | 定义（一句话） | 本仓落点 | 现状 |
+|---|---|---|---|
+| task | 一次带输入与成功判据的测试 | `eval/trajectories.py` 的 27 条用例 | 27 条，既开发集又验收集（饱和，见 §四） |
+| trial | 对同一个 task 的一次尝试 | `eval/run_eval.py` 一次跑；`eval/trials.py` 编 n 轮 | 有空缺：轮次身份靠 mtime 猜（I1 违规） |
+| grader | 给 trial 打分的逻辑 | `eval/conclusion_rules.py` + `run_eval.py` 的判据段 | 有软硬两级，但档位未逐条声明（I3 部分） |
+| transcript | 一次 trial 的完整记录 | 报告里的 `steps` / `tool_calls` | 有，但 reader 侧没强制读（见 §七） |
+| outcome | trial 结束时环境里的真实状态 | PG 里的设备事实、工单、告警表；报告里的 `fact_checked` | 有回指（52/52），但只覆盖设备事实一类 |
+| harness | 把 task 跑到出分的整套设施 | `eval/` + `mock_qms` + `reset.py` | 主体在，身份与隔离两处不合契约 |
+| suite | 一组同目标 task | `--suite=regression`（27 条）/ `capability`（空） | 已拆两套，能力套为空且拒跑 |
+
+**契约的边界**：本文管"评测怎么算数与怎么自证"，不管"诊断答得对不对"。后者是判据与题面的事，在 `docs/20261125_03_待做总表.md` 的 D 条目里。
+
+---
+
+## 二、五条不变量
+
+违反任何一条，报告里的分数都不得当作结论使用。每条给出：断言、机器怎么判、现状、违规的 D 条目。
+
+### I1 身份：trial 与报告的"是什么"不靠位置猜
+
+**断言**
+
+1. 每个 trial 有一个 `trial_key`，由 `(suite, cases_hash, code_hash, seed_hash, grader_hash, rules_hash)` 加 `trial_index` 算出，**不读文件路径、不读 mtime、不读目录顺序**。
+2. 报告带 `role ∈ {baseline, trial, only, cap}` 与 `baseline_id`（该轮所属基线报告的 id）；`role` 由写入方给，不由读方推断。
+3. `eval/` 根目录是**分区**：只允许 `role=baseline` 的报告；`role=trial` 必须在 `eval/k3/`，`role=only`、`role=cap` 不落在根目录。
+4. 消费"当前基线"的地方只有一个入口（`eval/report_index.py`），其他脚本不得 glob。
+
+**机器判**：分区闭包断言（目录内每个 `report_*.json` 都能被 `role` + `baseline_id` 归类，且归类与所在目录一致）；`trial_key` 在报告里可重算。
+
+**现状**：`role` 字段不存在；轮次身份在 `trials.py:_pick_report` 靠 mtime；基线身份靠 README 点名（`check_readme_numbers.declared_baseline`）——这是**读方猜**，不是写入方声明。
+
+**违规条目**：D-21（`devices` 无租户维度、读路径写死 `client_a`）、D-40（报告身份被"最新文件"鲁掉）。已修的 D-4 / D-14 / D-34 是同一类型的早期样本。
+
+### I2 隔离：每次 trial 从干净环境起，且不共享状态
+
+**断言**
+
+1. 每轮开跑前 reset 到种子态，并断言行数与种子一致（现有 `trials.py` 已做）。
+2. 不存在跨 trial 的可读残留：git 历史、上一轮报告、`report_eval.json` 副本、日志文件，均不得被 harness 或模型读到。
+3. 环境能力（内存、并发、超时）在 trial 之间相等；不等则必须记录，且这些 trial 的失败不得当作独立证据。
+
+**机器判**：跑前后各一次"共享状态指纹"（报告目录、日志目录、git HEAD、连接池上限），有变化即红。
+
+**现状**：第 1 条达标；第 2、3 条没有断言。`trials.py` 甚至用上一轮报告的 mtime 当边界——那本身就是跨 trial 共享状态。
+
+**违规条目**：D-5（`ask_user` 轮在记忆里无痕）、D-6（`RESET_EACH_TURN` 缺进表判据）、D-15（外部写入时"同参同结果"不成立）。
+
+### I3 判决：一条判据一种成色，评产物不评路径
+
+**断言**
+
+1. 每条判据声明三件事：**严格还是近似**、**软还是硬**、**管哪几类原因**。三件事缺一，该判据不得计入通过率。
+2. 合取判据不得把不同原因合并成一个布尔（"所有建单都失败"不是"应当豁免"的证据）。
+3. 判分对象是产物与 outcome；调用顺序只可作为证据，不可作为判死条件。
+
+**机器判**：判据登记表 + 静态检查（每条判据有无三要素）；正反两例（同一数值在严格档与近似档必须结论不同）。
+
+**现状**：第 3 条大体达标（D-37 把工具轴拆成路径级软项与证据级硬项）；第 1、2 条未达。
+
+**违规条目**：D-9、D-10、D-24、D-25、D-26。
+
+### I4 空值：拿不到东西不得产出"合格"
+
+**断言**
+
+1. 取值分三态：有值 / 无值 / 查不到。三者不得互相替代。
+2. 分母为 0、结果为空、`None`、空集、空用例集 → 一律记"未评估"，**不进分子也不进分母**。
+3. 报告必须显式写出"未评估"的维度与原因；空跑不得产出通过率。
+
+**机器判**：任一维度 `denominator == 0` 时断言分子为 0 且报告带 `untested` 标记；用例集为空时 harness 退出码非 0。
+
+**现状**：空用例集已拒跑（退出码 2）；报告层"未评估"未强制；`None` 与空串的处理仍散落在各取值点。
+
+**违规条目**：D-11、D-17。已修的 D-12 / D-13 / D-19 是同一类型样本。
+
+### I5 口径：每个数都有一句"它是什么、何时失效"
+
+**断言**
+
+1. 每个进入报告的指标，其定义、分母、边界写在代码里（常量旁一句，或专门的 `metric` 声明）。
+2. 阈值、容差、窗口、并发上限，必须写依据与失效条件；写不出就标 `TODO` 并不计入结论。
+3. 报告中固定印口径行（套件、轮次、pass@1 / pass^k 的口径），不得只在正文叙述里出现。
+
+**机器判**：指标登记表存在性检查 + 报告口径行存在性检查；阈值常量的注释由 lint 式扫描判（"有数字无依据"就红）。
+
+**现状**：口径行已有（单轮 = pass@1）；阈值注释部分有（D-16 补过两个常量），未形成统一扫描。
+
+**违规条目**：D-18、D-20、D-23、D-36（部分）。
+
+---
+
+## 三、suite 怎么分（来自 Anthropic 第 7 步）
+
+| 套件 | 通过率应该 | 用途 | 全绿意味着 |
+|---|---|---|---|
+| regression | 接近 100% | 防回退 | 没变坏（**不意味着变好**） |
+| capability | 低，用来爬坡 | 找能力边界 | 有信号；若也全绿 = **饱和，套件没用了** |
+
+现在的 27 条是 regression，且已全绿多轮——按这条规则，它**只能证明"没变坏"**。能力套题库为空（`CAPABILITY = []`），所以"能诊断"这句话目前没有任何评测证据支撑。这一条要写进对外口径，不许含糊。
+
+---
+
+## 四、32 道闸：现在是什么，要收成什么
+
+先数清楚：`scripts/check_*.py` 共 **32 个入口**，合计 8,567 行（`wc -l` 口径，含 docstring 与空行）。它们不是 32 个缺陷的补丁，而是 8 个域里各自的断言。问题不在断言多，在**入口散**：每个入口自带参数解析、DB 连接、打印格式、退出码，重复的样板占了三到五成。
+
+| 域 | 入口数 | 现有脚本 | 收成一个入口后 |
+|---|---|---|---|
+| D1 评测内核与轴 | 11 | `axis_boundary`、`axis_completeness`、`dual_rulers`、`criterion_bindings`、`criteria_mutants`、`state_fields`、`graph_topology`、`idempotency`、`ctx`、`summary`、`render_contract` | `check_eval.py`（11 个 section） |
+| D2 结构与字段契约 | 12 | `data_contract`、`db_floor`、`defect_fields`、`ref_integrity`、`seed_coverage`、`source_schema`、`source_values`、`station_contract`、`status_policy`、`freshness`、`facts`、`alarm_ack` | `check_schema.py`（12 个 section） |
+| D3 数据同步 | 4 | `ds_delete`、`ds_incremental`、`ds_matrix`、`ds_parity` | `check_sync.py`（4 个 section） |
+| D4 文档与账本 | 3 | `docs_index`、`doc_refs`、`ledger_status` | `check_docs.py`（3 个 section） |
+| D5 首页数字 | 1 | `readme_numbers` | 保留独立（它绑 README 与报告，职责不可并） |
+| D6 仓库卫生 | 1 | `repo_hygiene` | 保留独立（它守的是"仓库能不能交出去"） |
+
+**收口规则（重要，别做成"删断言"）**
+
+1. 只合并入口，**不删断言**。section 之间互不依赖，任一 section 红，入口退出码非 0。
+2. 合并后每个 section 保留原来的名字与输出首行，读日志的人不需要重新学。
+3. 旧脚本保留为薄壳（`from check_eval import section_xxx; sys.exit(section_xxx())`），保证 CI、`prove_gates`、外部链接不碎；薄壳存在满一个发布周期后再删。
+4. 只有"被更强断言完全覆盖、且有变异测试证明"的 section 才允许删。目前没有一条满足，所以**本轮不删任何断言**。
+
+**为什么值得做，与代价**
+
+- 收益：入口 32 → 6，样板代码与"这闸到底在管什么"的辨认成本下降；新断言进 section，不再新建脚本。
+- 代价：`prove_gates.py` 的 18 条变异行有些会改脚本名或行号，合并时必须同步；合并后必须重跑 18/18，否则等于把"闸会红"这件事弄丢一半。
+- **不动任何轴**：`scripts/**` 不在 `code/seed/grader/cases` 任何一根指纹里，所以收口**不需要重跑基线**。这是它值得先做的原因。
+
+**批次**（每批独立可回退）
+
+- 批 A：D4 文档三闸 → `check_docs.py`（纯文本，风险最低）
+- 批 B：D3 同步四闸 → `check_sync.py`
+- 批 C：D2 结构十二闸 → `check_schema.py`（DB 依赖，跑得慢，收益最大）
+- 批 D：D1 评测十一闸 → `check_eval.py`（和 `prove_gates` 耦合最深，放最后）
+
+---
+
+## 五、改什么会动哪根轴
+
+| 改动落点 | 动谁的指纹 | 要不要重跑 | 说明 |
+|---|---|---|---|
+| `app/**`（工具、护栏、编排） | `code_hash` | 全量（约 6 分钟） | 行为变了 |
+| `eval/conclusion_rules.py`、`run_eval.py`、`trajectories.py`、`trials.py` | `grader_hash` / `cases_hash` | 全量 | 尺子或考卷变了 |
+| `data/seed/**`、`data/mapping/**` | `seed_hash` / `rules_hash` | 全量；涉及题面再跑 k=3 | 数据与判据的输入变了 |
+| `eval/fixtures/**` | `fixture_hash` | 全量 | 夹具变了 |
+| `scripts/check_*.py`、`docs/**`、`README.md` | 不动任何轴 | 不重跑 | 只动"怎么自证" |
+
+最后一行是这套体系现在唯一的"零成本修改区"。任何想省钱又想把结构理顺的改动，都应该尽量落在这一行。
+
+---
+
+## 六、本文件自身怎么被验
+
+- `scripts/check_docs_index.py` 不管 `eval/`，所以本文不进 `docs/00_文档索引.md` 的篇数；只在该索引的"怎么用"表里加一行指针。
+- `scripts/check_doc_refs.py` 会核本文里带行号的引用；本文刻意不写行号，只写文件名——文件改名由 `check_axis_completeness` 管，不靠行号。
+- 本文里每条"现状"若与代码不符，视为**文档漂移**：先改本文或改代码，不许放着。漂移的已知形态：某条目修完后本文没更新（对照 `docs/20261125_03_待做总表.md` 的状态行）。
+
+---
+
+## 七、局限（写在这里，防止被当成保证）
+
+1. **模型采样不可声明**。`trial_key` 能保证尺子、考卷、种子、夹具一致，**不能保证模型一致**。k=3 的抖动必然留着，只能归因，不能消灭；把抖动当结构问题修，会修错东西。
+2. **"评产物不评路径"有上限**。产物写得对、过程明显违规（比如绕过护栏直接写库），只评产物会放过。所以护栏层的硬失败仍按路径判——这是刻意的例外，不是漏网。
+3. **owner 是人，不是代码**。Anthropic 的做法是设专职团队拥有 harness；单人项目里 owner 只能是维护者本人，所以"清晰"的程度上限是"契约可读、违规可判"，不是"组织上有人守"。
+4. **五条不变量不能全自动判**。I1、I2、I4 可机器判；I3、I5 只能判"声明有没有"，判不了"声明对不对"——那一半靠读 transcript（Anthropic 第 6 步）。不读 transcript 的 green，不算 green。

@@ -33,6 +33,67 @@ function Test-Port([int]$port) {
     return [bool]$c
 }
 
+# 端口被占时的判断（F7/F10，2026-12-02）：
+# 原来的写法是「端口在听 → [skip] 已在运行」——这一句把「跑的是旧代码」变成了静默通过。
+# 现场形态：14:00 起了一个 8010，16:00 改完 mock_qms，17:00 重跑验证，start.ps1 说
+# 「已在运行」，评测连的还是 14:00 那份建单逻辑，报告却写着新 code_hash。
+#
+# 所以占用时不再默认放行：拿它 /health 里的 stamp（进程启动时算的指纹）跟磁盘现算的
+# 比，不等就报错退出。宁可挡住一次启动，也不要让一轮评测悄悄测错对象。
+function Get-PortOwner([int]$port) {
+    $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+         Select-Object -First 1
+    if (-not $c) { return $null }
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$($c.OwningProcess)" -ErrorAction SilentlyContinue
+    $cmd = ''
+    if ($p) { $cmd = $p.CommandLine }
+    return [pscustomobject]@{ Id = $c.OwningProcess; Cmd = $cmd }
+}
+
+function Get-HealthStamp([int]$port) {
+    try {
+        $b = Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 5
+    } catch { return $null }
+    # 两个服务的返回体形状不同：mock QMS 包在 data 里，Web 是平铺的
+    if ($b.data -and $b.data.stamp) { return $b.data.stamp }
+    if ($b.stamp) { return $b.stamp }
+    return $null
+}
+
+function Get-CodeHashHere {
+    $h = & $py -X utf8 -c "from app.meta import code_hash; print(code_hash())" 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $h) { return $null }
+    return $h.Trim()
+}
+
+function Assert-PortReusable([int]$port, [string]$name) {
+    # 端口空着 → 可以直接起
+    if (-not (Test-Port $port)) { return $true }
+
+    $o = Get-PortOwner $port
+    Write-Host "[!] $name 端口 $port 已被 PID $($o.Id) 占用" -ForegroundColor Yellow
+    if ($o.Cmd) { Write-Host "    $($o.Cmd.Trim())" }
+
+    $here = Get-CodeHashHere
+    $proc = Get-HealthStamp $port
+    if (-not $here) {
+        Write-Host "[X] 算不出本机当前 code_hash（venv 里的 python 调不通），无法判断占用的进程是哪一版" -ForegroundColor Red
+        return $false
+    }
+    if (-not $proc) {
+        Write-Host "[X] 该进程的 /health 报不出 stamp：跑的是旧版代码，或不是从这棵树起的。" -ForegroundColor Red
+        Write-Host "    先停掉它（Stop-Process -Id $($o.Id)），再重跑本脚本。" -ForegroundColor Red
+        return $false
+    }
+    if ($proc.code_hash -ne $here) {
+        Write-Host "[X] 该进程跑的是旧代码：进程 code_hash=$($proc.code_hash)，当前磁盘 $here" -ForegroundColor Red
+        Write-Host "    它会把「旧逻辑」的结果记在「新代码」名下，所以这次不放行。先停掉它再重跑。" -ForegroundColor Red
+        return $false
+    }
+    Write-Host "[ok] $name 已在 $port 运行，且与当前代码同版（code_hash=$here）"
+    return $true
+}
+
 function Test-Http([string]$url) {
     try {
         $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5
@@ -138,14 +199,16 @@ $env:FDE_AUTH = 'off'
 
 # mock QMS
 if (Test-Port $QmsPort) {
-    Write-Host "[skip] mock QMS 已在 $QmsPort 运行"
+    if (-not (Assert-PortReusable $QmsPort 'mock QMS')) { exit 1 }
 } else {
     $p = Start-Process -FilePath $py `
         -ArgumentList '-m', 'uvicorn', 'mock_qms.server:app', '--host', '127.0.0.1', '--port', "$QmsPort" `
         -WorkingDirectory $root -WindowStyle Hidden -PassThru
     Start-Sleep -Seconds 3
     if (Test-Http "http://127.0.0.1:$QmsPort/health") {
+        $s = Get-HealthStamp $QmsPort
         Write-Host "[ok] mock QMS 已启动 (PID $($p.Id))"
+        if ($s) { Write-Host "     进程指纹 code_hash=$($s.code_hash) commit=$($s.commit)：评测起跑前会再核一次" }
     } else {
         Write-Host "[X] mock QMS 启动失败" -ForegroundColor Red
     }
@@ -153,7 +216,7 @@ if (Test-Port $QmsPort) {
 
 # Web
 if (Test-Port $WebPort) {
-    Write-Host "[skip] Web 已在 $WebPort 运行"
+    if (-not (Assert-PortReusable $WebPort 'Web')) { exit 1 }
 } else {
     $p2 = Start-Process -FilePath $py `
         -ArgumentList '-m', 'uvicorn', 'app.web.server:app', '--host', '127.0.0.1', '--port', "$WebPort", `

@@ -41,6 +41,8 @@ from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       grader_hash as _grader_hash, fixture_hash as _fixture_hash,
                       git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
+# 8010 的地址只此一份（工具层与指纹核对都从这里取，别抄第二份）
+from app.tools.workorder import QMS_URL  # noqa: E402
 from eval.conclusion_rules import (judge_conclusion, norm as _norm,
                                    req_miss as _req_miss)  # noqa: E402
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
@@ -1777,6 +1779,43 @@ def _seed_preflight():
         return None
 
 
+def _stamp_preflight(timeout: int = 5):
+    """8010 上跑的，是不是这棵树里的 `mock_qms/server.py`（F7，2026-12-02）。
+
+    为什么必须在跑之前拦：mock QMS 的建单语义（幂等键、去重的 `WHERE`、状态黑名单）
+    直接决定 W1/W3/W4 的判决，而它是**独立进程**。一个 14:00 起、17:00 还在跑的
+    uvicorn，加载的是改之前那份源码——报告却会把新 `code_hash` 写在元信息里。
+    两边都"对"：进程没死，hash 也没错，错的是它们指的不是同一份代码。
+    这类不一致在日志里没有任何痕迹：报告记文件 hash，进程只记 PID。
+
+    `/health` 里的 stamp 是该进程 **import 时**算的，所以拿它比才有效。
+
+    返回 (ok, 一句话)。`ok=False` 时调用方应当拒跑，而不是打个警告继续。
+    """
+    import urllib.request
+
+    url = f"{QMS_URL}/health"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            body = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        return False, (f"mock QMS 不可达（{url}）：{type(e).__name__}: {e}。"
+                       f"先起服务：scripts\\start.ps1")
+
+    data = (body or {}).get("data") or {}
+    proc = data.get("stamp")
+    if not isinstance(proc, dict):
+        why = data.get("stamp_why") or "该进程的 /health 没有 stamp 字段"
+        return False, (f"8010 报不出进程指纹（{why}）。这说明它跑的是旧版 mock_qms，"
+                       f"或者是从别处部署的副本——重启它再跑")
+    if proc.get("code_hash") != _code_hash():
+        return False, (f"8010 跑的不是这棵树：进程 code_hash={proc.get('code_hash')}"
+                       f"（commit={proc.get('commit') or '?'}），"
+                       f"当前磁盘 code_hash={_code_hash()}（commit={_git_commit() or '?'}）。"
+                       f"旧进程会把「旧建单逻辑」的通过率记在「新代码」名下——重启 8010")
+    return True, f"8010 与当前代码同版（code_hash={proc.get('code_hash')}）"
+
+
 def main():
     only = None
     workers = 1
@@ -1789,6 +1828,9 @@ def main():
             # 免值开关，在下面 save_ref 处读取。原来这一行没有，于是
             # `--save-reference` 掉进"不认识的参数"分支、直接退出 2——
             # 帮助文本里写着这个用法，实际一次也没用过（2026-12-01 重录参考解时撞上）。
+            continue
+        elif arg == "--no-stamp-check":
+            # F7 的逃生口，同样在下面读取。不加这个分支，它会被当成未知参数退 2。
             continue
         elif arg.startswith("--"):
             # 2026-12-01 实测事故：`--only I8`（空格）不被识别，only 保持 None，
@@ -1851,6 +1893,20 @@ def main():
                 sys.exit(1)
             extra = f"，{len(doc_only_ids)} 个只在手册源" if doc_only_ids else ""
             print(f"种子覆盖自检通过（{n_ids} 个标识{extra}）\n")
+
+    # F7（2026-12-02）：8010 上跑的是不是这棵树。比上面两道自检更基础——
+    # 那两道查「考卷好不好」，这道查「被考的东西在不在、是哪一版」。
+    # 8010 不可达也在这里拒跑：那不是「环境干扰」，是 W1/W3/W4 这轮根本判不了。
+    # 逃生口照样留痕——绕过的这一轮不能和没绕过的直接比。
+    if "--no-stamp-check" in sys.argv[1:]:
+        print("!! 绕过了进程指纹核对：本轮不能声称「8010 跑的就是报告里这份代码」\n")
+    else:
+        ok, why = _stamp_preflight()
+        if not ok:
+            print(f"!! 拒跑：{why}")
+            print("   报告里的 code_hash 会被读成「被测对象」，而 8010 负责建单那一半。\n")
+            return 1
+        print(f"进程指纹一致：{why}\n")
 
     # 这一份 meta 是"这份报告是在什么条件下产生的"的唯一凭证。
     # 没有它，8 份历史报告之间无法比较：不知道换过模型、改过用例、还是改过 prompt。

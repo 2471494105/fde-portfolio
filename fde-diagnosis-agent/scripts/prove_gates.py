@@ -307,6 +307,21 @@ def mut_axis_whitelist_phantom(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/scripts/check_axis_completeness.py"]
 
 
+def mut_ledger_status_flip(root: Path) -> list[str]:
+    """反证用：标题说「已修」，状态行翻回「未做」。
+
+    选 D-16 而不是 D-7：D-16 的状态行里带 commit 短号 `cd79bc9`，全仓库只此一处，
+    正则不会误伤旁的行；换 D-7 那句会被 §22.2 的正文重述撞上（正文里也抄了一遍）。
+
+    副本里没有 `.git`（`_SKIP` 里排除了它），所以判据 3 是「未看守」的——
+    这条变异只许走判据 1。走成判据 3 就等于没验到「标题与状态行自相矛盾」这件事。
+    """
+    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    _mutate_text(p, r"\| 状态 \| \*\*已修（2026-12-02，`cd79bc9`）\*\*",
+                 "| 状态 | **未做**", "已修条目的状态行翻回未做")
+    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+
+
 def _mutate_broken(root: Path) -> list[str]:
     """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
     return []
@@ -439,6 +454,19 @@ TABLE = [
         "stdout": "不变量3",
         "why": "往白名单塞一条不存在的路径：白名单不许变成垃圾桶",
     },
+    {
+        "name": "ledger_self_contradiction",
+        "gate": "fde-diagnosis-agent/scripts/check_ledger_status.py",
+        "args": [],
+        "touch": "mut_ledger_status_flip",
+        "stdout": "判据1",
+        "why": "标题说已修、状态行翻回未做：同一节里两个答案必须点名",
+        # 副本里没有 `.git`（_copy_repo 的 _SKIP），账本闸的判据 3 只能报「未看守」→ 退出码 3。
+        # 允许 3 是有代价的：这条变异从此只证判据 1。判据 3 的证在另一个地方——
+        # tests/test_ledger_status.py 的 test_status_notdone_but_commit_mentions_is_red 喂假 commit 验它。
+        # 别再往这条上加别的判据，除非副本开始带 .git（那会连带影响其余 15 条的控制组）。
+        "allow_control_rc": 3,
+    },
 ]
 
 _MUTATORS = {
@@ -457,6 +485,7 @@ _MUTATORS = {
     "mut_axis_completeness_d40_back": mut_axis_completeness_d40_back,
     "mut_axis_whitelist_reason_blank": mut_axis_whitelist_reason_blank,
     "mut_axis_whitelist_phantom": mut_axis_whitelist_phantom,
+    "mut_ledger_status_flip": mut_ledger_status_flip,
     "_mutate_broken": _mutate_broken,
 }
 
@@ -484,7 +513,8 @@ def run_one(copy_root: Path, entry: dict) -> dict:
 
     ctrl = _run_gate(copy_root, entry)
     res["control_rc"] = ctrl.returncode
-    if ctrl.returncode != 0:
+    allow = entry.get("allow_control_rc")
+    if ctrl.returncode != 0 and ctrl.returncode != allow:
         # 控制组红：副本里的副本本身就不干净，这条变异证明不了任何事
         res["why_fail"] = (f"控制组就红了（退出码 {ctrl.returncode}）："
                            f"{_tail(ctrl)}——先修副本，别拿它当证据")
@@ -506,6 +536,11 @@ def run_one(copy_root: Path, entry: dict) -> dict:
         res["mutant_rc"] = mut.returncode
         if mut.returncode == 0:
             res["why_fail"] = f"弄坏了它还是绿的（退出码 0）：{_tail(mut)}"
+            return res
+        if allow is not None and ctrl.returncode == allow and mut.returncode != 2:
+            # 副本本来就「未看守」（退出码 3），变异后还是 3 = 它根本没看见这次改动
+            res["why_fail"] = (f"副本未看守（控制组 {ctrl.returncode}），变异后 {mut.returncode}，"
+                               f"应为 2（有违反）：{_tail(mut)}")
             return res
         if entry["stdout"] not in (mut.stdout + mut.stderr):
             res["why_fail"] = (f"红了，但没说 expected「{entry['stdout']}」（退出码 {mut.returncode}）："

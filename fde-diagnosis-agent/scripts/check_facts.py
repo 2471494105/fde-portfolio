@@ -431,6 +431,31 @@ def prod_chain_audit(prod, tenant):
         "count(*) FILTER (WHERE close_reason = 'superseded') AS sup, "
         "count(*) FILTER (WHERE supersedes IS NOT NULL) AS has_sup "
         "FROM facts.device_fact WHERE tenant = %s", (tenant,)).fetchone()
+    # F9（2026-12-02）：`deleted:*` 的反向判据。登记册只说「关而不开是正确语义」，
+    # 但没说「凭什么是关」——标了 deleted 的行若其实有后继，就是**把 superseded 写成了删除**。
+    # 两种能机器判的形态：
+    #   (a) 有行的 supersedes 指回本行——已经有人声称"我取代了它"；
+    #   (b) 同键另有一行的 valid_from 恰好等于本行的 valid_to——上一行关的那一刻，
+    #       下一行就在同一刻接管了，中间没有任何"消失"的区间。
+    # 只判 (b) 的同刻：删完隔几天重新灌入是合法的另一段生命周期，不该判红。
+    deleted_succ = prod.execute(
+        "SELECT f.id, f.entity_id, f.fact_key, f.close_reason, f.valid_to, "
+        "       (SELECT n.id FROM facts.device_fact n "
+        "         WHERE n.tenant = f.tenant AND n.supersedes = f.id LIMIT 1) AS by_link, "
+        "       (SELECT m.id FROM facts.device_fact m "
+        "         WHERE m.tenant = f.tenant AND m.entity_id = f.entity_id "
+        "           AND m.fact_key = f.fact_key AND m.valid_from = f.valid_to "
+        # 必须排掉自己：零长度的行（valid_from 等于 valid_to）会把自己认成"同刻接管的下一行"，
+        # 于是每一条零长度 deleted 行都永久判红——判据在骂它自己。
+        "           AND m.id <> f.id LIMIT 1) AS by_instant "
+        "FROM facts.device_fact f "
+        "WHERE f.tenant = %s AND f.close_reason LIKE %s AND ("
+        "  EXISTS (SELECT 1 FROM facts.device_fact n "
+        "           WHERE n.tenant = f.tenant AND n.supersedes = f.id) "
+        "  OR EXISTS (SELECT 1 FROM facts.device_fact m "
+        "              WHERE m.tenant = f.tenant AND m.entity_id = f.entity_id "
+        "                AND m.fact_key = f.fact_key AND m.valid_from = f.valid_to))",
+        (tenant, "deleted:%")).fetchall()
     # close_reason 登记册核对。写成未登记就红，是因为一个没登记的原因
     # 既进不了任何判据、也不会被任何报告读到——它等于「关闭了，但没人知道为什么」。
     reasons = prod.execute(
@@ -462,11 +487,22 @@ def prod_chain_audit(prod, tenant):
             {"tenant": r["tenant"], "entity_id": r["entity_id"],
              "fact_key": r["fact_key"], "rows": r["n"]}
             for r in view_multi],
+        "deleted_with_successor": [
+            {"id": r["id"], "entity_id": r["entity_id"], "fact_key": r["fact_key"],
+             "close_reason": r["close_reason"], "valid_to": str(r["valid_to"]),
+             "claimed_by": r["by_link"] or r["by_instant"],
+             # 两种成因要修的东西不同：by_link 说明有人已经建了后继（改标签即可），
+             # by_instant 说明同一刻还有一行接管（更像是同步把"改值"写成了"删掉再新建"）。
+             "kind": "supersedes_link" if r["by_link"] else "same_instant_successor"}
+            for r in deleted_succ],
         # 无改值时不判断链：没有 superseded 行，就没有"该有后继"的期望。
         "old_closed": not cur,
         "new_supersedes_old": not orphan,
         "view_single_row": not view_multi,
-        "ok": not (cur or orphan or view_multi) and not unregistered,
+        # 这一条与上面两条方向相反：上面查"说 superseded 却没有后继"，
+        # 这条查"说 deleted 却明明有后继"。只查一个方向，就能靠改标签绕过去。
+        "deleted_is_really_deleted": not deleted_succ,
+        "ok": not (cur or orphan or view_multi or deleted_succ) and not unregistered,
     }
 
 
@@ -943,6 +979,16 @@ def main(argv=None) -> int:
     if prod_chain["view_multi"]:
         issues.append(
             f"当前值视图里有 {len(prod_chain['view_multi'])} 个键不止一行（「当前值」不成立）")
+    # F9：反方向。上面查"说 superseded 却没后继"，这里查"说 deleted 却明明还有后继"。
+    # 只查一个方向，把 superseded 改成 deleted:* 就能让上面那条绿掉。
+    if prod_chain["deleted_with_successor"]:
+        first = prod_chain["deleted_with_successor"][0]
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['deleted_with_successor'])} 条"
+            f"标了 deleted:* 但其实有后继（如 {first['entity_id']}.{first['fact_key']}"
+            f" id={first['id']} {first['close_reason']}，"
+            f"「{'有人声称取代了它' if first['kind'] == 'supersedes_link' else '同一刻另有一行接管'}」）"
+            "：这是把 superseded 写成了删除")
 
     status = "ok" if not issues else "fail"
 

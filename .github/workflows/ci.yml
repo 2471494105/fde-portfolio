@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 979 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1006 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 刻意不连真库（见 tests/test_ds_contract.py 开头），所以这里不起 PostgreSQL。
 # 数字要跟着 test 条数一起改：过期注释比没注释更坑——它让人以为闸的覆盖范围比实际大。
@@ -34,7 +34,7 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover -s tests -q
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 979 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1006 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -174,6 +174,19 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_axis_completeness.py --verbose
+
+      # 账本自相矛盾闸（2026-12-02）：同一条缺陷的「标题」与「状态行」不许给出两个答案；
+      # 「已修」必须带日期；写「未做」的条目不许在 git 历史里被提过。
+      # 起因：D-7/D-12/D-13 标题半年前就改成了「已修（见 §22.2）」，状态行仍写「未做」；
+      # D-4/D-16 更糟——标题一点痕迹都不留，只有拿 git log 对账才发现它们早修完了。
+      # 全仓 grep「待做总表」零命中：没有任何闸在读这本账，它一直只是个 Markdown 文件。
+      # 判据 3 靠 `git log`，本 job 有 checkout 所以有效；git 不可用时它返回 3（未看守），不算通过。
+      # 已知局限：只认「标题首词是编号」的条目，`### 22.2 批次一（D-7…）` 这类正文小节不看。
+      - name: ledger status
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_ledger_status.py
 
   # 数字闸：README 里每一个能机器复算的数，都从报告 / 目录 / 测试里现算再比对。
   # 为什么值得单独一个 job：2026-12-01 一天之内首页被写错五次——26 条用例（实为 27）、

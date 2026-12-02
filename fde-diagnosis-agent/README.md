@@ -43,7 +43,14 @@ python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 �
 **两个模型都必须带护栏**——DeepSeek 同样在用户没给设备号时编了一个，比例 3/15 与 7b 完全一样，
 说明"缺关键参数时模型倾向自己补"是普遍行为，不是小模型专属。
 
-**评测 — 当前口径**（`eval/report_20261201_2230_a380d4b.json`，**已入库，可直接点开**）
+**评测 — 历史对照**（`eval/report_20261201_2230_a380d4b.json`，**已入库，可直接点开**）
+
+> 这张表属于**旧代码**（commit `a380d4b`，`code_hash=b4b67e857cc9`）。2026-12-02 的八类修复里
+> 有几项本身就在 `BEHAVIOR_FILES` 内（D-4 把 `mock_qms/server.py` 认进行为轴、D-7 改 plan 路由、
+> D-12/D-13 改 `inspect` 的入参与校验），所以按本仓库自己那条规矩（「判断一份历史报告能不能引用，
+> 只看 `cases_hash` 与 `code_hash` 是否与当前相同」），**它不能再用来声称当前代码的成绩**。
+> 按你的口径：**留作历史对照，不标作废**——它证明的是「那一版代码在 27 条上有过 27/27」，
+> 这个事实不会因为代码变了而消失，只是不再属于现在这一版。当前代码的新基线待全量重跑后替换本表。
 
 `code_hash=b4b67e857cc9` / `grader_hash=26ed54b0407d` / `cases_hash=edcae0cc62e7` / `seed_hash=d64648786219`，27 条全量串行、`deepseek-flash`、temperature=0（写死在 `app/graph/nodes.py`，报告不记此字段）、mock QMS 在线、基准种子：
 

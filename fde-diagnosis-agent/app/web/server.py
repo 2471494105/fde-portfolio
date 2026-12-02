@@ -36,8 +36,15 @@ from app.graph.llm import BASE_URL, MODEL, PROVIDER
 from app.graph.persistence import new_thread_id
 from app.entry.labels import _brief, tool_cn
 from app.entry.stream import iter_events
+from app.meta import stamp as _stamp
 
 STATIC = Path(__file__).resolve().parent / "static"
+
+# 进程指纹（F7，2026-12-02）：import 时算一次，不是每次请求现算。
+# 现算读到的是磁盘上最新的代码——一个跑着旧代码的进程也会报出新 hash，
+# 那正好把"这个页面是哪一版"藏起来。附 code_hash 与 commit，排障时能直接对上报告。
+_START_STAMP = _stamp()
+_START_TS = time.strftime("%Y-%m-%d %H:%M:%S")
 
 # 只允许这两类标识符，顺便挡掉 ../../ 这类路径拼接
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -74,6 +81,18 @@ def _thread_guard(req: DiagnoseIn) -> Iterator[ThreadLock]:
 
 
 _thread_guard.is_thread_dependency = True
+
+
+@app.get("/health")
+def health():
+    """进程指纹：这个 8020 跑的是哪一版代码。
+
+    不加鉴权：它不返回业务数据，只返回文件 hash 与 commit——而"页面是不是旧版"
+    这件事，恰恰要在 401 之前就能看见（鉴权模式没配对时 `/` 照常 200，很容易
+    以为部署好了，实际跑的是老进程）。
+    """
+    return {"service": "web", "since": _START_TS,
+            "auth_mode": auth.mode(), "stamp": _START_STAMP}
 
 
 @app.get("/")

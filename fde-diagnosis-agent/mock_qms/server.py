@@ -17,6 +17,23 @@ from fastapi import FastAPI
 from psycopg.rows import dict_row
 from pydantic import BaseModel
 
+# 进程指纹（F7，2026-12-02）：在 import 时算一次，不在请求里现算。
+#
+# 现算的话，一个 14:00 起、17:00 还活着的 uvicorn 会去读磁盘上 16:00 改过的源码，
+# 报出"新"的 code_hash——恰好把要抓的事（进程跑的是旧代码）藏起来。
+# 只有 import 时算的那一份，才代表"这个进程真正加载了什么"。
+#
+# 取不到 app.meta 时（例如把 mock 单独拷出去部署）不吞掉，退化成 None + 原因：
+# 上游 preflight 见到 None 一律拒跑，不把"没有这个字段"读成"没问题"。
+try:
+    from app.meta import stamp as _stamp
+
+    _START_STAMP = _stamp()
+    _STAMP_WHY = ""
+except Exception as _exc:  # pragma: no cover - 只在脱离仓库运行时走到
+    _START_STAMP = None
+    _STAMP_WHY = f"{type(_exc).__name__}: {_exc}"
+
 # DSN 可被环境变量覆盖：交付时由 deploy/fde-qms.service 注入。
 # 默认值必须与 unit 里的 Environment= 保持一致 —— 两处漂了不会报错，
 # 表现是「客户在 .env 里改了地址，服务照旧连老库」。
@@ -70,7 +87,11 @@ def _idem_key(device_id: str, root_cause_code: str) -> str:
 
 @app.get("/health")
 def health():
-    return _resp(0, "ok", {"service": "mock-qms"})
+    # stamp 是这个进程**启动时**的版本标识；run_eval 起跑前会拿它跟自己现算的
+    # code_hash 比。不等就拒跑——否则报告会把旧建单逻辑的通过率写在"新代码"的名下。
+    return _resp(0, "ok", {"service": "mock-qms",
+                           "stamp": _START_STAMP,
+                           "stamp_why": _STAMP_WHY})
 
 
 @app.post("/api/work-order")

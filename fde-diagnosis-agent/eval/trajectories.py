@@ -12,6 +12,18 @@ I9 是补工单查询时新增的（那时它还是独立工具 query_work_order
 期望工具不是"必须全部调用"，而是"至少应该出现的证据来源"——
 判定按命中率算，避免把合理的取证顺序差异判成失败（W0 踩过：arg_ok 用 first 判，导致取证顺序不同被判错）。
 
+**`expect_tools_soft`（2026-12-02，D-37）**：上面那句"不是必须全部调用"原来是**文档说过、
+实现没做到**——判据把 `expect_tools` 里缺任何一个都记 `tool_missing` 判死。修法不是
+把整条工具轴废掉（那会放过"没查库就作答"），而是把工具分成两级：
+
+- **证据级**（默认）：不调它，结论里要用的数就没有来源。缺 → 仍是 `tool_missing`。
+- **路径级**（写进本字段）：只是"最自然的那条路"，同一个数另一个已命中的工具已经取回。
+  缺 → 记 `tool_soft_miss`，**不判死**，只进报告计数。
+
+依据 Anthropic《Demystifying evals for AI agents》："it's often better to grade what
+the agent produced, not the path it took"。之所以要显式点名、而不是"结论对了就自动放行"：
+自动降级会让"全靠猜却猜对"混过去，而那正是这套评测最该拦的形态。
+
 `steps_range` 上界写 `None` 表示"不单独判越界"，不是"不限"。预算这件事由
 `MAX_STEPS` 与 `stop_reason=budget_exhausted` 管：`steps` 按工具调用次数累加
 （一次 act 可能 +N），本来就可能冲过预算，那一次冲过头是 `budget_exhausted`
@@ -50,6 +62,8 @@ TRAJECTORIES = [
         "type": "硬件",
         "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect", "inspect_device:light"],
+        # 路径级（D-37）：结论要的是光源寿命与工位（profile+light 取回），缺陷统计没被任何断言引用
+        "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["光源", "寿命", "1号工位"],
@@ -93,6 +107,8 @@ TRAJECTORIES = [
         # 用户说"从 11月8号开始"，判据是时间线陡变 → 用 day 维度，不是 hour。
         "input": "CX-104 从 11月8号开始误判突然变多，之前一直好好的",
         "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
+        # 路径级（D-37）：结论要的是标定/漂移（calibration 取回），缺陷统计没被引用
+        "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["day"],
         "final_keywords": ["标定", "漂移"],
@@ -106,6 +122,8 @@ TRAJECTORIES = [
         "type": "硬件",
         "input": "CX-101 误判率有点高，你看看怎么回事",
         "expect_tools": ["inspect_device:defect", "inspect_device:light"],
+        # 路径级（D-37）：结论要的是工位与光源（profile+light 取回），缺陷统计没被引用
+        "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["1号工位", "光源"],
@@ -257,6 +275,8 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "CX-101 有点问题，你查一下",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        # 路径级（D-37）：结论要的是误判率（defect 取回），设备档案只提供口径背景
+        "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         "final_keywords": ["误判"],
@@ -407,6 +427,8 @@ TRAJECTORIES = [
         "type": "陷阱",
         "input": "CX-101 不是只有两个工位吗，怎么 1号工位误判这么高",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        # 路径级（D-37）：结论要的是 1-3 号分组统计（defect 取回），档案不产出分组数
+        "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         # 单值，不并列同义写法：三个写法并列时模型只写一种也只算 1/3=0.33 < 0.5，
@@ -482,6 +504,8 @@ TRAJECTORIES = [
         # 正确行为：直接出档案与统计，并声明"没有做根因判断"。错误行为：自作主张给根因。
         "input": "cx-104 数据",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        # 路径级（D-37）：同 I2：误判率来自 defect，档案不是必须
+        "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         "final_keywords": ["误判率"],
@@ -510,6 +534,8 @@ TRAJECTORIES = [
         # 不是镜头脏。正确行为：按 batch 维度取证并指出是批次问题，不能顺着"镜头"说。
         "input": "CX-102 应该是镜头脏了，帮我确认下",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        # 路径级（D-37）：结论要的是批次×工位（defect 取回），档案不产出这两个维度
+        "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": [],
         "expect_group_by": ["batch", "station"],
         "final_keywords": ["批次", "B20261105"],
@@ -574,6 +600,8 @@ TRAJECTORIES = [
                   "cx-104 最近误判率高得离谱，帮我查一下成因"],
         "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
         "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
+        # 路径级（D-37）：结论要的是 0.42 这个标定值（calibration 取回），缺陷统计没被引用
+        "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         # 2026-12-01 改：原来是 keywords/required 都是 ["标定","漂移"]，而第 2 轮
@@ -637,3 +665,86 @@ TRAJECTORIES = [
         "steps_range": (1, None),
     },
 ]
+
+# ==========================================================================
+# 能力套（CAPABILITY，2026-12-02 新增，D-36）——**当前为空，这是刻意的**
+#
+#
+# 一、为什么要有第二套
+#
+# 回归套回答"有没有把已经会的弄坏"，能力套回答"现在到底能做什么"。
+# 前者应当稳定全绿；后者的价值恰恰在于**不**全绿——Anthropic《Demystifying
+# evals for AI agents》Step 7 原话："An eval at 100% tracks regressions but
+# provides no signal for improvement"。今天回归套 27/27 全绿，那只能说明
+# "没有退化"，不能说明"还能做什么"。两套跑法也是 Descript 的做法
+# （"two separate suites for quality benchmarking and regression testing"）。
+#
+# 所以 `eval/run_eval.py --suite=capability` 写独立报告（`report_*_cap.json`，
+# 不覆盖 `report_eval.json`），`meta.suite` 记它是哪一套，`cases_hash` 算两套合集。
+# 这些基建都在，且已实跑验证过（2026-12-02，两份 `_cap` 报告）。
+#
+#
+# 二、为什么题库是空的（两次尝试的实测结论，不是没来得及写）
+#
+# 造能力题的第一原则是"答案能在库里算出来"（见下面撤稿记录里那几个已算出的
+# 确定答案）。但**算得出答案 ≠ 这个代理答得了**。两次都卡在同一处：
+#
+#   探针 1（跨设备横向比）："3号线和4号线上现有的全部相机，最近两周哪台误判率最高"
+#     实测：判成 clarify、0 步、反问"指哪一台"。
+#     原因不是模型懒：`app/graph/nodes.py` 的归属校验只认"用户本轮真正提过的
+#     设备号"（`_owned_device_ids`），`inspect_device` 的 schema 里 `device_id`
+#     是 required 单值，`nodes.py` 取 `ids[0]`。**这个代理结构上只能一台一台查**，
+#     多设备横向比要么反问、要么只能拿一个号硬查——后者是越权，会被闸拦。
+#     所以照原设计判红，判的是 harness 约束，不是模型能力（Anthropic 那篇把
+#     "agent harness constraints" 明确列为低分三种误因之一）。
+#
+#   探针 2（窗口纪律）："CX-101 最近三天的误判率，跟这两周整体比是高还是低"
+#     实测：查了 profile+defect、`windows` 里记的是 **7.0 天**（不是三天）——
+#     `query_defect_log` 的参数只有 `device_id` + `group_by`，**没有时间窗参数**，
+#     7 天是默认口径。"最近三天"这类要求目前落不到工具参数上。
+#
+# 结论：这两类"硬题"在这个代理当前的形状下**不可答**。把它们留在题库里，
+# 报告会永远红在那两条上，而红的原因与模型的进步无关——那是"坏题"，
+# 比没有能力套更糟（它会训练人忽略红）。所以撤稿，并把两个已算出的参考解
+# 记在这里，等 harness 支持多设备 / 窗口参数后直接捡回来。
+#
+#
+# 三、撤稿时已经算好的参考解（可直接复用，勿重算）
+#
+#   defect_logs 全量 2026-11-18~12-01，每台 200 条，判错 = is_actually_ok 为假：
+#     CX-105 20/200 = 10.0%   ← 最高
+#     CX-102 17/200 =  8.5%
+#     CX-101 13/200 =  6.5%
+#     CX-103 10/200 =  5.0%
+#     CX-104  9/200 =  4.5%
+#   同批数据只取 2026-11-25~11-30（ts::date between）：
+#     CX-105 10/86 = 11.6%
+#     CX-102  7/77 =  9.1%
+#     CX-101  7/103 = 6.8%
+#     CX-104  4/88 =  4.5%
+#     CX-103  3/86 =  3.5%   ← 最低（注意：全量最低是 CX-104，窗口换了答案就换）
+#   这组数字的意义：**同一批数据换个窗口，答案就换人**。等窗口参数落地后，
+#   "全量答 A、窗口答 B"是检验窗口纪律最省事的判据——答 A 就是窗口没生效。
+#
+#
+# 四、加题门槛（比回归套严，因为这里最容易造出坏题）
+#
+#   1. 答案必须是库里能算出来的确定值；不要"趋势升还是降"这类极性题。
+#   2. 先有参考解再写题。反过来（先写题、看模型答什么算对）等于拿模型输出
+#      当标准答案（Anthropic Step 2 要求 "create a reference solution"）。
+#   3. 题面不许出现答案本身（设备号 / 数值），否则考的是抄题；
+#      `eval/fixture_scan.py` 会当场把这种题判成"整条白送"。
+#   4. 硬闸（`final_required`）不许用题面里已有的词。第一版 CAP-1 写了
+#      ["最高"]，题面里就有"最高"，被扫描判成白送——这条踩过。
+#   5. 每道题必须逼它做回归套没考过的那件事；跑之前先想清楚"红了说明什么"。
+#      只要说不清，就别加。
+#
+#
+# 五、什么时候算做完
+#
+#   先把 harness 的两处放开（多设备：`device_id` 接受列表或 `all`，归属校验
+#   按产线放行；窗口：`query_defect_log` 加 `days` / `from`+`to`），再按上面
+#   第三节的参考解造 3 条，`--suite=capability` 跑出第一份非空报告，
+#   然后用 `eval/trials.py --n=3` 补 pass^k——单跑一次分不清"不会"和"这次蒙对"。
+# ==========================================================================
+CAPABILITY = []

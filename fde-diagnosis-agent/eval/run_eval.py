@@ -40,6 +40,7 @@ from app.graph.nodes import (CONF_OK, STOP_BUDGET_EXHAUSTED,
                              STOP_DEADLINE_EXHAUSTED)  # noqa: E402
 from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       grader_hash as _grader_hash, fixture_hash as _fixture_hash,
+                      rules_hash as _rules_hash,
                       git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
 # 8010 的地址只此一份（工具层与指纹核对都从这里取，别抄第二份）
@@ -47,13 +48,19 @@ from app.tools.workorder import QMS_URL  # noqa: E402
 from eval.conclusion_rules import (judge_conclusion, norm as _norm,
                                    req_miss as _req_miss)  # noqa: E402
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
-from eval.trajectories import TRAJECTORIES  # noqa: E402
+from eval.trajectories import TRAJECTORIES, CAPABILITY  # noqa: E402
 
 
 def _cases_hash():
-    """用例集指纹：改了期望值，旧报告的分数就不再可比。"""
+    """用例集指纹：改了期望值，旧报告的分数就不再可比。
+
+    D-36 之后算的是**两套合起来**（回归套 + 能力套）。理由：指纹回答的是
+    "用例这批考卷变没变"，两套共用同一个 `eval/trajectories.py`，
+    只哈希其中一套会让另一套的改动在报告上完全不可见——又是"改了看不见"。
+    """
     try:
-        blob = json.dumps(TRAJECTORIES, ensure_ascii=False, sort_keys=True, default=str)
+        blob = json.dumps([TRAJECTORIES, CAPABILITY],
+                          ensure_ascii=False, sort_keys=True, default=str)
         return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
     except Exception:
         return ""
@@ -1003,6 +1010,25 @@ def judge(traj, state):
     tool_env_tokens = [t for t in tool_miss_tokens
                        if _tool_attempted(t, state) and _env_error_miss(t, state)]
     tool_model_tokens = [t for t in tool_miss_tokens if t not in tool_env_tokens]
+    # 路径 vs 证据（2026-12-02，D-37）。
+    #
+    # 一手依据（Anthropic《Demystifying evals for AI agents》）："There is a
+    # common instinct to check that agents followed very specific steps ... We've
+    # found this approach too rigid ... it's often better to grade what the agent
+    # produced, not the path it took."
+    #
+    # 落到本系统：`expect_tools` 一直当判据用，缺一个就记 `tool_missing` 判死。
+    # 但 27 条里有几种情况，那个工具只是"最自然的那条路"——另一个已命中的工具
+    # 已经把结论要用的数取回来了。这时判死就是用"我预设的走法"去否定一个
+    # 结论与终态都对的结果。
+    #
+    # 分法：用例用 `expect_tools_soft` 显式点名哪几个 token 属于"路径"。
+    # 缺了 → 记 `tool_soft_miss`（指标，不判死）；缺其余的 → 仍是 `tool_missing`。
+    # 必须显式点名而不是"按结果自动降级"：自动降级会让"全靠猜却猜对"也过关，
+    # 而这条恰恰是本项目最该防的形态（没查库就作答）。
+    soft = set(traj.get("expect_tools_soft") or [])
+    tool_soft_miss = [t for t in tool_model_tokens if t in soft]
+    tool_hard_miss = [t for t in tool_model_tokens if t not in soft]
 
     forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_attempted(t, state)]
 
@@ -1372,10 +1398,11 @@ def judge(traj, state):
         cite_floor_ok = True
 
     semantic_ok = (
-        # 工具轴：只在"模型自己没调对"时算失败。
+        # 工具轴：只在"模型自己没调对**证据级**工具"时算失败。
         # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
         # 这条和 qms_waive 同一个立场：机器坏了不能记到模型头上。
-        (not tool_model_tokens)
+        # 只缺"路径级"工具（tool_soft_miss）也不算失败：判产出不判走法（D-37）。
+        (not tool_hard_miss)
         and (gb_rate is None or gb_rate >= 1.0)
         and conclusion_eff
         and not svc_fail_n
@@ -1484,10 +1511,18 @@ def judge(traj, state):
         _fail("tool_env", "env",
               f"工具调用失败（环境侧，不算模型能力）：{','.join(tool_env_tokens)}",
               missing=tool_env_tokens)
-    if tool_model_tokens:
+    if tool_hard_miss:
         _fail("tool_missing", "model",
-              f"工具选错(缺{','.join(tool_model_tokens)})",
-              missing=tool_model_tokens)
+              f"工具选错(缺{','.join(tool_hard_miss)})",
+              missing=tool_hard_miss)
+    # 路径级缺失不判死，但在报告里必须看得见（D-37）。留一个指标而不是一句注释：
+    # 它涨了，说明模型越来越常走别的路——可能是好事（更聪明的绕法），
+    # 也可能是它在偷懒。判据分不出来，所以只记数，把判断留给读报告的人。
+    # 路径级缺失不判死，但在报告里必须看得见（D-37）：走 `tool_soft_miss`
+    # 这个结果键，不借用 `notes`——那个列表在本函数后半段才建，写在这里是
+    # 引用一个还没有的名字（2026-12-02 第一版就这么写错过）。
+    # 它涨了说明模型越来越常走别的路：可能是更聪明的绕法，也可能是偷懒，
+    # 判据分不出来，所以只记数、把判断留给读报告的人。
     if gb_rate is not None and gb_rate < 1.0:
         _fail("gb_missing", "model",
               f"取证维度不足(缺{','.join(g for g in gb_expect if g not in gb_used)})",
@@ -1690,6 +1725,8 @@ def judge(traj, state):
         # 这两个和 kw_rate / kw_na 同一个规矩：没设期望就是 null，不是 1.0。
         # 逐条里留着 null，汇总才知道分母该是几条。
         "tool_rate": (round(tool_rate, 3) if tool_rate is not None else None),
+        # D-37：路径级工具没走（不判死）。空列表 = 全走了或本条没点名软工具。
+        "tool_soft_miss": tool_soft_miss,
         "tool_na": not expect,
         "gb_rate": (round(gb_rate, 3) if gb_rate is not None else None),
         "gb_na": not gb_expect,
@@ -1911,9 +1948,20 @@ def _reset_orders_preflight():
 def main():
     only = None
     workers = 1
+    # 两套用例（2026-12-02，D-36）：回归套（27 条，目标是"一条不掉"）和
+    # 能力套（少而硬，目标是"现在到底能做什么"）。刻意不合成一个数：
+    # Anthropic 那篇把二者分开讲——capability eval 应从低通过率起步、
+    # 饱和了才"毕业"成回归套；Descript 也是"两套分开跑"。
+    # 合成一个 30/30 会让"能力"被 27 条稳定绿淹没，读的人只看得到总数。
+    suite = "regression"
     for arg in sys.argv[1:]:
         if arg.startswith("--only="):
             only = {x.strip().upper() for x in arg.split("=", 1)[1].split(",")}
+        elif arg.startswith("--suite="):
+            suite = arg.split("=", 1)[1].strip().lower()
+            if suite not in ("regression", "capability"):
+                print(f"!! --suite 只认 regression / capability，收到 {suite!r}")
+                return 2
         elif arg.startswith("--workers="):
             workers = max(1, int(arg.split("=", 1)[1]))
         elif arg == "--save-reference":
@@ -1935,12 +1983,22 @@ def main():
             print(f"!! 不认识的参数 {arg!r}：--only / --workers 必须用等号，例如 --only=I8")
             return 2
 
-    targets = [t for t in TRAJECTORIES if not only or t["id"] in only]
+    cases = CAPABILITY if suite == "capability" else TRAJECTORIES
+    # 能力套当前是空表（D-36：基建落地、题库撤稿，理由写在
+    # `eval/trajectories.py` 的 CAPABILITY 段）。空表跑出来会是"0 条、
+    # 0/0 = 未运行"，那份报告既不是全绿也不是全红，但它会生成一个
+    # `report_*_cap.json` 文件躺在 eval/ 里，看上去跟跑过一样。
+    # 所以宁可炸：没有题就不许出报告。
+    if not cases:
+        print("!! 用例集为空：这不算跑完")
+        print("   能力套暂无题目——原因与复用参考解见 eval/trajectories.py 的 CAPABILITY 段")
+        return 2
+    targets = [t for t in cases if not only or t["id"] in only]
     # --only 写了不存在的编号时，过滤结果是空集，原来只打一行"待评测 0 条"就跑完了：
     # 不报错、不写报告。写错一个字母和一个拼错的用例名，在这套输出里长得一模一样，
     # 而人的记忆是"我跑过它了"。宁可炸，也别让人以为跑过了。
     if only and not targets:
-        known = sorted(t["id"] for t in TRAJECTORIES)
+        known = sorted(t["id"] for t in cases)
         print(f"!! --only={','.join(sorted(only))} 没有匹配任何用例")
         print(f"   现有 {len(known)} 条：{', '.join(known)}")
         return 2
@@ -2023,10 +2081,15 @@ def main():
         # 混进 grader_hash 的后果写在 app/meta.py 的 FIXTURE_FILES 上方：
         # 补反例 = 基线作废，于是没人补。
         "fixture_hash": _fixture_hash(),
+        # 又一根诊断轴（D-34，2026-12-02）：preflight 体检用的规则 JSON。
+        # 它不改 verdict，只改"这份数据健不健康、能不能开跑"，所以同样不进
+        # REQUIRED_AXES。加它的理由：改一个阈值，一份此前 ok 的数据翻成 not ok，
+        # 而五根轴一格不动——报告继续声称"同一套体检口径"。见 app/meta.py。
+        "rules_hash": _rules_hash(),
         # 上面三根轴按哪套算法算的。换方案（bytes-v0 → lf-v1）会一次改掉全部值，
         # 没有这个字段就分不清"代码真变了"和"算法换了"，见 app/meta.py 的 HASH_SCHEME。
         "hash_scheme": _HASH_SCHEME,
-        "cases_total": len(TRAJECTORIES),
+        "cases_total": len(cases),
         "evaluated": len(targets),
         # 这份报告到底跑了哪几条（2026-12-01 补）。
         #
@@ -2034,7 +2097,11 @@ def main():
         # `cases_hash` 仍是 27 条的哈希，与全量报告在四轴上完全同形，只有
         # evaluated=1 这一个数不同。任何按轴比对报告的东西都会把这条 1 条的
         # 当成那批 27 条的，答辩时也会被读成"这份是全量"。
-        "scope": "full" if len(targets) == len(TRAJECTORIES) else "subset",
+        "scope": ("capability" if suite == "capability"
+                  else ("full" if len(targets) == len(cases) else "subset")),
+        # 这份报告属于哪一套（D-36）。缺了它，两个文件长得一样，
+        # 读的人只能靠文件名里的 _cap 后缀分辨——那是第二份事实。
+        "suite": suite,
         "only": sorted(only) if only else [],
         "workers": workers,
         "use_checkpoint": workers == 1,
@@ -2050,7 +2117,7 @@ def main():
         # 修过同形的 bug（夹具里写 SHOULD BE FREE 直接告诉 agent 哪些是错的）。
         # 2026-12-01 实测：27 条里 5 条有命中，M1 的 2 个关键词 100% 来自题面。
         "scans": {
-            "fixture_leak": _fixture_scan(TRAJECTORIES),
+            "fixture_leak": _fixture_scan(cases),
         },
     }
     print(
@@ -2450,6 +2517,15 @@ def main():
     scored_n = n - unscored_n
     print(f"语义正确率    {ok}/{scored_n} = {(ok / scored_n if scored_n else 0):.1%}"
           "   （只看结论对不对，不溯源）")
+    # 单轮 ≠ 稳定（D-38，2026-12-02）。这一行必须印在分数旁边：
+    # 一份跑到 27/27 的报告，如果读的人不知道它只跑了一次，就会把它
+    # 当成"稳定全绿"。Anthropic《Demystifying evals for AI agents》：
+    # "Because model outputs vary between runs, we run multiple trials"；
+    # 单次 75% 的任务跑 3 次全过只有 0.75³ ≈ 42%。真要稳定率就得跑
+    # `eval/trials.py --n=N`（它刻意禁止 `--only` 配 `--n>1`：缩小用例集
+    # 再乘轮次，算出来的不是稳定率）。
+    print("轮次口径      本轮 1 轮 = pass@1，不是 pass^k"
+          "   （稳定率要 eval/trials.py --n=N 跑全集；单轮数字不代表每次都能这样）")
     if unscored_n:
         print(f"判不出        {unscored_n}/{n} 条不进分母"
               "   （环境/用例/判据坏了，不是模型没做到）")
@@ -2489,9 +2565,16 @@ def main():
     # 现在与 kw 同构——只对设了条件的求平均，且把「几条有判据」印在同一行。
     tool_n = sum(1 for r in results if r.get("tool_rate") is not None)
     tool_sum = sum(r["tool_rate"] for r in results if r.get("tool_rate") is not None)
+    # D-37 的两个数：点了名「路径级」的用例有几条、其中真没走的有几条。
+    # 分母跟 tool_n 一样的道理——27 条里只有 8 条点了名，不能按 n 印成 0/27。
+    soft_cases_n = sum(1 for t in targets if t.get("expect_tools_soft"))
+    tool_soft_miss_n = sum(1 for r in results if r.get("tool_soft_miss"))
     gb_n = sum(1 for r in results if r.get("gb_rate") is not None)
     gb_sum = sum(r["gb_rate"] for r in results if r.get("gb_rate") is not None)
     print(f"工具命中率    {_avg_part(tool_sum, tool_n, n, '设了期望工具')}")
+    if soft_cases_n:
+        print(f"路径级绕行    {tool_soft_miss_n}/{soft_cases_n} 条"
+              "   （缺的是'最自然那条路'，结论与终态都对就不判死）")
     print(f"维度覆盖率    {_avg_part(gb_sum, gb_n, n, '设了期望维度')}")
     # 关键词覆盖 ≠ 整条通过。语义正确率（上面第一行）才是"整条判通过"的比例；
     # 这一行只回答"设了关键词的那些用例，结论里的关键点中了几成"。
@@ -2760,6 +2843,10 @@ def main():
         "tool_rate": (round(tool_sum / tool_n, 4) if tool_n else None),
         "tool_n": tool_n,
         "tool_na": n - tool_n,
+        # D-37：路径级工具未走的那几条。它**不进**失败计数、不进分母，
+        # 只回答"有多少次模型绕开了我预设的走法、结论仍然对"。
+        "tool_soft_cases_n": soft_cases_n,
+        "tool_soft_miss_n": tool_soft_miss_n,
         "gb_rate": (round(gb_sum / gb_n, 4) if gb_n else None),
         "gb_n": gb_n,
         "gb_na": n - gb_n,
@@ -2893,11 +2980,15 @@ def main():
 
     # 带 commit 的归档件：这一份只对应这一个代码版本，以后能和别的报告比
     # --only 出来的文件名带 _only 后缀：它是验证跑，不是基线，别混进基线目录里冒充全量。
-    suffix = "_only" if only else ""
+    # 能力套带 _cap 后缀，且**不**写 report_eval.json：它不是"最新成绩"，
+    # 是一套独立指标（D-36）。混进去的后果是全量报告被 2-3 条能力用例的
+    # 通过率顶替，而 README 与数字闸都读 report_eval.json。
+    suffix = "_cap" if suite == "capability" else ("_only" if only else "")
     out_full = ROOT / "eval" / f"report_{stamp}_{commit}{suffix}.json"
     out_full.write_text(text, encoding="utf-8")
-    if only:
-        print(f"\n明细已写入 {out_full.name}（--only 验证跑，不覆盖 report_eval.json）")
+    if only or suite == "capability":
+        why = "能力套" if suite == "capability" else "--only 验证跑"
+        print(f"\n明细已写入 {out_full.name}（{why}，不覆盖 report_eval.json）")
     else:
         # 同名副本的语义是「最新一次**全量**」。--only 覆盖它会让 1 条用例的结果
         # 变成 1/1 = 100%，而读的人只会看到「最新成绩」——这是最省力也最误导的假绿灯。

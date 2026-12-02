@@ -121,8 +121,13 @@ BEHAVIOR_FILES = (
     # app/ds/status_policy.py：客户「闭环」口径的唯一来源。`reset.py` 的
     # `_open_rows()` 用它挑出「还占着幂等键」的行，服务端去重 WHERE 也用它。
     # 改一个未闭环状态词，同一台设备第二天能不能再建单就变了，而 code_hash
-    # 原本一格不动。已知残余：它读的 `data/mapping/status_policy.json`
-    # 仍不在任何轴里（记在账本 D-34），所以「只改 json 不改 py」目前仍不可见。
+    # 原本一格不动。
+    #
+    # 2026-12-02（D-34）补上它读的那份 json。原来只登记 py、不登记 json，
+    # 于是「只改 json 不改 py」——恰恰是最常见的改法，改一个未闭环状态词——
+    # 在四轴上完全不可见。这条不属于诊断轴也不属于规则轴：它决定
+    # **去重 WHERE 与起跑复位挑哪些行**，直接改 verdict，所以归行为轴。
+    "data/mapping/status_policy.json",
     "app/ds/status_policy.py",
     # 2026-11-30 修复②：判据口径从这条轴里**搬出去了**，见下面的 GRADER_FILES。
     # 原来 eval/run_eval.py 登记在这里，于是"只改判据"也会让 code_hash 变，
@@ -180,6 +185,22 @@ FIXTURE_FILES = (
     # 住在 GRADER_FILES 的文件里时，改一个时点就会动 grader_hash——判法没变，
     # 基线却被判"尺子不同轴"。按上面那句分界线，它属于考卷。
     "eval/criterion_literals.py",
+)
+
+# preflight 规则（2026-12-02，D-34）：`app/ds/checks.py` 与 `app/ds/field_checks.py`
+# 读的这两份 json 决定「这份数据健不健康、能不能开跑」。
+#
+# 为什么不进行为轴：它们不改任何一条 verdict，只改「开跑前的体检口径」。
+# 放行为轴会让「调一句体检阈值」把整份报告判成不可比——刚修完 D-27 的同一个病。
+# 为什么单独一根而不是塞进考卷轴：考卷轴回答「判据被验证到什么程度」，
+# 这两份回答「这轮数据体检用哪套尺子」，两件事混在一根轴上，日后想读出一件事
+# 就读不出。
+#
+# 它是**诊断**轴：不进 REQUIRED_AXES、不进 trials.AXES。缺它不影响横比，
+# 只是看不出「这次体检口径和上次一样吗」。
+PREFLIGHT_RULE_FILES = (
+    "data/mapping/check_rules.json",
+    "data/mapping/field_rules.json",
 )
 
 # 数据库初态指纹的输入。刻意与 BEHAVIOR_FILES 分开，不并进 code_hash：
@@ -258,6 +279,20 @@ def git_commit(short: int = 7) -> str:
     return ""
 
 
+def _hash_files(files, reader=None) -> str:
+    """按登记顺序把一批文件的归一化字节串成一个 12 位指纹。
+
+    `reader` 只为测试而开：默认走 `_bytes_of`（相对仓库根读文件），
+    注入一个读临时目录的 reader 就能证明"内容一变指纹就变"，
+    而不必去改仓库里的真实文件。
+    """
+    read = reader or _bytes_of
+    h = hashlib.sha256()
+    for rel in files:
+        h.update(read(rel))
+    return h.hexdigest()[:12]
+
+
 @functools.lru_cache(maxsize=1)
 def code_hash() -> str:
     """决定模型行为的文件指纹（12 位）。
@@ -267,10 +302,7 @@ def code_hash() -> str:
     枚举写错会改幂等键，同一张单会被建两次。整文件 hash 覆盖更全，
     代价是改注释也会变：宁可误报"代码变了"，也不要漏报"prompt 被改过"。
     """
-    h = hashlib.sha256()
-    for rel in BEHAVIOR_FILES:
-        h.update(_bytes_of(rel))
-    return h.hexdigest()[:12]
+    return _hash_files(BEHAVIOR_FILES)
 
 
 @functools.lru_cache(maxsize=1)
@@ -286,10 +318,7 @@ def seed_hash() -> str:
     取不到文件时退化成文件名本身的 hash，与 code_hash 的处理一致：
     宁可给出一个"肯定不等于别人"的值，也不要让两个不同初态撞成同一个指纹。
     """
-    h = hashlib.sha256()
-    for rel in SEED_FILES:
-        h.update(_bytes_of(rel))
-    return h.hexdigest()[:12]
+    return _hash_files(SEED_FILES)
 
 
 @functools.lru_cache(maxsize=1)
@@ -304,10 +333,7 @@ def grader_hash() -> str:
     取不到文件时退化成文件名 hash，与 code_hash 一致：宁可给出一个肯定不等于
     别人的值，也不要让两种口径撞成同一个指纹。
     """
-    h = hashlib.sha256()
-    for rel in GRADER_FILES:
-        h.update(_bytes_of(rel))
-    return h.hexdigest()[:12]
+    return _hash_files(GRADER_FILES)
 
 
 @functools.lru_cache(maxsize=1)
@@ -323,10 +349,23 @@ def fixture_hash() -> str:
 
     取不到文件时退化成文件名 hash，与 code_hash 一致。
     """
-    h = hashlib.sha256()
-    for rel in FIXTURE_FILES:
-        h.update(_bytes_of(rel))
-    return h.hexdigest()[:12]
+    return _hash_files(FIXTURE_FILES)
+
+
+@functools.lru_cache(maxsize=1)
+def rules_hash() -> str:
+    """preflight 体检口径指纹（12 位，诊断轴）：这轮数据体检用哪套尺子。
+
+    它回答的问题：**两份报告里"数据健康 ok"是不是同一个 ok**。
+    `check_rules.json` 里是字段级阈值（越界、未来时间、空批次之类），
+    `field_rules.json` 里是同一批规则的 id 与实现号；改阈值不改代码，
+    一份此前 ok 的数据会变成 not ok，而四根可比性轴一格不动。
+
+    刻意不进行为轴：它不改任何一条 verdict（正因如此它原来登记在
+    `check_axis_completeness.py` 的 OFF_AXIS 里）。也刻意不进 REQUIRED_AXES：
+    它不是"两份报告能不能比"的判据，是"这次体检跟上次是不是同一套"的判据。
+    """
+    return _hash_files(PREFLIGHT_RULE_FILES)
 
 
 def stamp() -> dict:
@@ -337,6 +376,8 @@ def stamp() -> dict:
     eval/ 下、不随代码走）。
     另加一根**诊断**轴 fixture_hash：判据的考卷补到第几条反例。它不进
     REQUIRED_AXES——缺它不影响横比，只是看不出"当时验证到哪一步"。
+    再一根**诊断**轴 rules_hash：preflight 体检用的是哪套规则 JSON。同理不进
+    REQUIRED_AXES——它不改 verdict，只改"读到的数据健不健康"。
 
     `hash_scheme` 不是轴，是"这些数按哪套算法算的"——换方案会一次性
     改掉所有指纹值，没有这个字段就无法区分"代码真变了"和"算法换了"。
@@ -344,4 +385,5 @@ def stamp() -> dict:
     commit = git_commit()
     return {"commit": commit, "code_hash": code_hash(), "seed_hash": seed_hash(),
             "grader_hash": grader_hash(), "fixture_hash": fixture_hash(),
+            "rules_hash": rules_hash(),
             "hash_scheme": HASH_SCHEME}

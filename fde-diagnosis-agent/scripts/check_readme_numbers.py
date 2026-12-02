@@ -58,9 +58,13 @@ def latest_report():
     # （两次跑撞同一分钟会互相覆盖），`endswith("_only")` 拦不住它们，
     # 结果又是"单条报告按字典序成了最新"。改成 `"_only" not in stem`，
     # 所有由 --only 派生的副本一律不进对账。
+    # 排除 `_only` 与 `_cap`：前者是单条验证跑，后者是能力套（另一套口径，
+    # 且当前为空——空的更不该冒充"最新全量"）。D-36 拆两套时漏了这一处，
+    # 2026-12-02 的 `report_*_cap.json` 按字典序成了"最新报告"，首页 15/15
+    # 会被一份 0 条报告顶掉。同一类漏洞第二次出现，所以这里一次写清两种后缀。
     cands = sorted(
         p for p in (ROOT / "eval").glob("report_2*.json")  # 只认 report_YYYYMMDD_HHMM
-        if "_only" not in p.stem
+        if "_only" not in p.stem and "_cap" not in p.stem
     )
     if not cands:
         raise SystemExit("找不到正式报告（eval/report_YYYYMMDD_HHMM*.json），无法对账")

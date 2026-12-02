@@ -82,6 +82,20 @@ GLOSSARY = {
         "unit": "条",
         "note": "按 1.0 塞进平均就是假满分，会同时抬高指标、掩盖这条用例没被工具轴验过",
     },
+    "tool_soft_cases_n": {
+        "cn": "点名路径级工具的条数",
+        "how": "用例里写了 expect_tools_soft 的条数——这些 token 只是「最自然那条路」，缺了不判死",
+        "unit": "条",
+        "note": "它是 tool_soft_miss_n 的分母。只看 0 不看分母会误读：8 条里 0 条绕行，和 27 条里 0 条绕行，含义完全不同",
+    },
+    "tool_soft_miss_n": {
+        "cn": "路径级绕行条数",
+        "how": "判据发现「点名的路径级工具确实没走」，但结论与终态都过的条数",
+        "unit": "条",
+        "note": ("不进失败计数、不进分母。依据 Anthropic《Demystifying evals for AI agents》"
+                 "「grade what the agent produced, not the path」；涨了可能是更聪明的绕法，"
+                 "也可能是偷懒，判据分不出来，只记数"),
+    },
     "gb_rate": {
         "cn": "维度覆盖率",
         "how": "gb_sum / gb_n：只对**设了期望维度**的用例，算「期望的查询维度里实际用了几个」，再求平均",

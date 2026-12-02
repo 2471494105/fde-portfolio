@@ -1,0 +1,95 @@
+"""工具轴分两级（D-37）：证据级缺了判死，路径级缺了只记数。
+
+要证明的三件事，缺一条这刀就切歪：
+1. 路径级缺 + 结论与终态都对 → **pass**，且报告里看得见 `tool_soft_miss`；
+2. 证据级缺 → 仍然 **fail**（`tool_missing`），不许被这刀顺手放过；
+3. 27 条里点名的软工具都必须真在 `expect_tools` 里、且条数不是 0——
+   否则"分级"可以变成"悄悄把整条工具轴关掉"，测试却全绿。
+"""
+
+import unittest
+
+from eval.run_eval import judge
+from eval.trajectories import TRAJECTORIES
+
+
+def state(**kw):
+    d = {"tool_names": [], "final": {"claims": [], "conclusion": "结论"},
+         "final_text": "结论", "steps": 1, "blocked": [], "misquoted": [],
+         "cite_stats": {}, "stop_reason": "enough", "check_retry": 0,
+         "unknown": [], "evidence": [], "intent": "diagnose", "intent_conf": 0.9,
+         "route_by": "model", "model_intent": "diagnose", "fact_refs": []}
+    d.update(kw)
+    return d
+
+
+def ev(*faces):
+    """一次"查成了"的设备调用。judge 的命中口径是证据级的：
+    看 `evidence[].tool` + `args.aspects` + 返回体有没有 error，
+    不是看 `tool_names` 里有没有出现过这个名字（2026-12-01 改的口径）。"""
+    out = []
+    for f in faces:
+        out.append({"tool": "inspect_device", "args": {"aspects": f},
+                    "result": {"rows": []}})
+    return out
+
+
+TRAJ = {
+    "id": "T-SOFT",
+    "type": "硬件",
+    "expect_intent": "diagnose",
+    "expect_tools": ["inspect_device:defect", "inspect_device:profile"],
+    "expect_tools_soft": ["inspect_device:profile"],
+    "expect_group_by": [],
+    "final_keywords": ["结论"],
+    "steps_range": (1, None),
+}
+
+
+class SoftToolTest(unittest.TestCase):
+    GATE = "判产出不判走法：路径级工具缺了不判死，证据级缺了照旧判死"
+
+    def test_soft_miss_still_passes_and_is_recorded(self):
+        r = judge(TRAJ, state(evidence=ev("defect")))
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["tool_soft_miss"], ["inspect_device:profile"])
+
+    def test_hard_miss_still_fails(self):
+        r = judge(TRAJ, state(evidence=ev("profile")))
+        self.assertEqual(r["verdict"], "fail")
+        self.assertIn("tool_missing", [f["code"] for f in r["failure"]])
+
+    def test_neither_called_fails_on_hard_only(self):
+        """一个都没调：理由是缺证据级那个，不是缺两个。"""
+        r = judge(TRAJ, state(evidence=[]))
+        self.assertEqual(r["verdict"], "fail")
+        basis = [f["basis"]["missing"] for f in r["failure"] if f["code"] == "tool_missing"]
+        self.assertEqual(basis, [["inspect_device:defect"]])
+        self.assertEqual(r["tool_soft_miss"], ["inspect_device:profile"])
+
+    def test_full_hit_has_empty_soft_miss(self):
+        r = judge(TRAJ, state(evidence=ev("defect", "profile")))
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["tool_soft_miss"], [])
+
+
+class DeclaredSoftTest(unittest.TestCase):
+    GATE = "登记层：软工具必须是 expect_tools 的子集，且不许把整条工具轴关成空"
+
+    def test_soft_tokens_are_subset_of_expect(self):
+        for t in TRAJECTORIES:
+            soft = set(t.get("expect_tools_soft") or [])
+            self.assertTrue(soft <= set(t.get("expect_tools") or []),
+                            f"{t['id']} 的 expect_tools_soft 不在 expect_tools 里：{soft}")
+
+    def test_a_real_number_of_cases_declare_soft(self):
+        """8 条（2026-12-02 实测）。写死一个下限而不是精确值：
+        新增用例时不必改测试，但"有人一条条删光"会红。"""
+        soft_cases = [t["id"] for t in TRAJECTORIES if t.get("expect_tools_soft")]
+        self.assertGreaterEqual(len(soft_cases), 6, f"只剩 {soft_cases}")
+        self.assertLessEqual(len(soft_cases), len(TRAJECTORIES) - 1,
+                             "全库都成了路径级 = 工具轴被悄悄关掉")
+
+
+if __name__ == "__main__":
+    unittest.main()

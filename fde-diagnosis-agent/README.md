@@ -302,6 +302,9 @@ powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Open
    全同；任一根不同就只做定性对照，不做分数差。
    `code_hash` 管"被测行为"，`grader_hash` 管"判据口径"——只改判据时跳动的是后者，
    这时可以说"行为同轴、尺子换了"，不必把整份报告宣告为不可比。
+   逐条里除了 `tools`（用了哪些工具），还有 `steps_detail`（每步的 `tool` + `args`，**不含返回体**）。
+   参数类是模型的决定：工具对、schema 对、参数选错，会给出一个看着正确的错答案，
+   而这种缺陷在"名字"那一侧永远看不见。默认记录，`FDE_REPORT_ARGS=0` 关闭。
 
 ### 源端判据与换源验收（S1–S5）
 

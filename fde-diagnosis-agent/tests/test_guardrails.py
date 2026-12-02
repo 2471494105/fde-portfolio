@@ -2818,7 +2818,15 @@ class CiteStatsKeyBudgetTest(unittest.TestCase):
     历史上每次都是"顺手加一个 key"，没有一次是"决定了要加"。
     """
 
-    LIMIT = 30
+    # 29 → 32：D-26 加了 path_exact / path_near / path_other 三个。
+    # 为什么这次可以加（按本类的规矩，先回答"谁读它"）：
+    #   run_eval.py 的 summary 里 `path_exact_n` / `path_near_n` /
+    #   `path_other_n` 直接读它们，且配了一条恒等式单测
+    #   （path_ok == 三者之和）。不是为了加而加——原来 path_ok 一个键
+    #   同时装"逐字抄对"和"1% 容差内"，96.5% 的出处率说不清有多严。
+    # 失效条件：下次再想动这个数，不能直接改——先回答"谁读它"，
+    # 答不出来就走 cite_fail 明细（无上限）。
+    LIMIT = 32
 
     def test_new_stats_stays_within_budget(self):
         n = len(nodes._new_stats())

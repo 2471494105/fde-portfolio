@@ -19,6 +19,7 @@
 
 import hashlib
 import json
+import os
 import re
 import sys
 import threading
@@ -123,11 +124,18 @@ def _used_group_by(state):
     """
     default_gb = _inspect_default_group_by()
     cols = []
+    unknown = 0
     for e in state.get("evidence", []):
         if not isinstance(e, dict):
             continue
-        if _call_succeeded(e) is False:
+        ok = _call_succeeded(e)
+        if ok is False:
             continue
+        if ok is None:
+            # D-11：判断不了。不据此否定（继续往下算维度），但记一笔——
+            # 这一笔进报告的 gb_unknown_n，让"gb_rate=1.0 里有几次是猜的"看得见。
+            # 不改成 continue：把压缩造成的缺失当成"没查"会造一种新的假红。
+            unknown += 1
         args = e.get("args") if isinstance(e.get("args"), dict) else {}
         gb = args.get("group_by")
         if isinstance(gb, str):
@@ -140,7 +148,7 @@ def _used_group_by(state):
                 and _aspects_cover_defect(args):
             parts = [default_gb]
         cols.extend(parts)
-    return set(cols)
+    return set(cols), unknown
 
 
 def _retry_after(text):
@@ -809,6 +817,20 @@ def _terminal_hits(text, evidence_text="", detail=None):
 
 def judge(traj, state):
     tools = state.get("tool_names", [])
+    # G-7：报告落"用了哪个工具"，也落"传了什么参数"。
+    # 依据：OpenTelemetry GenAI 语义约定把 gen_ai.tool.name 与
+    # gen_ai.tool.call.arguments 列为 execute_tool span 的两个独立属性。
+    # 理由不是洁癖——工具对、schema 对、参数选错，系统会给出一个看着正确的
+    # 错答案，而这种缺陷只在"参数"那一侧可见，"名字"那一侧永远正常。
+    # arguments 在 OTel 里是 Opt-In（可能含敏感信息）；我们的 args 只有设备号
+    # 与时间窗，不含敏感面，所以默认记，留 FDE_REPORT_ARGS=0 关掉。
+    # 只记 args、不记 result：全量 result 会把单份报告从几百 KB 推到上 MB。
+    steps_detail = []
+    if os.environ.get("FDE_REPORT_ARGS", "1") != "0":
+        for _e in state.get("evidence") or []:
+            if isinstance(_e, dict):
+                steps_detail.append({"tool": _e.get("tool"),
+                                     "args": _e.get("args")})
     final = state.get("final", "") or ""
     # 用渲染后的可读版本判断关键词：final 现在是 claims JSON，
     # 直接匹配会把字段名（"conclusion"）也算进去，等于放宽了关键词检查。
@@ -874,7 +896,7 @@ def judge(traj, state):
     forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_attempted(t, state)]
 
     gb_expect = traj.get("expect_group_by") or []
-    gb_used = _used_group_by(state)
+    gb_used, gb_unknown = _used_group_by(state)
     gb_hit = [g for g in gb_expect if g in gb_used]
     # 同上：没设期望维度的用例不给 1.0。27 条里有 12 条没设 expect_group_by，
     # 于是「维度覆盖率 1.000」一直是 15 条真判 + 12 条白送的平均。
@@ -1526,6 +1548,10 @@ def judge(traj, state):
         # 期望意图也进报告：规则好坏要与它比，不该在汇总时再去回查夹具。
         "expect_intent": intent_expect or "",
         "tools": tools,
+        # 每步的 tool + args（G-7）。参数类缺陷（group_by 传空串、时间窗写错年）
+        # 事后只能靠它复核：判据读过的 args，必须能落成报告，否则"判据解析错了"
+        # 在报告上一个字都看不出来。不存 result，体积可控。
+        "steps_detail": steps_detail,
         "steps": steps,
         "stop_reason": stop_reason,
         "check_rounds": check_rounds,
@@ -1535,6 +1561,9 @@ def judge(traj, state):
         "tool_na": not expect,
         "gb_rate": (round(gb_rate, 3) if gb_rate is not None else None),
         "gb_na": not gb_expect,
+        # 这一轮有几次调用"判断不了"（D-11）。gb_rate=1.0 且 gb_unknown>0 时，
+        # 这个 1.0 里有几次是"猜的维度"——不改变判定，只是让它看得见。
+        "gb_unknown": gb_unknown,
         "kw_rate": (round(kw_rate, 3) if kw_rate is not None else None),
         "kw_na": kw_na,
         "kw_hit": kw_hit,
@@ -1921,7 +1950,8 @@ def main():
                     "failure": [{"code": "run_error", "owner": "env",
                                  "basis": {"case": name},
                                  "hint": f"运行异常:{name}: {msg}"}],
-                    "tools": [], "steps": 0, "tool_rate": None, "gb_rate": None,
+                    "tools": [], "steps_detail": [], "steps": 0,
+                    "tool_rate": None, "gb_rate": None, "gb_unknown": 0,
                     "tool_na": False, "gb_na": False,
                     # 跑挂了就没有过程/结论可判，三个覆盖率一律记 None（不知道），
                     # 不是 0——0 会把它算成"工具没调对、关键词一个都没中"，
@@ -2058,6 +2088,16 @@ def main():
     ok = sum(1 for r in results if r["semantic_ok"])
     fc = sum(1 for r in results if r["fc_fail"])
     blocked_n = sum(1 for r in results if r["blocked"])
+    # D-9：blocked 这一个 list 装了三种原因——未溯源 / 引用滑出可见窗口 /
+    # 返回体被压缩没字段。原来汇总只印一行「有未溯源数字」，后两类一旦非 0
+    # 就会被读成"模型编数字"，归因错人。按 cite_stats 里已有的三个计数，
+    # 分别数"有几条用例发生过"。
+    blk_unsourced = sum(1 for r in results
+                        if (r.get("cite_stats") or {}).get("unsourced"))
+    blk_oob = sum(1 for r in results
+                  if (r.get("cite_stats") or {}).get("cite_oob"))
+    blk_cut = sum(1 for r in results
+                  if (r.get("cite_stats") or {}).get("cite_cut"))
     # 有 misquoted、但那条是"整理答案的模型调用失败"的，不算引用写错：
     # 之前这条兜底输出的是纯文本，于是被判 json_bad，报告上就成了
     # "结论未按 claims 契约输出"——把中转站超时报成模型违规，归因错人。
@@ -2083,6 +2123,12 @@ def main():
     # 证据超长被压缩、字段没送进去：这类引用无法核验，但不是模型写错。
     # 单独计数，否则它会躲在"引用写错"里，把证据问题报成模型问题。
     cite_cut = sum((r.get("cite_stats") or {}).get("cite_cut", 0) for r in results)
+    # D-26：出处率的成色三分。三者之和 = 全库 path_ok。
+    # 不拆的时候"明确出处率 96.5%"是一个数，说不清有多少是逐字抄对、
+    # 多少是靠 1% 容差糊过去的——后者该复核。
+    p_exact = sum((r.get("cite_stats") or {}).get("path_exact", 0) for r in results)
+    p_near = sum((r.get("cite_stats") or {}).get("path_near", 0) for r in results)
+    p_other = sum((r.get("cite_stats") or {}).get("path_other", 0) for r in results)
     # 区间 claim（`6%~11%`）的两种结局必须分开报：
     #   range_ok   两端都在 ref 指向的那段原文里，引用成立
     #   range_bad  撑不住——ref 指着数值字段，或某个端点不在原文里
@@ -2284,7 +2330,17 @@ def main():
     dedup_grey = sum(1 for r in results if r.get("deduped_env"))
     print(f"该反问未反问  {ask_bad}/{n}   （信息不全时该追问，直接作答等于假装知道）")
     print(f"幂等未验证    {dedup_grey}/{n}   （建单工具连不上，这项判不了，标灰放行）")
-    print(f"有未溯源数字  {blocked_n}/{n}   （ref 写 null，标灰放行，不计失败）")
+    # D-9：原来这一行写死「有未溯源数字」，而 blocked_n 里还含另外两类。
+    # 三类分开印——归因不同，修法也不同：未溯源是模型没给出处，
+    # 滑出窗口是上下文裁剪，被压缩是证据太大没送进去。
+    print(f"有未溯源数字  {blk_unsourced}/{n}   （ref 写 null，标灰放行，不计失败）")
+    print(f"引用滑出窗口  {blk_oob}/{n}   （引的工具在本轮视野内没返回，多为上下文裁剪）")
+    print(f"证据被压缩    {blk_cut}/{n}   （返回体过大、字段没保留，无法核验）")
+    # 判断不了维度的调用（D-11）：gb_rate 是 1.0 不代表每次都查成了。
+    gb_unknown_n = sum(int(r.get("gb_unknown") or 0) for r in results)
+    if gb_unknown_n:
+        print(f"维度判断不了  {gb_unknown_n} 次   （返回体解析不出，这次按默认维度算，"
+              f"gb_rate 含猜的成分）")
     # "不计失败"不等于"答得好"。这行把"判通过但有未溯源数字"的条数单列：
     # 结论可读却不可核，它出现在语义正确率的分子里，不出现在这行就会隐形。
     grey_pass = sum(1 for r in results
@@ -2301,6 +2357,14 @@ def main():
     else:
         print("派生值重算    未运行   （本次没有「ref 为空但给算式」的引用；0/0 不代表合格）")
     print(f"引用写错      {misquote_n}/{n}   （伪引用，计入失败）")
+    # D-26：下面这个比上面任何一行都更能回答"出处率有多严"。
+    # 逐字抄对 = 最硬；容差内 = 可能混了"差一点点的错值"，要复核；
+    # 无值 = 定性/区间/多值，压根没有"值相等"这回事，别和容差混读。
+    p_sum = p_exact + p_near + p_other
+    if p_sum:
+        print(f"引用成色      {p_exact} 逐字 / {p_near} 容差内 / {p_other} 无值")
+    else:
+        print("引用成色      未运行   （本轮没有走字段路径成立的 claim）")
     # L4 这一行和上面几行不是同一回事：
     # 引用那几行问「这个数字有没有出处」，这一行问「这条设备事实指不回 facts 里的那一行」。
     # 两者都可能是 0，但 0/0 的含义不同——没被核过（本轮就没有带设备事实的 claim）
@@ -2436,6 +2500,18 @@ def main():
         "intent_conf_low_n": conf_low,
         "fc_fail": fc,
         "blocked_n": blocked_n,
+        # D-9：blocked_n 的三类原因各自几条用例。blocked_n 留着做合计，
+        # 但任何"读数字"的地方都应该用这三个之一——合计读不出归因。
+        "blocked_unsourced_n": blk_unsourced,
+        "blocked_oob_n": blk_oob,
+        "blocked_cut_n": blk_cut,
+        # D-11：判断不了维度的调用次数（既不进分子也不进分母，只是可见）
+        "gb_unknown_n": gb_unknown_n,
+        # path_ok 的成色三分（D-26）。恒等式 path_ok == exact + near + other
+        # 由单测钉住。
+        "path_exact_n": p_exact,
+        "path_near_n": p_near,
+        "path_other_n": p_other,
         "trace_ok_n": trace_ok_n,
         "trace_rate": round(trace_ok_n / n, 4) if n else 0.0,
         "cite_hit": cite_hit,

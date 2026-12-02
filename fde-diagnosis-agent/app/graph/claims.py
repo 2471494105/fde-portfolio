@@ -547,6 +547,39 @@ def _value_match(v, got, unit, tol=_NUM_ABS_TOL):
     return _num_eq(t, g, tol)
 
 
+# 十个浮点尾差以内算"同一个数"。用 1e-9 而不是 ==，是因为 claim 写的
+# "0.588235" 与字段的 0.588235 经过 str→float 之后可能差最后一位。
+_EXACT_EPS = 1e-9
+
+
+def _match_exact(v, hits, unit):
+    """这次单值匹配是"逐字/同口径相等"，还是"靠容差糊过去的"（D-26）。
+
+    **只用于给 path_ok 分成色，不参与判定。** 判定仍由 _value_match 决定，
+    所以这里判错最多让 exact/near 分错一档，不会改变引用成不成立。
+
+    换口径也算 strict：字段 0.6316、claim 写 63.16% 是同一个数，不是近似。
+    """
+    t = _as_num_claim(v)
+    for g in hits:
+        if isinstance(g, bool):
+            continue
+        if t is None:
+            if isinstance(g, str) and _norm_quote(v) == _norm_quote(g):
+                return True
+            continue
+        if isinstance(g, (int, float)):
+            if abs(g - t) <= _EXACT_EPS:
+                return True
+            if 0 < g <= 1 and abs(g * 100 - t) <= _EXACT_EPS:
+                return True
+        elif isinstance(g, str):
+            gv = _as_num(g)
+            if gv is not None and abs(gv - t) <= _EXACT_EPS:
+                return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # 派生值：模型自己算出来的数字
 #
@@ -804,6 +837,14 @@ def _new_stats():
             # cite_oob  引的工具在本轮视野内没有返回（多为上下文裁剪所致）→ 标灰放行
             "cite_oob": 0,
             "path_ok": 0, "path_bad": 0, "path_miss": 0,
+            # path_ok 的成色三分（D-26）。原来一个键同时装"逐字抄对"和"1% 容差内",
+            # 于是"出处率 96.5%"说不清有多严。三分之后恒等式必须成立：
+            #     path_ok == path_exact + path_near + path_other
+            # 单测钉这条恒等式——它验的是"没漏",不是"分得对"。
+            # path_exact  数值/文本与字段值同口径严格相等（浮点容 1e-9）
+            # path_near   靠 1% 容差过的：差得动，但没超过 _num_tol
+            # path_other  压根没有"值相等"这回事：定性 / 区间 / 多值配对
+            "path_exact": 0, "path_near": 0, "path_other": 0,
             # json_bad  模型没按 claims 契约输出 → 整条无法核验，判失败
             # unsourced claim 的 ref 写了 null（有数字、没出处）
             # ref_bad   ref 格式错，或引用的那条证据不是结构化返回
@@ -1219,6 +1260,7 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
             # 就只覆盖数字部分，定性那半截是隐形的。
             stats["qual_ok"] += 1
             stats["path_ok"] += 1
+            stats["path_other"] += 1   # 没有值可比，不算 exact 也不算 near
             continue
 
         # ---- 多值 claim：一条 claim 装 N 个「标识 + 数值」对 ----
@@ -1248,6 +1290,7 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
             if not bad:
                 stats["multi_ok"] += 1
                 stats["path_ok"] += 1
+                stats["path_other"] += 1   # 多值配对成立，但不是"一个值相等"
                 stats["cited_path"] += 1
                 stats["cited_ok"] += 1
             else:
@@ -1289,6 +1332,7 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                      and _value_match(hi, g, unit) for g in hits)
             if ok:
                 stats["path_ok"] += 1
+                stats["path_other"] += 1   # 区间两端都成立，没有单值可比
                 stats["cited_path"] += 1
                 stats["cited_ok"] += 1
                 stats["range_ok"] += 1
@@ -1303,6 +1347,12 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
 
         if any(_value_match(v, g, unit) for g in hits):
             stats["path_ok"] += 1
+            # 成色：逐字相等 / 靠容差 / 其它。恒等式 path_ok == 三个细分之和
+            # 由单测钉住——它保证"拆的时候没漏"，不保证"分得对"。
+            if _match_exact(v, hits, unit):
+                stats["path_exact"] += 1
+            else:
+                stats["path_near"] += 1
             stats["cited_path"] += 1
             stats["cited_ok"] += 1
         else:

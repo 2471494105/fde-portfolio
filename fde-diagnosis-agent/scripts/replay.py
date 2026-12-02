@@ -1,7 +1,14 @@
-"""轨迹回放：把一次 run 的 JSONL 打印成时间线。
+"""轨迹阅读器：把一次 run 的 JSONL 打印成时间线。
 
-只读文件，不连库、不调模型、不需要 key —— 所以它也是这个仓库最便宜的"看一次"入口：
-clone 完什么都不装，直接跑 `--demo` 就能看到一次完整诊断的每一步。
+**这不是重放（replay）。** 不连库、不建图、不调模型、不需要 key。
+
+它只证明两件事：这次跑的事件序列能被读出来、结论全文当时确实写进了轨迹。
+它**不**证明模型能重跑出同样结论——可复现性靠的是 27 条用例 + 四轴 hash
+（code / seed / grader / cases），不是靠这个脚本。
+
+名字保留 `replay` 是因为改文件名会断外部调用；改的是自我描述与输出。
+打开任何一条轨迹时，第一屏会报出它是哪个 commit / code_hash 跑的，
+和当前工作区不一致时明说不一致——**否则读的人会以为看的是现在**。
 
 用法：
     python scripts/replay.py --list                 列出所有轨迹（含入库的两条示例）
@@ -32,9 +39,46 @@ def fmt_t(ms):
     return f"{ms / 1000:>6.1f}s"
 
 
+def _current_code_hash():
+    """当前工作区的 code_hash；算不出来就返回 None。
+
+    阅读器不该因为算 hash 失败而看不了轨迹——这个功能是尽力而为。
+    """
+    try:
+        from app.meta import code_hash
+        return code_hash()
+    except Exception:
+        return None
+
+
+def _print_version(events):
+    """第一屏说清：这条轨迹是哪个版本跑的。
+
+    一个阅读器如果不说自己读的是哪一版，它就在制造"这是现在的"这种错觉。
+    入库示例是 `0940604` 跑的，而 HEAD 一直在往前走——这个差异以前跑的人看不到。
+    """
+    head = next((e for e in events if e.get("event") == "run_start"), {})
+    t_hash = head.get("code_hash") or ""
+    commit = head.get("commit") or ""
+    if not t_hash:
+        print("版本    轨迹里没记 code_hash（早期轨迹），无法判断是不是当前代码")
+        return
+    tag = f"commit {commit[:7]}" if commit else "commit 未知"
+    cur = _current_code_hash()
+    if cur is None:
+        print(f"版本    {tag} · code_hash {t_hash}（当前工作区算不出 hash，未比对）")
+    elif cur == t_hash:
+        print(f"版本    {tag} · code_hash {t_hash}（与当前工作区一致）")
+    else:
+        print(f"版本    {tag} · code_hash {t_hash}")
+        print(f"        注意：当前工作区是 {cur}。轨迹可读，但结论属于那个版本，")
+        print("        别拿它当当前行为的证据。")
+
+
 def show(path, full=False):
     events = trace.load(path)
     print(f"=== {path.name} ===")
+    _print_version(events)
 
     for e in events:
         t = fmt_t(e.get("t", 0))

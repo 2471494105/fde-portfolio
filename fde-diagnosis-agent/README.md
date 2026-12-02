@@ -15,7 +15,7 @@ python scripts\replay.py --demo                                        # 现场�
 python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 → 幂等命中已有工单
 ```
 
-`replay.py` 只读 JSONL，不连库、不调模型。第一条结论里那行 `[无出处]` 是个派生比值（34/46），没有工具返回能直接对上——**校验层标出来，而不是编一个出处**；全量口径未溯源 6/345。
+`replay.py` 是**轨迹阅读器，不是重放器**：只读 JSONL，不连库、不调模型，打开时报告这条轨迹属于哪个 commit / code_hash、与当前工作区是否一致。它证明"事件序列能读出来、结论当时就写进轨迹"，不证明"能重跑出同样结论"。第一条结论里那行 `[无出处]` 是个派生比值（34/46），没有工具返回能直接对上——**校验层标出来，而不是编一个出处**；全量口径未溯源 6/345。
 
 ## 为什么做这个
 
@@ -251,7 +251,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Open
 
 ```powershell
 & venv\Scripts\python.exe scripts\run_case.py "CX-101 误判率有点高，你看看怎么回事"
-& venv\Scripts\python.exe scripts\replay.py              # 回放最近一次运行
+& venv\Scripts\python.exe scripts\replay.py              # 查看最近一次运行的轨迹（阅读器，不是重放）
 & venv\Scripts\python.exe eval\run_eval.py               # 全量 27 条（单跑一次 = pass@1）
 & venv\Scripts\python.exe eval\run_eval.py --workers=3   # 并发（建单类自动串行）
 & venv\Scripts\python.exe eval\run_eval.py --only=H5,H3  # 只跑指定 case

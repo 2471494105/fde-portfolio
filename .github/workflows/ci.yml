@@ -188,6 +188,29 @@ jobs:
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_ledger_status.py
 
+      # 文档引用闸：docs 里写的「文件:行号」必须还能落到一个真实位置。
+      # 起因：11-30 把 nodes.py 拆成 policy/io/compose 三层后，11-21/11-29/11-30 三篇文档里
+      # 8 处行号全部越界（那时 nodes.py 3511 行，现在 1487 行），而 check_docs_index 只查
+      # 「索引表和 md 文件一一对应」，一个字都不会红。
+      # 射程：只判「带行号的引用」。文档里「deploy/install.ps1 会放现场」这种叙述不判红——
+      # 第一版全判，166 条里 160 条是仓库外的东西，那种红只会教人把闸关掉。
+      # 已知局限：只认位置，不认语义；行号指到了文件内但那一行已经换了内容，它看不出来。
+      - name: doc refs
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_doc_refs.py
+
+      # 仓库卫生闸：作品仓库被陌生人 clone 之前，先自己查一遍"有没有不该在里面的东西"。
+      # 起因：复盘时发现 50 道闸全在查内部一致（数字、索引、轴），没有一道管"仓库里有没有钥匙"。
+      # 判据：密钥类文件名被跟踪 / 文本里出现密钥样式 / 单文件超 5 MB / .gitignore 缺必挡目录。
+      # 依赖 checkout（要 `git ls-files`）；拿不到 git 时它退化成"只看工作区"并返回 3，不算通过。
+      - name: repo hygiene
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_repo_hygiene.py
+
   # 数字闸：README 里每一个能机器复算的数，都从报告 / 目录 / 测试里现算再比对。
   # 为什么值得单独一个 job：2026-12-01 一天之内首页被写错五次——26 条用例（实为 27）、
   # 603 条单测（实为 800）、8 个工具（实为 4 个）、67 个白送词（实为 60）、11 条已知限制

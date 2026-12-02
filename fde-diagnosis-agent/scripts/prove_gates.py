@@ -467,7 +467,56 @@ TABLE = [
         # 别再往这条上加别的判据，除非副本开始带 .git（那会连带影响其余 15 条的控制组）。
         "allow_control_rc": 3,
     },
+    {
+        "name": "doc_refs_out_of_range",
+        "gate": "fde-diagnosis-agent/scripts/check_doc_refs.py",
+        "args": [],
+        "touch": "mut_doc_refs_out_of_range",
+        "stdout": "行号越界",
+        "why": "往文档末尾加一句指向 nodes.py 第 99999 行的话：带行号的引用必须落得住",
+    },
+    {
+        "name": "hygiene_secret_in_tree",
+        "gate": "fde-diagnosis-agent/scripts/check_repo_hygiene.py",
+        "args": [],
+        "touch": "mut_hygiene_secret",
+        "stdout": "密钥样式",
+        "why": "往被跟踪的文档里塞一行 sk- 样式的假密钥：仓库卫生闸必须当场叫",
+        # 副本没有 .git（_copy_repo 的 _SKIP），`git ls-files` 拿不到 → 判据 1/4 停在「未看守」，
+        # 退出码 3。所以这条变异只证判据 2（纯文件扫描）。判据 1 的证在
+        # tests/test_repo_hygiene.py 里喂假 ls-files 输出。
+        "allow_control_rc": 3,
+    },
 ]
+
+def mut_doc_refs_out_of_range(root: Path) -> list[str]:
+    """往账本末尾加一句"指向 nodes.py 第 99999 行"。
+
+    为什么加在末尾而不是改现有行号：改现有行号要依赖"那一行还在、内容还是那样"，
+    文档一改这个变异就静默失效（而失效只表现为控制组和变异组都红/都绿，很难看出来）；
+    新增一句只依赖文件还在，判据也只依赖"行号在不在范围内"这一条，永远能触发。
+    """
+    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    text = p.read_text(encoding="utf-8")
+    p.write_text(text.rstrip("\n") + "\n\n变异：`app/graph/nodes.py:99999` 指向不存在的一行。\n",
+                 encoding="utf-8")
+    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+
+
+def mut_hygiene_secret(root: Path) -> list[str]:
+    """往一份文档末尾加一行假密钥（`sk-` + 36 位）。
+
+    为什么挑文档而不是代码：代码文件在别的闸里被哈希（`code_hash`），改一下虽然会还原，
+    但万一这条变异中途失败，留下的改动会让下一条控制组红在无关的地方。文档只被
+    文档类闸读，且这份文档不在任何哈希清单里。
+    """
+    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    text = p.read_text(encoding="utf-8")
+    # 字面量在运行期拼出来：直接写 `sk-xxx` 会让卫生闸把 prove_gates 自己判成泄密现场
+    fake = "sk-" + "A" * 32
+    p.write_text(text.rstrip("\n") + f"\n\n变异：{fake}\n", encoding="utf-8")
+    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+
 
 _MUTATORS = {
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
@@ -486,6 +535,8 @@ _MUTATORS = {
     "mut_axis_whitelist_reason_blank": mut_axis_whitelist_reason_blank,
     "mut_axis_whitelist_phantom": mut_axis_whitelist_phantom,
     "mut_ledger_status_flip": mut_ledger_status_flip,
+    "mut_doc_refs_out_of_range": mut_doc_refs_out_of_range,
+    "mut_hygiene_secret": mut_hygiene_secret,
     "_mutate_broken": _mutate_broken,
 }
 

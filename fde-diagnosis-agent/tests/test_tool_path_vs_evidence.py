@@ -91,5 +91,31 @@ class DeclaredSoftTest(unittest.TestCase):
                              "全库都成了路径级 = 工具轴被悄悄关掉")
 
 
+class SeverityVsVerdictTest(unittest.TestCase):
+    """把「已知不一致」钉住，而不是让它自由漂（2026-12-02，D-39 决定）。
+
+    `tool_missing` 这条失败的 `severity` 至今仍是 `soft`，但 verdict 现在按
+    **硬缺**判 fail（D-37 之后）。两者语义不一致，为什么不当场统一：
+
+    - 失败归属统计（报告里"算模型 / 算用例 / 算机器"）按 severity 归类，
+      改一处会让**新旧报告的同一指标不可比**；
+    - 现在要统一，得连带决定"路径级缺失那条记哪个 severity"，那是设计问题，
+      不是笔误，不能顺手改。
+
+    所以本轮决定：**保持 `soft`，把现状写成断言**。谁要改，先看到这条红，
+    再决定是改测试还是改设计——而不是夜里悄悄改掉，第二天发现历史报告读不出。
+    """
+
+    def test_hard_miss_failure_is_still_severity_soft(self):
+        r = judge(TRAJ, state(evidence=[]))
+        codes = [f["code"] for f in r["failure"]]
+        self.assertIn("tool_missing", codes)
+        entry = next(f for f in r["failure"] if f["code"] == "tool_missing")
+        self.assertEqual(entry["severity"], "soft",
+                         "severity 被改成别的值了：先确认失败归属统计与历史报告怎么办")
+        self.assertEqual(r["verdict"], "fail",
+                         "硬缺却判 pass：D-37 的两级工具轴被改坏了")
+
+
 if __name__ == "__main__":
     unittest.main()

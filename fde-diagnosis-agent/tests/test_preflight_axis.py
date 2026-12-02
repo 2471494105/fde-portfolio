@@ -60,15 +60,43 @@ class RulesAxisTest(unittest.TestCase):
     def test_rules_hash_matches_registered_files(self):
         h = hashlib.sha256()
         for rel in meta.PREFLIGHT_RULE_FILES:
-            h.update((ROOT / rel).read_bytes().replace(b"\r\n", b"\n"))
+            for one in meta._expand(rel):
+                h.update((ROOT / one).read_bytes().replace(b"\r\n", b"\n"))
         self.assertEqual(meta.rules_hash(), h.hexdigest()[:12])
         self.assertTrue(_hex12(meta.rules_hash()))
 
     def test_every_registered_rule_file_exists(self):
         """登记了却读不到，`_bytes_of` 会退化成文件名 hash——
-        指纹照样"变"，但变的原因是文件丢了，不是规则改了。"""
+        指纹照样"变"，但变的原因是文件丢了，不是规则改了。
+
+        目录型登记（`source_schema/`）额外要求里面至少一个文件：
+        空目录展开成空列表等于这一项没登记，而“没登记”是静默的。
+        """
         for rel in meta.PREFLIGHT_RULE_FILES:
-            self.assertTrue((ROOT / rel).is_file(), f"{rel} 不在仓库里")
+            p = ROOT / rel
+            if p.is_dir():
+                self.assertTrue(meta._expand(rel), f"{rel} 是空目录，等于没登记")
+            else:
+                self.assertTrue(p.is_file(), f"{rel} 不在仓库里")
+
+    def test_source_schema_dir_is_registered(self):
+        """源端登记是**目录**而不是点名的几份文件。
+
+        反证：若只登记当前那 5 份 `client_a_*.json`，新加一个客户的登记文件
+        就是在轴外发生的改动——体检判据变了，`rules_hash` 一格不动。
+        """
+        self.assertIn("data/mapping/source_schema", meta.PREFLIGHT_RULE_FILES)
+        expanded = meta._expand("data/mapping/source_schema")
+        self.assertGreaterEqual(len(expanded), 2)
+        self.assertTrue(all(x.startswith("data/mapping/source_schema/")
+                            for x in expanded), expanded)
+
+    def test_dir_expansion_is_sorted_and_platform_stable(self):
+        """目录展开按 relative POSIX 字典序：换平台不该换指纹。"""
+        expanded = meta._expand("data/mapping/source_schema")
+        self.assertEqual(expanded, sorted(expanded))
+        self.assertTrue(all("\\" not in x for x in expanded),
+                        "路径里出现反斜杠：Windows 与 POSIX 会算出两个指纹")
 
     def test_stamp_carries_rules_hash(self):
         self.assertEqual(meta.stamp()["rules_hash"], meta.rules_hash())

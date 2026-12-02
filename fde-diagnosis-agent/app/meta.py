@@ -201,6 +201,22 @@ FIXTURE_FILES = (
 PREFLIGHT_RULE_FILES = (
     "data/mapping/check_rules.json",
     "data/mapping/field_rules.json",
+    # 2026-12-02 补登（D-34 残余收口）：这三份同样只决定“体检怎么判”，
+    # 不决定任何 verdict，所以跟上面两份同一根轴。
+    #
+    # - `data_contract.json`：工位契约（`app/ds/station_contract.py` 读），
+    #   决定“工单/缺陷能不能唯一归属工位”这条体检项的判定标准；
+    # - `freshness_map.json`：各表新鲜度阈值（`scripts/check_freshness.py` 读），
+    #   改一个天数，体检结论就从 ok 变 not ok；
+    # - `source_schema`：**目录**，每份文件登记“某客户某表上次看到的列”。
+    #   目录按文件名排序展开（见 `_expand`），新增/删除客户登记文件同样改指纹——
+    #   只登记具体文件名的话，新加一个客户就是在轴外发生的改动，正是本条要堵的洞。
+    #
+    # 判定边界：grep 过 `app/graph/` 与判据路径，这三份都不会在跑 trace 时被读，
+    # 所以它们不该进行为轴（进行为轴会让“调一个新鲜度天数”把 verdict 判成不可比）。
+    "data/mapping/data_contract.json",
+    "data/mapping/freshness_map.json",
+    "data/mapping/source_schema",
 )
 
 # 数据库初态指纹的输入。刻意与 BEHAVIOR_FILES 分开，不并进 code_hash：
@@ -279,8 +295,32 @@ def git_commit(short: int = 7) -> str:
     return ""
 
 
+def _expand(rel: str) -> list:
+    """把登记项展开成待读的文件列表：文件原样返回，目录按相对路径字典序展开。
+
+    为什么要支持目录：`data/mapping/source_schema/` 是按客户分文件的登记目录。
+    若只登记里面当前那几个文件名，**新加一个客户就是在轴外发生的改动**——
+    体检判据变了，四轴上什么都看不见。目录展开让“多一份/少一份”也算改动。
+
+    排序用 relative POSIX 字符串而不是 Path 对象：Path 排序在换了平台
+    （Windows 的 `\\` 与 POSIX 的 `/`）时次序可能不同，那会让同一棵树
+    在两种机器上算出两个指纹——尺子自己漂，比没有尺子更糟。
+
+    失效条件：空目录展开成空列表，等价于“这一项没登记”，指纹不再随它变。
+    所以 `test_every_registered_rule_file_exists` 同时断言目录里至少一个文件。
+    """
+    p = ROOT / rel
+    if p.is_dir():
+        return [x.relative_to(ROOT).as_posix()
+                for x in sorted((f for f in p.rglob("*") if f.is_file()),
+                                key=lambda f: f.relative_to(ROOT).as_posix())]
+    return [rel]
+
+
 def _hash_files(files, reader=None) -> str:
     """按登记顺序把一批文件的归一化字节串成一个 12 位指纹。
+
+    登记项可以是文件也可以是目录（见 `_expand`）。
 
     `reader` 只为测试而开：默认走 `_bytes_of`（相对仓库根读文件），
     注入一个读临时目录的 reader 就能证明"内容一变指纹就变"，
@@ -289,7 +329,8 @@ def _hash_files(files, reader=None) -> str:
     read = reader or _bytes_of
     h = hashlib.sha256()
     for rel in files:
-        h.update(read(rel))
+        for one in _expand(rel):
+            h.update(read(one))
     return h.hexdigest()[:12]
 
 

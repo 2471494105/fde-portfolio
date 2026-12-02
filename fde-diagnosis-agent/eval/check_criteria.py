@@ -1,11 +1,17 @@
-"""判据回归：10 条已知答案的真实样本，本地秒级复算。
+"""判据回归：已知答案的样本，本地秒级复算。
 
 为什么单独有这个：动 nodes.py 的判据代码只有两条验证路——
 跑单测（只覆盖当场想到的形状）、重跑全量（3000 秒）。
 中间这层是空的。太贵所以不会每次都跑，所以判据退化了下一次才发现。
 
-这份夹具存的是 32704d4 那轮的真实 final + evidence，期望值人工核对过原文。
+这份夹具存的是 32704d4 那轮的真实 final + evidence，期望值人工核对过原文；
+2026-12-02 起补的 7 条是合成的，只为把没走到过的判据分支钉住。
 它抓的不是"判据能判对"，是"判据没退回去"。
+
+覆盖按「判据分支」算，不按「用例 × 正反两半」算（与 check_verdict 同一口径）：
+每条夹具声明它证明哪个分支，门的职责是「每个分支至少一条、且这条真的落在
+那条分支上」。依据是 ALCE 的 citation recall（引了不等于引对：被引段落必须
+蕴含这句话）与 Anthropic 的 balanced problem sets（该发生与不该发生都要有样本）。
 
 用法：
     python eval/check_criteria.py            # 通过/失败 + 退出码
@@ -18,6 +24,14 @@ _verify_claims / _get_path）之前先跑这个。
 DOC-95 修复①把这条判据链从 nodes.py 整体抽成了 claims.py，抽完没人回头改
 这里的指引，于是照着旧文去改，会打开一个已经一行判据都没有的文件——
 四个函数实测全在 claims.py（136 / 482 / 857 / 919 行）。
+
+覆盖边界（写出来，免得"全绿"被当成"全套已验证"）：
+- 覆盖：单值/多值/引文命中、值不符、字段缺失、出处格式错、引用歧义、
+  工具返回不在视野（cite_oob）、派生算式成立/不成立、未溯源；
+  每个分支至少一条样本，且样本声明的分支必须真的落在那个计数器上。
+- 不覆盖：区间（range_ok / range_bad）、证据被压缩（cite_cut）、
+  定性 unsourced（qual_ok / qual_bad / qual_unsourced）。
+  这三类今天没有样本，缺口写在 eval/FIXTURES.md §七，不靠"表里没登记"假装覆盖。
 """
 
 import json
@@ -30,6 +44,58 @@ sys.path.insert(0, str(ROOT))
 from app.graph.nodes import _new_stats, _verify_claims  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "criteria_cases.json"
+
+
+# 覆盖按「判据分支」算，不按「用例 × 正反两半」算——与 check_verdict 同一口径。
+# 每个分支 = 判据的一条去向 + 一个能证伪它的计数器；mode 决定这条该是什么颜色：
+#   green 命中即"可核验" / red 命中即"判红" / gray 命中是"标灰放行、不判死"。
+# 依据（一手）：
+#   ALCE（Gao et al., EMNLP 2023）的 citation recall——被引段落必须蕴含这句话，
+#   指到另一条记录就是"不支撑"，召回记 0；所以"值对但下标错"判红不是过严。
+#   Anthropic《Demystifying evals for AI agents》的 balanced problem sets——
+#   该发生与不该发生的两个方向都要有样本，单边覆盖会造出单边优化。
+# 失效条件：claims.py 新增一条判据去向（新的 stats 计数器 / 新的放行口径）时
+# 必须同步加行；漏登记等于漏覆盖，"表里没有"不等于"不需要"。
+BRANCHES = {
+    "path:ok": ("引用路径成立、有值可核（单值 / 多值 / 引文 / 定性都算）",
+                "path_ok", "green"),
+    "path:value-bad": ("字段取得到，但值与所指记录不符（含下标错一位）",
+                       "path_bad", "red"),
+    "path:miss": ("工具对、字段路径在返回里取不到",
+                  "path_miss", "red"),
+    "ref:format": ("ref 不是 工具名#路径（编号写法 / 不存在的工具名）",
+                   "ref_bad", "red"),
+    "ref:ambiguous": ("同工具本轮多组参数各调一次，ref 没写指纹且值对不上任何一次",
+                      "ref_ambiguous", "red"),
+    "cite:oob": ("工具真实存在，但本轮视野内没有它的返回（多为上下文本裁剪）",
+                 "cite_oob", "gray"),
+    "derived:ok": ("没给 ref，但算式重算对得上", "derived_ok", "green"),
+    "derived:bad": ("给了算式但对不上", "derived_bad", "red"),
+    "quote:ok": ("引文逐字出现在 ref 指向的原文里", "quote_ok", "green"),
+    "quote:bad": ("引文在所指原文里找不到 / ref 指向的不是文本", "quote_bad", "red"),
+    "multi:ok": ("items 每条「标识+数值」都配到了正确记录", "multi_ok", "green"),
+    "multi:bad": ("items 有记录配错（值在数组里但配错 key）", "multi_bad", "red"),
+    "unsourced": ("有数字、没 ref、也没算式", "unsourced", "gray"),
+}
+
+
+def _witness(name, stats, mis_n):
+    """这条夹具是不是真的落在它声明的分支上；不是就返回说明。
+
+    一条夹具可以同时证明绿、红两条分支（A4 就是一条对、一条错），所以颜色
+    只在**该分支自己的计数器**上判，不要求整条夹具只有一种颜色：
+    - 绿分支：计数器 > 0（这条真的被认成了可核验）
+    - 红分支：计数器 > 0 且 misquoted 非空（判红必须留下原因；否则"红"只是
+      一个没人读的计数）
+    - 灰分支：计数器 > 0（放行本来就不该有 misquoted 那一条）
+    只查标签存在，等于让标签本身变成第二份手写期望值。
+    """
+    _, key, mode = BRANCHES[name]
+    if not stats.get(key):
+        return f"{name} 要求 {key} > 0，实际 {stats.get(key)}"
+    if mode == "red" and not mis_n:
+        return f"{name} 是红分支，但 misquoted 是空的（判红没留下原因）"
+    return ""
 
 
 def rebuild_ev(strings):
@@ -80,8 +146,9 @@ def check(case):
     #   1) 引文型 claim 不进 qty —— 一条引文用例 qty=0，看着"没样本"，实际有 10 条
     #   2) evidence 前缀丢了 → 全部落进 cite_oob → 判据空转，而 expect 全是 0 时照样 PASS
     # cite_oob 单独锁，就是为了让"证据还原失败"这件事变红，而不是安静通过。
-    for k in ("multi_ok", "multi_bad", "path_bad", "ref_ambiguous",
-              "qty", "cited_ok", "derived_ok", "unsourced",
+    for k in ("multi_ok", "multi_bad", "path_ok", "path_bad", "path_miss",
+              "ref_bad", "ref_ambiguous",
+              "qty", "cited_ok", "derived_ok", "derived_bad", "unsourced",
               "quote_ok", "quote_bad", "cite_oob"):
         if k in exp and stats[k] != exp[k]:
             fails.append(f"{k}={stats[k]}，期望 {exp[k]}")
@@ -93,36 +160,88 @@ def check(case):
     return fails, stats, misquoted
 
 
+def run(fixture=None):
+    """跑全部夹具，返回 (明细列表, 总条数)。
+
+    明细每条是 {"id", "why", "fails", "actual", "mis"}；`fails` 非空即这条
+    被判定据退化。形状与 `check_verdict.run()` 一致，是为了让全量前的
+    `_fixture_preflight()` 用同一份判定（而不是另写一遍、两处各说各话）。
+
+    两条元检查：`<branch-tags>`（每条夹具声明的分支必须真的落在那个计数器上）、
+    `<coverage>`（每个登记分支至少有一条样本）。分开列，是因为"标签写假"和
+    "分支没人碰"是两种缺口，修法不同：前者删标签或改夹具，后者补夹具。
+    """
+    path = Path(fixture) if fixture else FIXTURE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    details, seen = [], {}
+    for c in data["cases"]:
+        fails, stats, misquoted = check(c)
+        seen[c["id"]] = (stats, len(misquoted))
+        details.append({"id": c["id"], "why": c.get("covers", ""),
+                        "fails": fails, "actual": stats, "mis": misquoted})
+
+    tag_fails, unknown, untagged = [], [], []
+    for c in data["cases"]:
+        tags = c.get("branches")
+        if not tags:
+            untagged.append(c["id"])
+            continue
+        stats, mis_n = seen[c["id"]]
+        for t in tags:
+            if t not in BRANCHES:
+                unknown.append(f"{c['id']}:{t}")
+                continue
+            w = _witness(t, stats, mis_n)
+            if w:
+                tag_fails.append(f"{c['id']} 声明 {w}")
+    if untagged:
+        tag_fails.append(f"这些夹具没声明 branches（它证明哪条分支没人知道）：{untagged}")
+    if unknown:
+        tag_fails.append(f"这些 branches 没在 BRANCHES 登记（名字写错等于没覆盖）：{unknown}")
+    details.append({"id": "<branch-tags>",
+                    "why": "每条夹具声明的分支都真的落在那个计数器上",
+                    "fails": tag_fails, "actual": None, "mis": []})
+
+    covered = set()
+    for c in data["cases"]:
+        stats, mis_n = seen[c["id"]]
+        for t in c.get("branches") or []:
+            if t in BRANCHES and not _witness(t, stats, mis_n):
+                covered.add(t)
+    missing = [f"分支 {n} 没有夹具（{desc}）"
+               for n, (desc, _k, _m) in BRANCHES.items() if n not in covered]
+    details.append({"id": "<coverage>",
+                    "why": f"分支覆盖 {len(BRANCHES)} 条",
+                    "fails": missing, "actual": None, "mis": []})
+    return details, len(details)
+
+
 def main(argv):
     verbose = "-v" in argv
-    data = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    cases = data["cases"]
+    details, total = run()
     bad = 0
-    for c in cases:
-        fails, stats, misquoted = check(c)
-        if fails:
+    for d in details:
+        if d["fails"]:
             bad += 1
-            print(f"FAIL  {c['id']}  {c['covers']}")
-            for f in fails:
+            print(f"FAIL  {d['id']}  {d['why']}")
+            for f in d["fails"]:
                 print(f"        - {f}")
-            if verbose:
-                print(f"        实际 counts: multi={stats['multi_ok']}/{stats['multi_bad']} "
-                      f"path_ok={stats['path_ok']} path_bad={stats['path_bad']} "
-                      f"amb={stats['ref_ambiguous']} misq={len(misquoted)}")
         else:
-            print(f"PASS  {c['id']}  {c['covers']}")
-            if verbose:
-                print(f"        multi={stats['multi_ok']}/{stats['multi_bad']} "
-                      f"path_ok={stats['path_ok']} path_bad={stats['path_bad']} "
-                      f"amb={stats['ref_ambiguous']} misq={len(misquoted)}")
-        if verbose:
-            for m in misquoted:
+            print(f"PASS  {d['id']}  {d['why']}")
+        if verbose and d["actual"] is not None:
+            s = d["actual"]
+            print(f"        multi={s['multi_ok']}/{s['multi_bad']} "
+                  f"path_ok={s['path_ok']} path_bad={s['path_bad']} "
+                  f"miss={s['path_miss']} amb={s['ref_ambiguous']} "
+                  f"misq={len(d['mis'])}")
+            for m in d["mis"]:
                 print(f"        ! {m[:90]}")
     print()
-    print(f"{len(cases) - bad}/{len(cases)} 通过")
+    print(f"{total - bad}/{total} 通过")
     if bad:
-        print("\n判据退化了。先看上面哪条 FAIL，再去动 nodes.py。")
+        print("\n判据退化了。先看上面哪条 FAIL，再去动 app/graph/claims.py。")
     return 1 if bad else 0
+
 
 
 if __name__ == "__main__":

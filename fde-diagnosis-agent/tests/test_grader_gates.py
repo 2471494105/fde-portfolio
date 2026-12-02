@@ -122,18 +122,89 @@ class VerdictFixtureTest(unittest.TestCase):
             tmp.unlink(missing_ok=True)
 
 
+class ClaimFixtureTest(unittest.TestCase):
+    """引用夹具的分支覆盖闸：每条夹具要声明它证明哪条分支，且真的落在那里。
+
+    与 VerdictFixtureTest 同一口径，只是对象换成 `_verify_claims` 的判据去向。
+    2026-12-02 之前 10 条夹具只碰过 6 条分支，剩下的（字段缺失、格式错、
+    引用歧义、越界引用、算式不成立、引文找不到、多值配错）一条样本都没有——
+    判据在那几支上退化，全量里不会有人发现。
+    """
+
+    META = {"<branch-tags>", "<coverage>"}
+
+    def _mutated(self, fn):
+        data = json.loads(check_criteria.FIXTURE.read_text(encoding="utf-8"))
+        fn(data)
+        fd = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump(data, fd, ensure_ascii=False)
+        fd.close()
+        return Path(fd.name)
+
+    def test_all_pass(self):
+        details, total = check_criteria.run()
+        n = len(json.loads(check_criteria.FIXTURE.read_text(encoding="utf-8"))["cases"])
+        self.assertEqual(total, n + len(self.META),
+                         f"{n} 条夹具 + {len(self.META)} 条元检查")
+        self.assertEqual({d["id"] for d in details if d["id"].startswith("<")}, self.META)
+        self.assertEqual([d["id"] for d in details if d["fails"]], [])
+
+    def test_missing_branch_is_caught(self):
+        """删掉 D-miss（唯一碰 path_miss 的样本）→ 覆盖闸必须点名这条分支。"""
+        tmp = self._mutated(lambda d: d.update(
+            cases=[c for c in d["cases"] if c["id"] != "D-miss"]))
+        try:
+            details, _ = check_criteria.run(tmp)
+            cov = next(d for d in details if d["id"] == "<coverage>")
+            self.assertTrue(any("path:miss" in f for f in cov["fails"]), cov["fails"])
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_untagged_case_is_caught(self):
+        """夹具不声明分支 = 它证明了什么没人知道，不能当成覆盖。"""
+        def drop(d):
+            for c in d["cases"]:
+                if c["id"] == "A2":
+                    c.pop("branches", None)
+                    return
+        tmp = self._mutated(drop)
+        try:
+            details, _ = check_criteria.run(tmp)
+            tags = next(d for d in details if d["id"] == "<branch-tags>")
+            self.assertTrue(any("没声明" in f for f in tags["fails"]), tags["fails"])
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_false_tag_is_caught(self):
+        """给 D-oob 贴上 path:ok，可它 path_ok 是 0 —— 标签不能自己作证。"""
+        def lie(d):
+            for c in d["cases"]:
+                if c["id"] == "D-oob":
+                    c["branches"] = ["path:ok"]
+                    return
+        tmp = self._mutated(lie)
+        try:
+            details, _ = check_criteria.run(tmp)
+            tags = next(d for d in details if d["id"] == "<branch-tags>")
+            self.assertTrue(any("path:ok" in f for f in tags["fails"]), tags["fails"])
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 class FixturePreflightTest(unittest.TestCase):
     def test_covers_both_fixtures(self):
         bad, total = run_eval._fixture_preflight()
         self.assertEqual(bad, [], f"判据夹具自己红了：{bad}")
         n_criteria = len(json.loads(
             check_criteria.FIXTURE.read_text(encoding="utf-8"))["cases"])
+        # criteria 侧两条元检查：分支标签的自证、分支覆盖。
+        n_criteria_meta = len(ClaimFixtureTest.META)
         # +4：verdict 侧四条元检查——空关键词自检、夹具来源（real ≥2）、
         # 快照与判据同代、分支覆盖 + 每用例正例。
         # 加元检查时要同步这里，否则"缺一套就是没接线"这条会误报。
         n_verdict = len(json.loads(
             check_verdict.FIXTURE.read_text(encoding="utf-8"))["cases"]) + 4
-        self.assertEqual(total, n_criteria + n_verdict,
+        self.assertEqual(total, n_criteria + n_criteria_meta + n_verdict,
                          "总数要等于两套夹具之和，缺一套就是没接线")
 
     def test_verdict_regression_reaches_preflight(self):
@@ -143,6 +214,21 @@ class FixturePreflightTest(unittest.TestCase):
             with mock.patch.object(check_verdict, "FIXTURE", tmp):
                 bad, _ = run_eval._fixture_preflight()
             self.assertIn("H2-rev-good", bad)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def test_claim_regression_reaches_preflight(self):
+        """引用判据的分支退化也要穿过 preflight，而不是只在自己的脚本里红。"""
+        data = json.loads(check_criteria.FIXTURE.read_text(encoding="utf-8"))
+        data["cases"] = [c for c in data["cases"] if c["id"] != "D-miss"]
+        fd = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump(data, fd, ensure_ascii=False)
+        fd.close()
+        tmp = Path(fd.name)
+        try:
+            with mock.patch.object(check_criteria, "FIXTURE", tmp):
+                bad, _ = run_eval._fixture_preflight()
+            self.assertIn("<coverage>", bad)
         finally:
             tmp.unlink(missing_ok=True)
 

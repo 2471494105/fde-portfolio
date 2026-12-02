@@ -1834,12 +1834,14 @@ def _fixture_preflight():
     if not check_criteria.FIXTURE.exists() or not check_verdict.FIXTURE.exists():
         return None, 0
 
-    cases = json.loads(check_criteria.FIXTURE.read_text(encoding="utf-8"))["cases"]
-    bad = [c["id"] for c in cases if check_criteria.check(c)[0]]
+    c_details, n_criteria = check_criteria.run()
+    bad = [d["id"] for d in c_details if d["fails"]]
 
     details, n_verdict = check_verdict.run()
     bad += [d["id"] for d in details if d["fails"]]
-    return bad, len(cases) + n_verdict
+    # 计数用 run() 返回的条数（夹具 + 每条元检查），别再拿 len(cases) 数：
+    # 元检查加一条，这里拿 cases 数就会少 1，测试报"缺一套"，看着像没接线。
+    return bad, n_criteria + n_verdict
 
 
 def _seed_preflight():

@@ -93,3 +93,64 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 - 合成句仍占 38/40，`real` 只有 2 条，且都来自 H2。这个比例下可以说"判据的形状被验过"，不能说"误杀率可估"。
 - 正例的句式是我按判据反推的，天然偏向"判据认得出来的说法"。它证明的是「判据不会杀掉这类正确答法」，不是「判据认得出所有正确答法」——后者只能靠 replays 里继续捞真实句。
 - `kw:partial` 只有 1 条（H1 的 2/3）。这一档的风险是「部分命中被当成过」的口径变化，1 条够报警、不够定标。
+---
+
+## 七、claim 层：把「值对」和「归对」分开（2026-12-02，D-43）
+
+上一节末尾留了一句：verdict 层已成闸，claim 层的分支标签还是自由文本。这一节补它。起因是 `M2` 那次判红：**结论里的数是对的**（`6.67%` 确实是 `B20261101` 的误判率），但 `ref` 写成了 `batch[9]`，指向 `B20261106` 的 `16.67%`。判据红得对，可当时没有任何机器可读的东西说明「它红在哪一支」。
+
+### 7.1 一手文献怎么说
+
+| 来源 | 核心判据 | 对我们的意思 |
+|---|---|---|
+| **ALCE**（Gao et al., EMNLP 2023，arXiv 2305.14627） | citation recall：被引段落拼接必须 NLI 蕴含该句，否则该句 recall 记 0；citation precision 专判 "irrelevant citation"——单独不能支撑、且去掉后其余证据仍能支撑 | 「值对但指针指到另一条记录」= 不支撑 = 该句 recall 0。**指针是归属，不是装饰**。这条直接支持把 `path:value-bad`（含下标错一位）单列成红分支，而不是并进"引用有问题" |
+| **SAFE / Long-form factuality**（Wei et al., NeurIPS 2024，arXiv 2403.18802） | 把长回答拆成 individual facts 逐条判 supported，precision（支持占比）与 recall（覆盖占比）合成 F1；与人类一致率 72%，分歧样本上胜 76% | 判据要**逐条 claim 判**、再汇总，不能整段给一个分。我们的 `claims_n=23` 逐条验，正是这个粒度；`multi:ok` / `multi:bad` 是它的"一条 claim 里多个 fact"情形 |
+| **RAGChecker**（arXiv 2408.08067） | 细粒度诊断指标：claim 级 + 检索级分开量，强调 measure 可靠性与 human judgment 的相关 | 诊断要能指出**哪一层坏了**（检索没给到 / 给了但没用对 / 用了但引错），不能只报"这条没过" |
+| **Anthropic《Demystifying evals for AI agents》** | ① 每条任务配参考解，证明可解；② **balanced problem sets**：该发生与不该发生两侧都要有样本，否则模型只朝一侧优化；③ 判据过严是反例（把 `96.12` 判错，因为期望写 `96.124991`）；④ 给模型一条退路（`Unknown`） | ②就是"按分支铺、正反成对"的出处；③提醒别把格式差异判成事实错；④对应我们的 `unscored`（P4，未做） |
+| **SWE-bench harness / FAQ** | Docker 隔离；缓存键是 `run_id + instance_id`，官方明说换了 patch 但 run_id 相同会复用旧结果 | 身份必须含内容——已在 P5 的 `grader_hash` 用了；这次沿用同一逻辑：分支标签必须真的落在计数器上，不能只写在 `covers` 里 |
+
+一句话：**claim 层的判据不是"结论对不对"，是"每个数有没有归属、归属对不对、引文是不是原文"**。ALCE 把这三件事拆成 recall / precision / irrelevant，SAFE 把它拆成逐 fact 的 supported，我们照这个拆法把 `_verify_claims` 的分支枚举出来。
+
+### 7.2 落地：13 条分支 + 自证标签 + 覆盖闸
+
+`eval/check_criteria.py` 新增 `BRANCHES` 注册表（分支名 → 中文说明 / 计数器 / 颜色）：
+
+| 分支 | 含义 | 颜色 | 计数器 | 样本数 |
+|---|---|---|---|---|
+| `path:ok` | 路径成立、有值可核 | 绿 | `path_ok` | 6 |
+| `path:value-bad` | 字段取得到，值与所指记录不符（含下标错一位） | 红 | `path_bad` | 2 |
+| `path:miss` | 工具对，字段路径取不到 | 红 | `path_miss` | 1 |
+| `ref:format` | `ref` 不是 `工具名#路径` | 红 | `ref_bad` | 1 |
+| `ref:ambiguous` | 同工具多组参数各调一次，`ref` 无指纹且值对不上任何一次 | 红 | `ref_ambiguous` | 1 |
+| `cite:oob` | 工具存在，但本轮视野里没有它的返回 | 灰 | `cite_oob` | 1 |
+| `derived:ok` | 无 `ref`，算式重算对得上 | 绿 | `derived_ok` | 2 |
+| `derived:bad` | 给了算式但对不上 | 红 | `derived_bad` | 1 |
+| `quote:ok` | 引文逐字出现在 `ref` 指向的原文里 | 绿 | `quote_ok` | 1 |
+| `quote:bad` | 引文在原文里找不到 / `ref` 指向的不是文本 | 红 | `quote_bad` | 1 |
+| `multi:ok` | `items` 每条「标识+数值」都配到正确记录 | 绿 | `multi_ok` | 6 |
+| `multi:bad` | `items` 有记录配错（值在数组里但 key 配错） | 红 | `multi_bad` | 1 |
+| `unsourced` | 有数字、没 `ref`、也没算式 | 灰 | `unsourced` | 1 |
+
+两条元检查（不是夹具）：
+
+- **`<branch-tags>`**：每条夹具必须声明 `branches`；名字必须在册；且必须真的落在对应计数器上（绿分支要求该计数器 > 0，红分支还要求 `misquoted` 非空，灰分支只要求计数 > 0）。
+- **`<coverage>`**：13 条登记分支每条至少 1 条样本，缺哪条点名哪条。
+
+一次实现上的修正值得记下：最初把「绿分支不许有 `misquoted`」「灰分支不许有 `misquoted`」写在**整条夹具**层面，结果 `A4`（一条对一条错）和 `A1`（`path_bad` + `unsourced` 同时发生）当场红。**颜色只能按分支自己的计数器判，不能按整条夹具判**——一条夹具本来就可以既有一条正确 claim、又有一条错误的。
+
+夹具从 10 条扩到 17 条：旧 10 条补 `branches` 标签，另加 7 条合成样本补此前没走到的分支（`D-miss` / `D-ref-fmt` / `D-oob` / `D-quote-bad` / `D-multi-bad` / `D-ambiguous` / `D-derived-bad`）。合成样本的 `expect` 是**先按"该落哪支"手写、再复算对照**，不是拿复算输出反填——否则就变成"判据输出什么就批准什么"。
+
+闸装到了跑分链路上：`run_eval._fixture_preflight()` 改为调用 `check_criteria.run()`，把元检查计入总数（`17 + 2`），不再用 `len(cases)` 数用例，否则加一条元检查就少 1、测试报"缺一套"，看着像没接线。CI 里 5 条新单测覆盖：全绿、删一条样本被 `<coverage>` 抓、漏标签被 `<branch-tags>` 抓、假标签被抓、claim 退化能穿到 preflight。
+
+### 7.3 这套东西盖不住什么
+
+- **未覆盖分支**：`range_ok` / `range_bad`（区间断言）、`cite_cut`（引用被裁断）、`qual_ok` / `qual_bad` / `qual_unsourced`（定性断言三态）——今天没有一条样本走到。这不是"已覆盖"，是缺口，写在 `check_criteria.py` 的 docstring 里，别让下一个人以为 13 条就是全部。
+- **样本分布不代表真实分布**：17 条里 10 条来自真实 replay、7 条是合成。合成句是我按判据反推的，只能证明「这一支判得对」，不能估「这类错在真实输出里占多少」。
+- **单样本分支**：`path:miss`、`ref:format`、`ref:ambiguous`、`cite:oob`、`quote:bad`、`multi:bad`、`derived:bad`、`unsourced` 各 1 条。够报警，不够定标。
+- **`ref:ambiguous` 的口径偏窄**：现在的判法是"同工具多组参数、`ref` 没指纹、值对不上任何一次"。如果值恰好同时等于两次返回里的同一个数，这条不会红——那是真歧义，需要指纹才能解，但今天没有这种样本。
+
+### 7.4 代价：判据指纹换代
+
+`run_eval.py` 在 `GRADER_FILES` 里，改 `_fixture_preflight` 就动了 `grader_hash`（`8325a1d175bc` → `5dd93a47e574`）。因此 `verdict_cases.json` 的快照必须重批——`fixtures_build.py --check` 先报 "0 处不一致"（证明只动了接线、没动 `judge_conclusion`），再 `--write` 只更新头字段。重批后 `check_verdict` 44/44、`check_criteria` 19/19。
+
+`fixture_hash` 同时变（`d7264127a18c` → `acca825f2b78` → 重批快照后 `095f7c0bcc3a`：`verdict_cases.json` 的头字段也是内容，重批会再动一次）。与上一轮不同，这次 **grader 轴也变了**，所以旧基线 `2115_3e730bf` 在判据指纹上不再同代，需要一次全量重建基线；夹具轴本身仍不是可比性轴（见第四节）。

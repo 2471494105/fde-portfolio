@@ -1,5 +1,5 @@
 {
-  "note": "判据回归夹具。10 条真实样本，期望值人工核对 evidence 原文后确定。动 nodes.py 的判据相关代码前先跑 eval/check_criteria.py。",
+  "note": "判据回归夹具：10 条真实样本 + 7 条合成样本（只为补没走到的判据分支）。期望值：真实样本人工核对 evidence 原文；合成样本按「这条该落哪条分支」先写死，再用 check_criteria 复算——与判据的差别必须能解释，不能拿复算结果当答案。覆盖按「判据分支」算（eval/check_criteria.py 的 BRANCHES）：每条夹具要声明 branches，且必须真的落在那个计数器上；每个登记分支至少一条样本。动 app/graph/claims.py 的判据相关代码前先跑 eval/check_criteria.py。",
   "cases": [
     {
       "id": "H2",
@@ -33,7 +33,11 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "path:ok",
+        "multi:ok"
+      ]
     },
     {
       "id": "A3",
@@ -64,7 +68,11 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "path:ok",
+        "multi:ok"
+      ]
     },
     {
       "id": "A4",
@@ -101,7 +109,11 @@
           "指向数组",
           "items"
         ]
-      }
+      },
+      "branches": [
+        "path:ok",
+        "path:value-bad"
+      ]
     },
     {
       "id": "A1",
@@ -137,7 +149,11 @@
           "0.1875",
           "17.65"
         ]
-      }
+      },
+      "branches": [
+        "path:value-bad",
+        "unsourced"
+      ]
     },
     {
       "id": "H1",
@@ -172,7 +188,11 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "multi:ok",
+        "path:ok"
+      ]
     },
     {
       "id": "T2",
@@ -202,7 +222,11 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "multi:ok",
+        "path:ok"
+      ]
     },
     {
       "id": "W2",
@@ -233,7 +257,11 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "derived:ok",
+        "multi:ok"
+      ]
     },
     {
       "id": "A2",
@@ -267,7 +295,10 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "path:ok"
+      ]
     },
     {
       "id": "I5",
@@ -293,7 +324,10 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "quote:ok"
+      ]
     },
     {
       "id": "M2",
@@ -331,7 +365,255 @@
         "ref_ambiguous": 0,
         "misquoted_count": 0,
         "misquoted_has": []
-      }
+      },
+      "branches": [
+        "derived:ok",
+        "multi:ok"
+      ]
+    },
+    {
+      "id": "D-miss",
+      "source": "synthetic",
+      "covers": "工具名对、字段路径在返回里不存在",
+      "why": "path_miss 与 path_bad 是两种修法：一个是字段名/工具引错，一个是值编了。旧夹具一条都没碰过 path_miss",
+      "branches": [
+        "path:miss"
+      ],
+      "final": "{\n  \"conclusion\": \"CX-9 的标定情况需要再看一次。\",\n  \"claims\": [\n    {\n      \"text\": \"最近一次标定漂移 0.4 px\",\n      \"value\": 0.4,\n      \"unit\": \"px\",\n      \"ref\": \"inspect_device#profile.drift_px\"\n    }\n  ]\n}",
+      "evidence": [
+        "[inspect_device{device_id=CX-9}] {\"device_id\": \"CX-9\", \"state\": \"found\", \"profile\": {\"device_id\": \"CX-9\", \"station\": \"1号工位\", \"line\": \"3号线\"}}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 0,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 0,
+        "cite_oob": 0,
+        "multi_ok": 0,
+        "multi_bad": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 1,
+        "ref_bad": 0,
+        "ref_ambiguous": 0,
+        "misquoted_count": 1,
+        "misquoted_has": [
+          "没有字段"
+        ]
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "D-ref-fmt",
+      "source": "synthetic",
+      "covers": "ref 写成编号 `7#路径`，不是 工具名#路径",
+      "why": "编号是位置、会随裁剪漂移；格式错必须当场拦，不能滑进值比较",
+      "branches": [
+        "ref:format"
+      ],
+      "final": "{\n  \"conclusion\": \"保养周期 90 天。\",\n  \"claims\": [\n    {\n      \"text\": \"保养周期 90 天\",\n      \"value\": 90,\n      \"unit\": \"天\",\n      \"ref\": \"7#profile.maintenance_cycle_days\"\n    }\n  ]\n}",
+      "evidence": [
+        "[inspect_device{device_id=CX-9}] {\"device_id\": \"CX-9\", \"profile\": {\"maintenance_cycle_days\": 90}}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 0,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 0,
+        "cite_oob": 0,
+        "multi_ok": 0,
+        "multi_bad": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "ref_bad": 1,
+        "ref_ambiguous": 0,
+        "misquoted_count": 1,
+        "misquoted_has": [
+          "出处格式错"
+        ]
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "D-oob",
+      "source": "synthetic",
+      "covers": "引了本轮没调过的工具：work_order 真实存在但没有返回",
+      "why": "裁剪导致的不可见不能判死（cite_oob 标灰）；但也不能当成引用成立",
+      "branches": [
+        "cite:oob"
+      ],
+      "final": "{\n  \"conclusion\": \"该设备有一张待处理工单。\",\n  \"claims\": [\n    {\n      \"text\": \"该设备有 1 张待处理工单\",\n      \"value\": 1,\n      \"unit\": \"条\",\n      \"ref\": \"work_order#orders[0].status\"\n    }\n  ]\n}",
+      "evidence": [
+        "[inspect_device{device_id=CX-9}] {\"device_id\": \"CX-9\", \"profile\": {\"station\": \"1号工位\"}}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 0,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 0,
+        "cite_oob": 1,
+        "multi_ok": 0,
+        "multi_bad": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "ref_bad": 0,
+        "ref_ambiguous": 0,
+        "misquoted_count": 0,
+        "misquoted_has": []
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "D-quote-bad",
+      "source": "synthetic",
+      "covers": "引文型 claim：抄的原文在 ref 指向的片段里找不到",
+      "why": "数值全对、出处是假的——这正是引文通道单独存在的理由",
+      "branches": [
+        "quote:bad"
+      ],
+      "final": "{\n  \"conclusion\": \"手册提到亮度不足会拉低对比度。\",\n  \"claims\": [\n    {\n      \"text\": \"手册写明亮度过低会导致对比度下降约 15%\",\n      \"quote\": \"亮度过低会导致对比度下降约 15%\",\n      \"ref\": \"search_manual#chunks[0].text\"\n    }\n  ]\n}",
+      "evidence": [
+        "[search_manual{query=亮度}] {\"chunks\": [{\"text\": \"亮度低于 70 时，暗色工件边缘的对比度下降约 15%。\"}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 0,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 1,
+        "cite_oob": 0,
+        "multi_ok": 0,
+        "multi_bad": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "ref_bad": 0,
+        "ref_ambiguous": 0,
+        "misquoted_count": 1,
+        "misquoted_has": [
+          "引文在"
+        ]
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "D-multi-bad",
+      "source": "synthetic",
+      "covers": "items 值在数组里，但配给了另一条记录（B1 的 0.0667 被写成 B2 的 0.5）",
+      "why": "配对成立≠值出现过；H1 只证明配对了能过，没证明配错会红",
+      "branches": [
+        "multi:bad"
+      ],
+      "final": "{\n  \"conclusion\": \"B2 批次误判率偏高。\",\n  \"claims\": [\n    {\n      \"text\": \"批次 B2 的误判率为 50%\",\n      \"ref\": \"inspect_device#defect.by_group.batch\",\n      \"items\": [\n        {\n          \"key\": \"B2\",\n          \"field\": \"rate\",\n          \"value\": 0.5\n        }\n      ]\n    }\n  ]\n}",
+      "evidence": [
+        "[inspect_device{device_id=CX-9,group_by=batch}] {\"defect\": {\"by_group\": {\"batch\": [{\"key\": \"B1\", \"count\": 30, \"false_positive\": 2, \"rate\": 0.0667}, {\"key\": \"B2\", \"count\": 20, \"false_positive\": 5, \"rate\": 0.25}]}}}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 0,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 0,
+        "cite_oob": 0,
+        "multi_ok": 0,
+        "multi_bad": 1,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "ref_bad": 0,
+        "ref_ambiguous": 0,
+        "misquoted_count": 1,
+        "misquoted_has": [
+          "条对不上"
+        ]
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "D-ambiguous",
+      "source": "synthetic",
+      "covers": "同工具本轮按两组参数各调一次，ref 没写指纹、值对不上任何一次",
+      "why": "ref_ambiguous 是把「模型编数」和「判据分不清指哪次」分开的那条分支；修法完全不同",
+      "branches": [
+        "ref:ambiguous"
+      ],
+      "final": "{\n  \"conclusion\": \"整体误判率需要进一步确认。\",\n  \"claims\": [\n    {\n      \"text\": \"整体误判率 90%\",\n      \"value\": 90,\n      \"unit\": \"%\",\n      \"ref\": \"inspect_device#defect.false_positive_rate\"\n    }\n  ]\n}",
+      "evidence": [
+        "[inspect_device{device_id=CX-9,group_by=station}] {\"defect\": {\"false_positive_rate\": 0.5}}",
+        "[inspect_device{device_id=CX-9,group_by=batch}] {\"defect\": {\"false_positive_rate\": 0.3}}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 0,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 0,
+        "cite_oob": 0,
+        "multi_ok": 0,
+        "multi_bad": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "ref_bad": 0,
+        "ref_ambiguous": 1,
+        "misquoted_count": 1,
+        "misquoted_has": [
+          "引用歧义"
+        ]
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "D-derived-bad",
+      "source": "synthetic",
+      "covers": "没给 ref、给了算式，但算式算出来不等于写的数",
+      "why": "derived_ok 有 W2/M2 两条正例；不成立的那半条没有样本，等于放行也算对",
+      "branches": [
+        "derived:bad"
+      ],
+      "final": "{\n  \"conclusion\": \"两次下调合计 3 条。\",\n  \"claims\": [\n    {\n      \"text\": \"两次下调合计 3 条（=1/2）\",\n      \"value\": 3,\n      \"unit\": \"条\"\n    }\n  ]\n}",
+      "evidence": [
+        "[inspect_device{device_id=CX-9}] {\"device_id\": \"CX-9\"}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "derived_ok": 0,
+        "derived_bad": 1,
+        "unsourced": 0,
+        "quote_ok": 0,
+        "quote_bad": 0,
+        "cite_oob": 0,
+        "multi_ok": 0,
+        "multi_bad": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "ref_bad": 0,
+        "ref_ambiguous": 0,
+        "misquoted_count": 1,
+        "misquoted_has": [
+          "算式"
+        ]
+      },
+      "fixed_by": "未修；夹具补分支（D-43）"
     }
   ]
 }

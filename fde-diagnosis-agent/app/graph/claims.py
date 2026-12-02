@@ -441,14 +441,49 @@ def _as_num(x):
         return None
 
 
-def _num_eq(t, g, tol=0.02):
+# 数值判等的容差：绝对下限与相对比例，取更宽松的那个。
+#
+# 为什么"取更宽松"是对的：CPython math.isclose 的 docstring 写的是
+# "the difference between them must be smaller than at least one of the
+# tolerances"，即 max(rel, abs)——这是标准语义，不是我们的发明。
+#
+# 为什么要放大到 1% / 0.02：pytest.approx 的默认值是 rel=1e-6、abs=1e-12，
+# 宽了四个数量级。我们放宽的理由不是"容错"，是要吸收"字段 4 位小数 →
+# 结论 2 位百分数"的舍入差（0.588235 → 58.82% 不该算错）。这个理由必须
+# 写在这里，否则下一个人只会看到"1% 挺松"，然后调到 5%。
+#
+# 失效条件：同一个工具返回里存在两个值、相对差 < 2% 时，这套容差区分不了
+# 它们（58.82 vs 59.40 差 0.58，容差 0.5882，会判成同一个）。本项目实测
+# 最小工位间距 4.4 个百分点（58.82 vs 10.64），当前安全；换一个工位差异小
+# 的客户就不安全，届时要么收紧 _NUM_REL_TOL，要么调用方传更小的 abs_tol。
+_NUM_ABS_TOL = 0.02
+_NUM_REL_TOL = 0.01
+
+
+def _num_tol(t, abs_tol=_NUM_ABS_TOL):
+    """判等容差 = max(绝对下限, |t| * 相对比例)，同 math.isclose 语义。
+
+    **唯一入口。** 此前这个表达式在 _num_eq 与 _verify_derived 各写一遍，
+    改一处漏一处就是"同一个数两套判等标准"（D-24）。要比"差不多相等"
+    一律走这里，不许在调用点再拼 max(...)。
+    """
+    return max(abs_tol, abs(t) * _NUM_REL_TOL)
+
+
+def _num_eq(t, g, tol=_NUM_ABS_TOL):
     """claim 的数 t 和字段里的数 g 是否同一个值。
 
     只认一个方向：**字段是小数（0.6316）、claim 写百分数（63.16%）**。
     反方向（字段 63.16、claim 0.6316）不救——模型抄的总是百分数那一头，
     放宽反方向只会把"把 0.63 写成 0.0063"这种真错放过去。
+
+    容差走 _num_tol()，于是同一个物理量写法不同、容差也不同：
+      t=0.6316（小数写法）→ 0.02
+      t=63.16（百分数写法）→ 0.6316   （宽 31.6 倍）
+    这是已知代价，理由与失效条件写在 _NUM_REL_TOL 上方。彻底的做法是先
+    把两边换到同一口径再比，而不是在容差上补偿——那一步牵动渲染层，未做。
     """
-    lim = max(tol, abs(t) * 0.01)
+    lim = _num_tol(t, tol)
     if abs(g - t) <= lim:
         return True
     if 0 < g <= 1 and abs(g * 100 - t) <= lim:
@@ -479,7 +514,7 @@ def _as_num_claim(v):
     return None
 
 
-def _value_match(v, got, unit, tol=0.02):
+def _value_match(v, got, unit, tol=_NUM_ABS_TOL):
     """claim 里写的数值和字段实际值是否一致。
 
     百分比字段通常存小数（0.1541），结论写的是 15.41%——
@@ -608,13 +643,17 @@ def _verify_derived(c, text, v, unit):
     # 百分比：结论写 74（unit=%），算式给 20/27 = 0.74 → 先换到同一口径再比
     if unit == "%" and 0 < r <= 1 and t > 1:
         r *= 100
-    if abs(r - t) <= max(0.02, abs(t) * 0.01):
+    if abs(r - t) <= _num_tol(t):
         return True, ""
     # 「5 条中有 4 条（=4/5）」这种写法：value 是分子（计数），算式是比例，
     # 两者不同口径。判据不能拿 0.8 去比 4 ——2026-11-19 全量里 H2 就是这样被判
     # 「算式得 0.8，与写的 4 不符」，而模型那句本身没说错任何事。
     # 算式里能原样找到这个数，就当它是"计数的比例表达"，放过。
-    if _num_in_expr(expr, t):
+    #
+    # 但百分比结论不享受这条放宽：算式 20/27 的操作数是 20 和 27，写"27%"
+    # 时 27 是**分母**、不是结论值，放过就等于把 74% 的结论认成 27%。百分比
+    # 语境下数字的语义已经确定，不存在"计数写法"的歧义空间（D-25）。
+    if unit != "%" and _num_in_expr(expr, t):
         return True, ""
     return False, f"算式「={expr}」得 {r:g}，与写的 {t:g} 不符"
 

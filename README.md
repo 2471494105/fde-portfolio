@@ -22,7 +22,7 @@
 | 设备事实回指 | 54 条设备事实全部指回 facts 行，0 条指不回（回指清单 231 条） |
 | 结论要点覆盖 | 100%（26 条有措辞判据，0 条未满；I3 不设措辞判据，改由结构事实判，见 DOC-113） |
 | 单次全量耗时 | 392.9 s，平均 14.6 s/条 |
-| 单元测试 | 1006 条全绿，10.9 s |
+| 单元测试 | 1032 条全绿，11.3 s |
 | 四轴指纹 | code_hash `b4b67e857cc9` / seed_hash `d64648786219` / grader_hash `26ed54b0407d` / cases_hash `edcae0cc62e7` / commit `a380d4b` |
 
 口径说明：**能力类四轴（语义 / 工具命中 / 维度覆盖 / 结论）三轮重复跑，一次没掉**；引用类会晃（参考 12-01 晚那三轮的实测：引用率 0.983 / 0.973 / 0.982、覆盖度 0.983 / 0.982 / 0.991）——**引用率报数要按 0.97–0.99 这个区间说，不能只挑最高的那一份**。三轮明细见 `docs/20261201_69_全量三轮：四轴不动，引用有带.md`。两次小波动都不是「模型不稳」：A4 是用例没定义「现在」+ 结论里的多值项没被渲染（`docs/20261201_73_A4抖的不是模型：窗口口径从题面到判据.md`），H2 是判据用子串匹配把「不代表成像链路无污染」里的「无污染」当成反试词开销（`docs/20261201_74_判据把人判死：H2误杀的三层归因与两条新闸.md`）。两处都修完后重跑 k=3（22:32–22:45，commit `a380d4b`）：**三轮 27/27、pass^k 100%、无抖动**，A4 窗口三次都是 7 天、H2 三次都是 32 天；窗口口径不一致还剩 H3 / A1 两条只留痕、不判死。这三轮的引用率是 98.1% / 97.5% / 97.6%（分母 364 / 315 / 372，每轮不同），覆盖度 98.6% / 98.4% / 98.9%——**又一次印证「引用率只能按 0.97–0.99 报区间」这条规矩**。
@@ -56,7 +56,7 @@ fde-diagnosis-agent/
   eval/              27 条用例（硬件5/算法5/信息不全4/建单2/陷阱3/意图5/多轮3）
   mock_qms/          模拟 QMS，刻意复现集成陷阱
   docs/              工程清单、选型、意图层改造、Checkpointer、溯源校验、护栏设计（117 篇，有索引）
-  tests/             341 条护栏单测（不连库、不发 HTTP）+ 全套共 1006 条
+  tests/             341 条护栏单测（不连库、不发 HTTP）+ 全套共 1032 条
 ```
 
 ## 先看一眼（只装 Python，不连库、不要 key）
@@ -74,6 +74,8 @@ python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 �
 ## 跑起来（从 clone 开始，约 15 分钟）
 
 前置三件：PostgreSQL 18 + pgvector、Python 3.12+、一个 OpenAI 兼容端点的 key（`.env.example` 有全部变量）。Ollama 只在灌手册向量时用（`nomic-embed-text`），不装就只能跑诊断主链、`search_manual` 会报错。
+
+2026-12-02 在干净目录实测了一遍（commit `b46ddfc`，从 GitHub clone，不是从工作区拷）：clone 7.5 s / 534 个文件 9.0 MB；`python -m venv` + `pip install -r requirements.txt` 2.3 min；`import app.graph.build, app.web.server, mock_qms.server, app.meta` 4.1 s（`code_hash=9ed88e3a05e9`）；七道不连库的闸合计 3.3 s，全 exit 0；`python -m unittest discover -s tests` 1032 条 12.2 s 全绿（1 条 skip）。走到"单测全绿"约 3 分钟，不含下面第 1 步的建库和 key——**单测不碰库这件事也是实测的**：把 `PGPORT` 指到死端口再跑一遍，仍是 1032 条 OK / 1 skip。
 
 配置样例见 `fde-diagnosis-agent/.env.example`，复制成 `.env` 再填 key。
 

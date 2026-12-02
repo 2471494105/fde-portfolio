@@ -6,18 +6,22 @@
 这个脚本补的正是结论那一半。
 
 它抓的不是"模型答得对"，是"判据没被放宽成答反了也能过"。
-夹具里的 final 是合成的，期望值人工判定，不是从模型输出里抄的。
+夹具里的 final 是合成的，期望值由 judge_conclusion 现算、落盘成人批准的快照
+（`eval/fixtures_build.py`），不是手抄的第二份事实。
 
 用法：
     python eval/check_verdict.py            # 通过/失败 + 退出码
     python eval/check_verdict.py -v         # 附带每条实际命中
 
 约定：动 eval/conclusion_rules.py，或改 trajectories.py 里的
-`final_keywords` / `final_reversed`，之后必须跑一遍。
+`final_keywords` / `final_reversed`，之后必须跑一遍，且要重批快照
+（`eval/fixtures_build.py --write`）。
 
 覆盖边界（写出来，免得"全绿"被当成"全套已验证"）：
-- 覆盖：同义组命中 / 反向断言命中 / 没设关键词返回 None / 跨用例不串扰
+- 覆盖：同义组命中 / 反向断言硬命中 / 元否定豁免（soft）/ 没设关键词返回 None /
+  跨用例不串扰 / 每个有 final_keywords 的用例至少一条正例 / 判据指纹与快照同代
 - 不覆盖：final_required、forbid_words、forbid_regex、steps_range、引用校验
+  （claim 层的分支由 eval/check_criteria.py 管）
 """
 
 import json
@@ -27,16 +31,79 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from app import meta  # noqa: E402
 from eval.conclusion_rules import judge_conclusion, norm  # noqa: E402
 from eval.trajectories import TRAJECTORIES  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "verdict_cases.json"
 
 
+# 覆盖按「判据分支」算，不按「用例 × 正反两半」算。
+# 依据（一手）：OpenAI evals 把一条样本拆成 input / ideal / 打分器三段，覆盖问的是
+# 「打分器的每条路走过没有」，不是「每个 input 配几个 ideal」；Inspect AI 的
+# Score.unscored 也把「判不了」单列一格。按用例×2 铺，铺到 42 条也仍在同一个
+# 分支上反复打转——2026-12-02 的审计正是这个结果（17 条只碰过 5 个用例）。
+# 失效条件：判据新增分支（如「部分命中算不算过」的口径变化）时，这张表要同步加行，
+# 否则新分支没有样本也不会红——表就是覆盖的定义，漏登记等于漏覆盖。
+BRANCHES = {
+    "kw:all": ("关键词全落点命中（kw_rate=1.0）",
+               lambda e, t: e.get("kw_rate") == 1.0),
+    "kw:partial": ("关键词部分命中（0 < kw_rate < 1）",
+                   lambda e, t: isinstance(e.get("kw_rate"), (int, float))
+                   and 0 < float(e["kw_rate"]) < 1),
+    "kw:none": ("用例没设关键词（kw_rate=None，判不了 ≠ 0 分）",
+                lambda e, t: e.get("kw_rate") is None),
+    "rev:hard": ("反向断言硬命中（判死）",
+                 lambda e, t: bool(e.get("reversed"))),
+    "rev:soft": ("反向断言被元否定包住（不判死，只进 review_flags）",
+                 lambda e, t: bool(e.get("soft"))),
+    "rev:absent": ("用例有 final_reversed 而这句话没触发（证明没误杀）",
+                   lambda e, t: bool(t.get("final_reversed")) and not e.get("reversed")),
+}
+
+
+def _positive(case, traj):
+    """这条夹具算不算该用例的「正例」（答对了，判据不该杀它）。
+
+    有 final_keywords 的用例，正例必须全落点命中；没有关键词的用例，
+    正例就是 kw_rate 为 None 且不触发反向断言。
+    带 soft 的不算正例：它没被判死，但判据自己标了「像是答反了」，
+    拿它证明「不误杀」会把 review_flags 的噪声算成清白。
+    """
+    e = case["expect"]
+    if e.get("reversed") or e.get("soft"):
+        return False
+    if traj.get("final_keywords"):
+        return e.get("kw_rate") == 1.0
+    return e.get("kw_rate") is None
+
+
+def _coverage(cases, traj):
+    """分支覆盖 + 每用例正例，返回失败说明列表。"""
+    fails = []
+    for name, (desc, pred) in BRANCHES.items():
+        if not any(pred(c["expect"], traj.get(c["case_id"]) or {}) for c in cases):
+            fails.append(f"分支 {name} 没有夹具（{desc}）")
+
+    # 只要求「有 final_keywords 的用例」有正例：没有判据的用例杀不掉任何答案，
+    # 给它配正例只是为了凑数。依据见 eval/FIXTURES.md D2。
+    lacking = []
+    for t in TRAJECTORIES:
+        if not t.get("final_keywords"):
+            continue
+        ok = any(c["case_id"] == t["id"] and _positive(c, t) for c in cases)
+        if not ok:
+            lacking.append(t["id"])
+    if lacking:
+        fails.append(f"这些用例有 final_keywords 却一条正例都没有（判据误杀时无人报警）：{lacking}")
+    return fails
+
+
 def _self_check():
     """没设关键词必须返回 None（判不了 ≠ 0 分）。
 
-    27 条用例现在都设了关键词，夹具里没有这种真实样本，所以这一支只能在这里验。
+    函数层这一支在这里验；夹具层现在也有真实样本（I3 没有 final_keywords），
+    两者都要，因为夹具证明的是「用例走到这一支」，自检证明的是「函数不依赖用例」。
     """
     empty = judge_conclusion([], [], norm("任意文本"))
     if empty[0] != [] or empty[1] is not None or empty[2] != [] or empty[3] != []:
@@ -120,6 +187,25 @@ def run(fixture=None):
     details.append({"id": "<fixture-source>",
                     "why": f"夹具来源：real {real_n} 条 / 共 {len(data['cases'])} 条",
                     "fails": src_fails, "actual": None})
+
+    # 快照必须与当前尺子同代。SWE-bench 的 FAQ 明说同一个 run_id 换 patch 会复用
+    # 旧结果——身份不含内容，结果就不可信。这里反过来用：内容变了，批准值必须重批，
+    # 否则「判据被验证过」这句话指的是上一版判据。
+    # 失效条件：判据改动确实不影响结论层（如只改了步骤预算），会误报一次；
+    # 那时重跑 fixtures_build.py --write 即可，误报的代价是一次确认，不是一条漏网。
+    cur = meta.grader_hash()
+    head_fails = []
+    if data.get("grader_hash") != cur:
+        head_fails.append(
+            f"快照批准的判据指纹是 {data.get('grader_hash')}，当前是 {cur}"
+            "——判据改过，旧期望值不能验新尺子，跑 eval/fixtures_build.py --write 重批")
+    details.append({"id": "<grader-hash>",
+                    "why": "夹具快照与判据同代",
+                    "fails": head_fails, "actual": None})
+
+    details.append({"id": "<coverage>",
+                    "why": f"分支覆盖 {len(BRANCHES)} 条 + 有用例的正例",
+                    "fails": _coverage(data["cases"], traj), "actual": None})
     return details, len(details)
 
 

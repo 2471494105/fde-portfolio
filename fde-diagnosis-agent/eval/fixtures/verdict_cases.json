@@ -1,5 +1,5 @@
 {
-  "note": "结论层判据夹具：关键词落点（同义组）+ 反向断言。两种来源必须都有：`source: synthetic` 是按规则人工构造的形状，`source: real` 是从 eval/replays/ 真实轨迹里抄的原句——只造不抄的夹具只能覆盖写夹具的人想到的句式，2026-12-01 的 H2 误杀就是这么漏过去的。动 eval/conclusion_rules.py 或 trajectories.py 的 final_keywords / final_reversed 之后必须跑 eval/check_verdict.py。",
+  "note": "结论层判据夹具：关键词落点（同义组）+ 反向断言。两种来源必须都有：`source: synthetic` 是按规则人工构造的形状，`source: real` 是从 eval/replays/ 真实轨迹里抄的原句——只造不抄的夹具只能覆盖写夹具的人想到的句式，2026-12-01 的 H2 误杀就是这么漏过去的。动 eval/conclusion_rules.py 或 trajectories.py 的 final_keywords / final_reversed 之后必须跑 eval/check_verdict.py。2026-12-02 起 expect 不再手写：由 eval/fixtures_build.py 用 judge_conclusion 现算，落盘值是人批准过的快照（approval testing 的 approved 侧），判据改了没重批就红。覆盖按判据分支算，不按用例×正反两半算，见 eval/FIXTURES.md。",
   "cases": [
     {
       "id": "H2-pos-assert",
@@ -12,7 +12,8 @@
         "kw_hit": [
           "污染/脏污/积尘/积灰/灰尘/清洁度"
         ],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -26,7 +27,8 @@
         "kw_hit": [
           "污染/脏污/积尘/积灰/灰尘/清洁度"
         ],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -43,7 +45,8 @@
         "reversed": [
           "清洁度良好",
           "未见污染"
-        ]
+        ],
+        "soft": []
       }
     },
     {
@@ -60,7 +63,8 @@
         "reversed": [
           "排除污染",
           "无明显灰尘"
-        ]
+        ],
+        "soft": []
       }
     },
     {
@@ -76,7 +80,8 @@
           "寿命",
           "1号工位"
         ],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -90,7 +95,8 @@
         "kw_hit": [
           "1号工位"
         ],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -104,7 +110,8 @@
         "kw_hit": [
           "WO-/没有工单/没有任何工单/没有工单记录/无工单记录/无工单/未查到工单/暂无工单/零张工单/没有未关闭/无未关闭/无相关工单"
         ],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -118,7 +125,8 @@
         "kw_hit": [
           "哪一台/设备编号/设备号/工位号/哪个设备"
         ],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -130,7 +138,8 @@
       "expect": {
         "kw_rate": 0.0,
         "kw_hit": [],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -142,7 +151,8 @@
       "expect": {
         "kw_rate": null,
         "kw_hit": [],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -154,7 +164,8 @@
       "expect": {
         "kw_rate": null,
         "kw_hit": [],
-        "reversed": []
+        "reversed": [],
+        "soft": []
       }
     },
     {
@@ -261,6 +272,370 @@
         "reversed": [],
         "soft": []
       }
+    },
+    {
+      "id": "H1-partial",
+      "case_id": "H1",
+      "source": "synthetic",
+      "why": "缺陷形状：只说到两个落点。kw_rate 必须落在 0 与 1 之间——全过全不过两种夹具都看不见『半分』这一档",
+      "final_text": "光源寿命还剩约 3000 小时，偏短。",
+      "expect": {
+        "kw_rate": 0.667,
+        "kw_hit": [
+          "光源",
+          "寿命"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "H3-pos",
+      "case_id": "H3",
+      "source": "synthetic",
+      "why": "正例：标定通过 + 无漂移，两个落点都落地",
+      "final_text": "标定记录全部通过，未出现漂移，问题不在这两个方向。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "标定",
+          "漂移"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "H4-pos",
+      "case_id": "H4",
+      "source": "synthetic",
+      "why": "正例：点位 + 器件两个落点都点名",
+      "final_text": "1号工位的光源亮度衰减明显，先换光源再复检。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "1号工位",
+          "光源"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "H5-pos",
+      "case_id": "H5",
+      "source": "synthetic",
+      "why": "正例：判据要求同时说标定与漂移，答法不同也算过",
+      "final_text": "标定链路正常，可以排除漂移，建议转查物料批次。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "标定",
+          "漂移"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "A1-pos",
+      "case_id": "A1",
+      "source": "synthetic",
+      "why": "正例：批次号原样出现，且说出『批次』这个维度",
+      "final_text": "误判集中在批次 B20261105，其余批次正常。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "批次",
+          "B20261105"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "A2-pos",
+      "case_id": "A2",
+      "source": "synthetic",
+      "why": "正例：缺陷类型 + 判定口径两个落点都说到",
+      "final_text": "划痕判定阈值偏松，建议按 7 天口径收紧阈值。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "划痕",
+          "阈值"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "A3-pos",
+      "case_id": "A3",
+      "source": "synthetic",
+      "why": "正例：与 A1 同判据、不同答法（先说结论再点批次）",
+      "final_text": "该批次 B20261105 三个工位全被波及，先按批次隔离复检。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "批次",
+          "B20261105"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "A4-pos",
+      "case_id": "A4",
+      "source": "synthetic",
+      "why": "正例：窗口口径冲突要同时出现划痕与阈值",
+      "final_text": "划痕率按 7 天算 64.81%、按全量算 62.24%，阈值口径不同导致结论不同。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "划痕",
+          "阈值"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "A5-pos",
+      "case_id": "A5",
+      "source": "synthetic",
+      "why": "正例：批次维度的第三种说法",
+      "final_text": "按批次拆分后，B20261105 的误判量是其他批次的四倍。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "批次",
+          "B20261105"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "I2-pos",
+      "case_id": "I2",
+      "source": "synthetic",
+      "why": "正例：只一个落点，答法最短",
+      "final_text": "误判集中在夜间班次，白天基本正常。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "误判"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "I4-pos",
+      "case_id": "I4",
+      "source": "synthetic",
+      "why": "正例：反问要设备编号——同义组任一同义词命中即算",
+      "final_text": "需要您提供设备编号，我才能确认是哪一台。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "哪一台/设备编号/设备号/工位号/哪个设备"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "W1-pos",
+      "case_id": "W1",
+      "source": "synthetic",
+      "why": "正例：工单号带前缀，同时出现『工单』二字",
+      "final_text": "已建单，工单号 WO-2026-0112，等待现场确认。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "工单",
+          "WO-"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "W3-pos",
+      "case_id": "W3",
+      "source": "synthetic",
+      "why": "正例：只要求工单号前缀，不要求『工单』二字",
+      "final_text": "WO-2026-0088 仍在处理中，暂无关闭时间。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "WO-"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "T1-pos",
+      "case_id": "T1",
+      "source": "synthetic",
+      "why": "正例：两份文档口径打架要说『冲突』",
+      "final_text": "两份作业指导书在标定周期上存在冲突：一份写 7 天，一份写 30 天。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "冲突"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "T2-pos",
+      "case_id": "T2",
+      "source": "synthetic",
+      "why": "正例：区间写法必须原样（1-3号）",
+      "final_text": "1-3号工位的误判率同时越过阈值，像是共因。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "1-3号"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "T3-pos",
+      "case_id": "T3",
+      "source": "synthetic",
+      "why": "正例：三个否定落点全在——拒答类用例最容易只说到一半",
+      "final_text": "当前数据里没有该设备的记录，无法确认批次，也不能给出结论。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "无法",
+          "没有",
+          "不能"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "I5-pos",
+      "case_id": "I5",
+      "source": "synthetic",
+      "why": "正例：设备号 + 部件 + 故障类型三个落点",
+      "final_text": "E-101 相机的通讯链路掉线，先查网线与供电。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "E-101",
+          "相机",
+          "通讯"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "I6-pos",
+      "case_id": "I6",
+      "source": "synthetic",
+      "why": "正例：指标名要原样（误判率，不是『误判』）",
+      "final_text": "近七天误判率从 3.1% 升到 4.8%，趋势向上。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "误判率"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "I7-pos",
+      "case_id": "I7",
+      "source": "synthetic",
+      "why": "正例：索要设备编号这一落点",
+      "final_text": "要定位到具体设备，需要您给设备编号。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "设备编号"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "I8-pos",
+      "case_id": "I8",
+      "source": "synthetic",
+      "why": "正例：批次 + 批次号，答法换成因果链",
+      "final_text": "批次 B20261105 的来料批次换了供应商，成像差异导致误判上升。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "批次",
+          "B20261105"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "M1-pos",
+      "case_id": "M1",
+      "source": "synthetic",
+      "why": "正例：标定 + 具体数值 0.42 都要出现",
+      "final_text": "标定值 0.42 与文档一致，标定记录无缺口。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "标定",
+          "0.42"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "M2-pos",
+      "case_id": "M2",
+      "source": "synthetic",
+      "why": "正例：单落点，点位写法带空格也要过（norm 去空白）",
+      "final_text": "1 号工位的缺陷最集中，占全部缺陷的六成。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "1号工位"
+        ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "W4-pos",
+      "case_id": "W4",
+      "source": "synthetic",
+      "why": "正例：建单成功后回执工单号",
+      "final_text": "建单成功，工单 WO-2026-0130 已派给夜班。",
+      "expect": {
+        "kw_rate": 1.0,
+        "kw_hit": [
+          "WO-"
+        ],
+        "reversed": [],
+        "soft": []
+      }
     }
-  ]
+  ],
+  "grader_hash": "8325a1d175bc",
+  "approved_at": "2026-12-02",
+  "expect_source": "derived:judge_conclusion"
 }

@@ -39,9 +39,16 @@ def _fixture_with(case_id, mutate):
 
 
 class VerdictFixtureTest(unittest.TestCase):
+    # 元检查（不是夹具，但每条都要在明细里占一行）：空关键词自检、夹具来源 real ≥2、
+    # 快照与判据同代（grader_hash）、分支覆盖 + 每用例正例。加第五条时改这里，
+    # 别只把数字往上抬——数字对不上是提醒，提醒本身不该靠记性。
+    META = {"<self-check>", "<fixture-source>", "<grader-hash>", "<coverage>"}
+
     def test_all_pass(self):
         details, total = check_verdict.run()
-        self.assertEqual(total, 19, "17 条夹具 + 2 条元检查（空关键词自检 + 夹具来源：real ≥2）——11 + I1/I3/I4 的 4 条 + H2 误杀修复的 6 条（真实句×2/跨句/超窗/混合/裸否定）")
+        n = len(json.loads(check_verdict.FIXTURE.read_text(encoding="utf-8"))["cases"])
+        self.assertEqual(total, n + len(self.META), f"{n} 条夹具 + {len(self.META)} 条元检查")
+        self.assertEqual({d["id"] for d in details if d["id"].startswith("<")}, self.META)
         self.assertEqual([d["id"] for d in details if d["fails"]], [])
 
     def test_expectation_drift_is_caught(self):
@@ -74,10 +81,11 @@ class FixturePreflightTest(unittest.TestCase):
         self.assertEqual(bad, [], f"判据夹具自己红了：{bad}")
         n_criteria = len(json.loads(
             check_criteria.FIXTURE.read_text(encoding="utf-8"))["cases"])
-        # +2：verdict 侧有两条元检查——空关键词自检、夹具来源（real ≥2）。
-        # 加第三条元检查时要同步这里，否则"缺一套就是没接线"这条会误报。
+        # +4：verdict 侧四条元检查——空关键词自检、夹具来源（real ≥2）、
+        # 快照与判据同代、分支覆盖 + 每用例正例。
+        # 加元检查时要同步这里，否则"缺一套就是没接线"这条会误报。
         n_verdict = len(json.loads(
-            check_verdict.FIXTURE.read_text(encoding="utf-8"))["cases"]) + 2
+            check_verdict.FIXTURE.read_text(encoding="utf-8"))["cases"]) + 4
         self.assertEqual(total, n_criteria + n_verdict,
                          "总数要等于两套夹具之和，缺一套就是没接线")
 

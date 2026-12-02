@@ -53,7 +53,7 @@
 
 ## 四、成本与失效条件
 
-- `eval/fixtures/**` 在 `FIXTURE_FILES` 里，任何补齐都动 `fixture_hash` → 基线作废，需重跑全量（约 6 分钟）；对外报稳定率再跑 k=3（约 19 分钟）。
+- `eval/fixtures/**` 在 `FIXTURE_FILES` 里，任何补齐都动 `fixture_hash`。按 `app/meta.py` 的分界，夹具轴是**诊断轴、不是可比性轴**：`fixture_hash` 变了，历史报告仍可横比（判法没变），只是读不出"当时夹具到第几条"。**所以不换基线**；但仍要跑一次全量证明尺子没动（约 6 分钟），对外报稳定率再跑 k=3（约 19 分钟）。
 - 组合生成的候选仍是**合成句**。真实失败句只有 `replays/` 里那两条（H2 的两句），这两条必须永远保留，并在报告里单独计 `real` 条数——合成占比 100% 的夹具，不能宣称"判据已验证"。
 - 失效条件：`conclusion_rules.py` 的分支结构变了（新增一类断言），分支清单要跟着改；否则 D2 的覆盖率闸会变成"旧的 9 条全绿、新的分支没人管"，正是这次要避免的形态。
 
@@ -61,10 +61,35 @@
 
 ## 五、落地顺序（一批一个 commit，可单独回退）
 
-1. **P1 同源**：夹具去掉手写 `expect`，加 `expect_source: derived`；`check_verdict` 现算并与快照 diff。先跑旧快照，必须全绿（证明派生没改变判定）。
+1. **P1 同源**：`expect` 不再手写，由 `judge_conclusion` 现算，落盘值只作「人批准过的快照」；`check_verdict` 逐条与快照 diff。先跑旧 17 条，必须全绿（证明派生没改变判定）。
 2. **P2 覆盖闸**：分支清单 + 每用例正例断言；红的时候打印"缺哪个分支 / 缺哪个用例"。
 3. **P3 组合生成**：`eval/fixtures_build.py` 产出 `received`，人审批后并入 `verdict_cases.json`。
 4. **P4 `unscored`**：`judge_conclusion` 的空输入路径 + 报告字段。
 5. **P5 指纹**：快照头 `grader_hash` + 一条"尺子变了没重批就红"的测试。
 
 P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但仍动 `fixture_hash`，全量重跑一次即可。P4 要动 `conclusion_rules.py`（`grader_hash` 变），建议与全量重跑合并到同一个窗口。
+
+---
+
+## 六、落地记录（2026-12-02，P1 + P2 + P5 的指纹那半）
+
+**与上一版方案的一处偏离，写在前面**。P1 原写"夹具去掉 `expect`，另存快照"。落地时没拆成两个文件：`expect` 留在同一条记录里，它就是批准值；`fixtures_build.py` 是唯一的写入者。理由是拆成两文件会让「这条夹具的期望值」在磁盘上有两个地址，`check_verdict` 得先按 id 关联再 diff——多出来的这一步本身就是漂移面。文件头加 `expect_source: "derived:judge_conclusion"` 说明这份值不是人抄的。
+
+**做了什么**
+
+| 项 | 落地形态 | 验证 |
+|---|---|---|
+| P1 同源 | `eval/fixtures_build.py`：`--check` 现算并 diff，`--write` 重写 `expect` 与头；字段恒为 `kw_rate / kw_hit / reversed / soft`（空也写，缺字段与空列表不混用） | 旧 17 条先 `--check`：4 处不一致全是 `soft: []` vs 缺失，改成恒写后一致；`--write` 后 `--check` 0 差异 |
+| P1 夹具补齐 | 17 → 40 条：22 条正例（补满 26 个有 `final_keywords` 的用例）+ 1 条 `kw:partial` 样本 | `check_verdict` 44/44 通过 |
+| P2 分支覆盖 | `check_verdict.BRANCHES` 6 条：`kw:all` / `kw:partial` / `kw:none` / `rev:hard` / `rev:soft` / `rev:absent`；缺哪条打印分支名与含义 | 负例 A：删掉 I3 夹具 → 报 `分支 kw:none 没有夹具` |
+| P2 每用例正例 | 有 `final_keywords` 的用例必须有一条「全落点命中、不触发反向、不带 soft」的样本 | 负例 C：把 `W4-pos` 的 `kw_rate` 改 0.5 → 报 `['W4']` 无正例 |
+| P5 指纹 | 夹具头 `grader_hash`，`check_verdict` 与 `meta.grader_hash()` 比；不一致即红 | 负例 B：改成 `deadbeef` → 红并提示重批 |
+
+**为什么只有 6 条分支，而不是方案里的 9 条**。9 条里后 4 条（量纲 `/100`、多值 `items`、引用冲突、越界引用）属 claim 层，样本在 `criteria_cases.json`。那 10 条确实踩到了这些形状（H2 的 `4.76%` vs `0.0476`、H1/A3/T2 的 items 配对、I5 的 `cite_oob`、A1 的错下标），**但它们的 `covers` 是自由文本，没有机器可读的分支标签**。所以这一轮只把 verdict 层做成闸；claim 层「哪些分支没样本」仍然靠人读——不把它写成"已覆盖"。要让 claim 层也进闸，先得给 `criteria_cases.json` 的 `covers` 换成分支枚举，这是 P2 的残余，不是完成态。
+
+**残余与代价**
+
+- `fixture_hash` 已变（`304fc7cfb214` → `d7264127a18c`，17 → 40 条）。跑了一次全量：`eval/report_20261202_2255_f083c3f.json`，四轴与基线 `2115_3e730bf` **逐项相同**，只有夹具轴不同 → 证明夹具换形态没动尺子；结果 26/27（`M2` 一条 `cite_wrong`，模型侧抽样），**不构成新基线**，`2115` 仍是当前基线。
+- 合成句仍占 38/40，`real` 只有 2 条，且都来自 H2。这个比例下可以说"判据的形状被验过"，不能说"误杀率可估"。
+- 正例的句式是我按判据反推的，天然偏向"判据认得出来的说法"。它证明的是「判据不会杀掉这类正确答法」，不是「判据认得出所有正确答法」——后者只能靠 replays 里继续捞真实句。
+- `kw:partial` 只有 1 条（H1 的 2/3）。这一档的风险是「部分命中被当成过」的口径变化，1 条够报警、不够定标。

@@ -141,8 +141,30 @@
 
 1. 只合并入口，**不删断言**。section 之间互不依赖，任一 section 红，入口退出码非 0。
 2. 合并后每个 section 保留原来的名字与输出首行，读日志的人不需要重新学。
-3. 旧脚本保留为薄壳（`from check_eval import section_xxx; sys.exit(section_xxx())`），保证 CI、`prove_gates`、外部链接不碎；薄壳存在满一个发布周期后再删。
+3. 旧脚本保留为薄壳（`__shell__ = True` + re-export），保证 CI、`prove_gates`、`data_health`、`parity_selftest` 不碎。**薄壳退役按日期，不按感觉**：入库日（该批合并提交进 main 那天）起满 **14 天**为到期日，登记在下面的表里；过期未删算欠账，记进 `docs/20261125_03_待做总表.md`。14 天是**选定的约定，不是测出来的**——依据只有两条：这个项目的全部调用方都在仓库内（`data_health.py` 三处 import、`parity_selftest.py` 一个子进程、7 个测试模块），没有外部用户；批 A 到批 B 只隔 1 天，说明这里的"批次间隔"以天计。约定可改，但改了要同时改表里的日期，不能只改那句话。到期 ≠ 删，删要过下面的五步清单。
 4. 只有"被更强断言完全覆盖、且有变异测试证明"的 section 才允许删。目前没有一条满足，所以**本轮不删任何断言**。
+
+**薄壳到期登记（`RETIRE_AFTER_DAYS = 14`）**
+
+| 薄壳 | 入库 | 到期 | 退役时要改指的引用方 |
+|---|---|---|---|
+| `check_docs_index.py` | 2026-12-02（`e04d135`） | **2026-12-16** | 无代码引用；`README.md` 命令表 1 处 |
+| `check_doc_refs.py` | 2026-12-02（`e04d135`） | **2026-12-16** | `tests/test_doc_refs.py` |
+| `check_ledger_status.py` | 2026-12-02（`e04d135`） | **2026-12-16** | `tests/test_ledger_status.py`（`from scripts.check_ledger_status import ...`） |
+| `check_ds_delete.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/data_health.py`、`tests/test_ds_delete_sync.py`、`tests/test_gate_rules.py`；`docs/20261125_04` 与 `docs/20261126_10` 讲 `CONTENT_COLS` / `OPEN_STATUS_EXCLUDE` 的地方 |
+| `check_ds_incremental.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/data_health.py`、`tests/test_ds_incremental.py`、`tests/test_data_health_gates.py` |
+| `check_ds_matrix.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/data_health.py` |
+| `check_ds_parity.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/parity_selftest.py`（`PARITY` 子进程路径） |
+
+**退役清单（五步，缺一步不算退役）**
+
+1. 调用方改指新入口：`data_health.py` 三处 `import check_ds_* as ...` 改成 `import check_sync as ...`，并把 `main(["--json=..."])` 改成带 `--only` 的调用（新入口默认跑四节，不改就会一次跑完四节）；`parity_selftest.py` 的 `PARITY` 调用补 `--only ds_parity`。
+2. 测试改指新入口（上表列出的模块），断言内容不动——测的仍是同一批纯函数。
+3. "怎么跑"类文档改指新入口（`README.md` 命令表、本文 §六）；`docs/` 里的**历史记录不改**，那是当时的复现步骤，改了等于伪造历史。
+4. `git rm` 掉薄壳文件。
+5. 复跑三件：单测条数不变且全绿、`prove_gates` 18/18、`audit_gates` 仍报 **48**（薄壳本就不计入，删完数不变才说明没删错东西）。
+
+**这条规则现在的弱点，写在这里防止被当保证**：它是人工执行的，没有机器闸。可以往 `repo_hygiene` 里加"到期未删即红"，但那是**时间触发的红**——某天谁都没改代码，CI 自己挂。要不要加、红了还是只打警告，是下一个决定，不要因为"看着该自动"就默认已自动。
 
 **为什么值得做，与代价**
 

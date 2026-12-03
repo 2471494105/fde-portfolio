@@ -342,12 +342,46 @@ class ObserverIdentityTest(unittest.TestCase):
 
 
 class RegistryFileTest(unittest.TestCase):
+    def _data(self):
+        return json.loads(cgc.REGISTRY.read_text(encoding="utf-8"))
+
     def test_registry_is_valid_json_with_expiry(self):
-        data = json.loads(cgc.REGISTRY.read_text(encoding="utf-8"))
-        for e in data.get("entries", []):
+        for e in self._data().get("entries", []):
             for field in ("section", "verdicts", "reason", "expires"):
                 self.assertIn(field, e, f"登记缺 {field}：没有到期日的认领就是豁免")
             dt.date.fromisoformat(e["expires"])
+
+    def test_empty_entries_must_carry_the_evidence_of_a_real_compare(self):
+        """空表只有在「真跑过一次对照、且没人认领的差异是 0」时才合法。
+
+        没有 `_last_compare`，空表和「从没对照过」长得一模一样——这是这张表
+        最容易退化成装饰的地方，也是残余 #8 的全部内容。
+        """
+        data = self._data()
+        if data.get("entries"):
+            return
+        last = data.get("_last_compare")
+        self.assertIsInstance(last, dict, "entries 为空时必须带 _last_compare")
+        for field in ("at", "ci_run", "same", "registered", "unregistered",
+                      "one_side_skipped", "verdict", "how", "why"):
+            self.assertIn(field, last, f"_last_compare 缺 {field}")
+        self.assertEqual(last["unregistered"], 0,
+                         "有人认领的差异不是 0 就不许留空表——那说明差异没登记")
+
+    def test_last_compare_adds_up_to_the_shipped_sections(self):
+        """它自称的那次对照，必须和矩阵里的节数对得上，且登记的条数字符实。"""
+        data = self._data()
+        last = data.get("_last_compare")
+        if not last:
+            return
+        total = sum(1 for _ in cgc.sections_of(cgc.load_matrix()))
+        self.assertEqual(last["same"] + last["one_side_skipped"] + last["registered"], total,
+                         f"一致 {last['same']} + 一侧跑不了 {last['one_side_skipped']} + "
+                         f"已登记 {last['registered']} 应等于 {total} 节")
+        self.assertEqual(last["registered"], len(data.get("entries") or []),
+                         "自报的已登记条数要和 entries 对得上")
+        at = dt.date.fromisoformat(last["at"])
+        self.assertLessEqual(at, dt.date.today(), "_last_compare 的日期不能写到未来")
 
 
 if __name__ == "__main__":

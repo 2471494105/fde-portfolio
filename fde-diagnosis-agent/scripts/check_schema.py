@@ -1297,7 +1297,11 @@ def main_ref_integrity(argv: list[str]) -> int:
     print(f"[{'FAIL' if red_rows else 'OK':4s}] 引用一致性：{red_rows} 行指向不存在的键")
 
     status = "fail" if red_rows else "ok"
-    summary = {"dsn": dsn, "status": status, "red_rows": red_rows, "ids": total_ids,
+    # `red_ids` 是覆盖闸认的字段名：观测员节要靠它比「红的是不是同一批」。
+    # `ids` 是老字段，`runlog.details` 与体外读报告的人还在用；两份并存不合并——
+    # 改字段名得同时动台账消费者，不属这一批。
+    summary = {"dsn": dsn, "status": status, "red_rows": red_rows,
+               "red_ids": total_ids, "ids": total_ids,
                "refs": [{k: v for k, v in r.items() if k != "ids"} for r in refs],
                "not_compared": [{"pair": p, "why": w} for p, w in NOT_COMPARED]}
 

@@ -66,15 +66,20 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / "eval" / "gate_env_matrix.json"
 REGISTRY = ROOT / "eval" / "env_parity_registered.json"
+# 观测员身份登记：这一节"该红哪几条"。只有退出码时，观测员分不清
+# 「老脏行还在」和「又多了几条新脏行」——两者都记 observed，等于给新脏行发执照。
+EXPECT = ROOT / "eval" / "observer_expect.json"
 
 DEFAULT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
 # 单节上限：最慢的是 criteria_mutants（13 个变异体在副本上跑）与 schema 的
@@ -144,18 +149,32 @@ def probe(dep: str) -> tuple[bool, str]:
     return False, f"未知依赖类型：{dep}"
 
 
-def run_section(script: str, name: str) -> int:
-    """跑一节，返回它的退出码。子进程崩了按 2（没跑出结论），不按 1。"""
-    try:
-        cp = subprocess.run(
-            [sys.executable, "-X", "utf8", script, "--only", name],
-            cwd=str(ROOT), capture_output=True, timeout=SECTION_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
-        return 2
-    except Exception:  # noqa: BLE001 - 起不来也是没跑成
-        return 2
-    return cp.returncode
+def run_section(script: str, name: str, want_json: bool = False) -> tuple[int, dict | None]:
+    """跑一节，返回 (退出码, 该节的 --json 负载)。子进程崩了按 2（没跑出结论），不按 1。
+
+    `want_json` 只给观测员节：退出码只回答「红了没有」，回答不了「红的是不是同一批」。
+    负载读不到就退回 None，由调用方按「没有身份证据」判严，不在这里放行。
+    """
+    payload = None
+    with tempfile.TemporaryDirectory(prefix="fde_obs_") as work:
+        args = [sys.executable, "-X", "utf8", script, "--only", name]
+        jp = None
+        if want_json:
+            jp = Path(work) / "section.json"
+            args.append(f"--json={jp}")
+        try:
+            cp = subprocess.run(args, cwd=str(ROOT), capture_output=True,
+                                timeout=SECTION_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return 2, None
+        except Exception:  # noqa: BLE001 - 起不来也是没跑成
+            return 2, None
+        if jp is not None and jp.is_file():
+            try:
+                payload = json.loads(jp.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - 坏 JSON 等于没给证据
+                payload = None
+    return cp.returncode, payload
 
 
 def verdict(code) -> str | None:
@@ -167,7 +186,49 @@ def is_observer(spec: dict) -> bool:
     return spec.get("kind") == "observer"
 
 
-def observe_verdict(v: str | None, spec: dict) -> tuple[str, str]:
+def _nat(s: str) -> list:
+    """自然排序键：`alarm:12` 排在 `alarm:102` 前面。给人读的 diff 不该按字典序。"""
+    parts = re.split(r"([0-9]+)", str(s))
+    return [(0, int(p)) if p.isdigit() else (1, p) for p in parts]
+
+
+def red_ids_of(payload: dict | None) -> list[str] | None:
+    """从一节的 --json 负载里取「红了哪几条」。取不到返回 None，交给调用方判严。
+
+    三节的字段名不一样（`defect_fields`/`alarm_ack` 用 `red_ids`，`ref_integrity`
+    历史上叫 `ids`）。这里只按名找，不做语义猜测：找不到就是没有证据。
+    """
+    if not isinstance(payload, dict):
+        return None
+    ids = payload.get("red_ids")
+    if ids is None:
+        ids = payload.get("ids")
+    if ids is None:
+        return None
+    if isinstance(ids, str):
+        return [ids]
+    return sorted((str(i) for i in ids), key=_nat)
+
+
+def load_expect(path: Path = EXPECT) -> dict:
+    """读观测员身份登记。坏掉/缺失一律返回 {}——空登记 = 每节都缺证据 = 全红。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - 读不到只能是更严
+        return {}
+    entries = data.get("entries") if isinstance(data, dict) else None
+    return entries if isinstance(entries, dict) else {}
+
+
+def id_diff(registered, actual) -> tuple[list[str], list[str]]:
+    """返回 (多出来的, 少掉的)。两组都当字符串集合比。"""
+    reg = {str(i) for i in registered}
+    act = {str(i) for i in actual}
+    return (sorted(act - reg, key=_nat), sorted(reg - act, key=_nat))
+
+
+def observe_verdict(v: str | None, spec: dict, entry: dict | None = None,
+                    ids: list[str] | None = None) -> tuple[str, str]:
     """守门员口径的结论 → 观测员口径的结论。返回 (verdict, why)。纯函数，好测。
 
     只有 red / ok 两种结论对观测员另算：
@@ -176,6 +237,11 @@ def observe_verdict(v: str | None, spec: dict) -> tuple[str, str]:
     unrun / refused / skipped / by_design 原样传回：它们不是"观测到了什么"，
     不能借观测员的名义被放行。
 
+    red 还要过身份这一关（M1）：登记过的编号集合必须与本轮实际红的集合**完全相等**。
+      多出来一条  → 观测器看到了新问题，那是**新工单**，不许混进 observed
+      少掉一条    → 老问题修好了，或者观测器不判了；两种都要人看一眼
+      没有登记/没有负载 → 拿不到证据，判 observer-invalid
+
     expect 缺失或取值非法 → observer-invalid（红）。读不到的配置只能更严，
     不能更松——和 `judge_quarantine` 那条是同一条规矩。
     """
@@ -183,12 +249,26 @@ def observe_verdict(v: str | None, spec: dict) -> tuple[str, str]:
     if exp not in OBSERVER_EXPECT:
         return ("observer-invalid",
                 f"observer 未登记 expect，或取值不在 {OBSERVER_EXPECT} 里：{exp!r}")
-    if v == "red":
-        return "observed", ""
+    if v not in ("red", "ok"):
+        return v, ""
     if v == "ok":
         return ("observed_empty",
                 "预期要看到的问题一个都没看到：数据被改了，还是观测器瞎了？")
-    return v, ""
+    if entry is None:
+        return ("observer-invalid",
+                "这一节没有身份登记：只知道它红了，不知道红的是不是登记的那几条")
+    if ids is None:
+        return ("observer-invalid",
+                "红了，但这一节的 --json 里没有编号：观测员说不出红的是哪几条")
+    extra, missing = id_diff(entry.get("ids") or [], ids)
+    if extra or missing:
+        bits = []
+        if extra:
+            bits.append(f"多出来 {len(extra)} 条（{', '.join(extra[:5])}{'…' if len(extra) > 5 else ''}）")
+        if missing:
+            bits.append(f"少掉 {len(missing)} 条（{', '.join(missing[:5])}{'…' if len(missing) > 5 else ''}）")
+        return ("observer-invalid", "红条目与登记不一致：" + "；".join(bits))
+    return "observed", ""
 
 
 def summarize(report: dict) -> dict:
@@ -253,6 +333,7 @@ def compare_reports(a: dict, b: dict, registry: dict, today: dt.date | None = No
 
 def build_report(matrix: dict, only: str | None, is_ci: bool) -> dict:
     cache: dict[str, tuple[bool, str]] = {}
+    expect = load_expect()
     out = {}
     for gate, name, spec in sections_of(matrix):
         key = f"{gate}.{name}"
@@ -273,17 +354,19 @@ def build_report(matrix: dict, only: str | None, is_ci: bool) -> dict:
             out[key] = {"verdict": "skipped", "code": None,
                         "why": "本环境跑不了：" + "、".join(missing)}
             continue
-        raw = run_section(matrix["gates"][gate]["script"], name)
+        obs = is_observer(spec)
+        raw, payload = run_section(matrix["gates"][gate]["script"], name, want_json=obs)
         # 门与门之间的退出码不一定同义（check_docs 用 2 表示红）。不翻译就会
         # 把红读成"没跑成"，也就是把坏消息降级成没消息。
         cmap = {int(k): v for k, v in matrix["gates"][gate].get("code_map", {}).items()}
         code = cmap.get(raw, raw)
         v = verdict(code)
-        if is_observer(spec):
+        if obs:
             # raw_verdict 留着原结论：--parity 比的是"两套环境看到的同一件事"，
             # 不是"两套环境各自怎么记分"。换算过的结论拿去比会凭空造出差异。
-            ov, why = observe_verdict(v, spec)
-            out[key] = {"verdict": ov, "raw_verdict": v, "code": code, "why": why}
+            ov, why = observe_verdict(v, spec, expect.get(name), red_ids_of(payload))
+            out[key] = {"verdict": ov, "raw_verdict": v, "code": code, "why": why,
+                        "ids": red_ids_of(payload) if v == "red" else None}
         else:
             out[key] = {"verdict": v, "code": code, "why": ""}
     return {
@@ -305,7 +388,11 @@ def render(report: dict) -> str:
              f"跑不了 {len(s['skipped'])} / 按设计不跑 {len(s['by_design'])}"]
     marks = {"ok": "  ok  ", "observed": " 观察 ", "observed_empty": " 空观测",
              "red": " RED  ", "unrun": "  ??  ", "refused": " 拒跑 ",
-             "skipped": " 跑不了", "by_design": " 设计内"}
+             "skipped": " 跑不了", "by_design": " 设计内", "observer-invalid": " 登记异"}
+    if s.get("observer-invalid"):
+        # 单列一档：它是"登记与事实对不上"，不是"判据红了"，混进 RED 会误导人去查判据。
+        lines.insert(1, f"登记异 {len(s['observer-invalid'])} 节（红条目与 "
+                        f"eval/observer_expect.json 对不上，逐条见下）")
     for key, item in report["sections"].items():
         mark = marks.get(item["verdict"], " ???  ")
         extra = f"  {item['why']}" if item.get("why") else ""

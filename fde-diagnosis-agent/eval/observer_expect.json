@@ -1,0 +1,77 @@
+{
+  "policy": "观测员节记 `observed` 的条件从「看到红」收紧为「看到登记的这一批」。多出来一条未登记 = 红（新工单没人接），少一条 = 红（要么修好了要么瞎了），两种都要人看一眼。首次登记由 `--bless` 生成，之后只认人审过的版本。",
+  "blessed_at": "2026-12-03",
+  "keyed_by": "节名（不含 gate 前缀）：同一节在不同 gate 下不该有第二份身份",
+  "entries": {
+    "defect_fields": {
+      "ids": [
+        "4",
+        "5",
+        "6",
+        "8",
+        "10"
+      ],
+      "why": "这 5 行是客户库种子里故意种的五种污染形态（异常金额 / 负金额 / 未来时间 / 空串 / NULL），每一种都对应 `verify_defect_fields.py` 的一条反证。种子不动，红的就该是这 5 条；多出来一条说明客户数据又多了一种坏样，少一条说明老问题被修好了但没人改登记。",
+      "consumer": "app/ds/issues.py#defect_fields（客户问题单出口）",
+      "due": "2027-03-31",
+      "note": "`red_ids` 是 `rec_id` 字符串。"
+    },
+    "alarm_ack": {
+      "ids": [
+        "alarm:3",
+        "alarm:6",
+        "alarm:9",
+        "alarm:12",
+        "alarm:15",
+        "alarm:18",
+        "alarm:21",
+        "alarm:24",
+        "alarm:27",
+        "alarm:30",
+        "alarm:33",
+        "alarm:36",
+        "alarm:39",
+        "alarm:42",
+        "alarm:45",
+        "alarm:48",
+        "alarm:51",
+        "alarm:54",
+        "alarm:57",
+        "alarm:60",
+        "alarm:63",
+        "alarm:66",
+        "alarm:69",
+        "alarm:72",
+        "alarm:75",
+        "alarm:78",
+        "alarm:81",
+        "alarm:84",
+        "alarm:87",
+        "alarm:90",
+        "alarm:93",
+        "alarm:96",
+        "alarm:99",
+        "alarm:102",
+        "alarm:105",
+        "alarm:108",
+        "alarm:111",
+        "alarm:114",
+        "alarm:117",
+        "alarm:120"
+      ],
+      "why": "40 条来自种子 `i % 3 == 0` 的未确认告警，是「确认率」这条判据的正向证据面。个数不变而成员被换掉时，只看「红 40 行」照样绿——这正是只比个数不够的地方，所以这里存的是逐个编号。",
+      "consumer": "app/ds/issues.py#alarm_ack（客户问题单出口）",
+      "due": "2027-03-31",
+      "note": "`red_ids` 形如 `alarm:<id>`。"
+    },
+    "ref_integrity": {
+      "ids": [
+        "defect_equip#9001"
+      ],
+      "why": "客户库里 1 行指向不存在的设备（`CX-999` 不在 `md_device` 里）。该节历史上把编号写在 `ids` 里，`red_ids` 是 2026-12-03 补的别名。",
+      "consumer": null,
+      "due": "2027-03-31",
+      "note": "`refs` 里只有 `defect_equip` 一条会出孤儿；`repair_defect` 是 0。"
+    }
+  }
+}

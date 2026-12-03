@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -149,9 +150,10 @@ class ObserverTest(unittest.TestCase):
     def setUp(self):
         self.obs = {"requires": [], "kind": "observer",
                     "observer": {"expect": "red", "consumer": "x", "why": "w"}}
+        self.entry = {"ids": ["4"]}
 
     def test_red_means_the_observer_is_working(self):
-        v, why = cgc.observe_verdict("red", self.obs)
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4"])
         self.assertEqual(v, "observed")
         self.assertEqual(why, "")
 
@@ -172,8 +174,41 @@ class ObserverTest(unittest.TestCase):
                      {"requires": [], "kind": "observer", "observer": {"expect": "any"}},
                      {"requires": [], "kind": "observer", "observer": {"expect": "green"}}):
             with self.subTest(spec=spec):
-                self.assertEqual(cgc.observe_verdict("red", spec)[0], "observer-invalid",
+                self.assertEqual(cgc.observe_verdict("red", spec, self.entry, ["4"])[0],
+                                 "observer-invalid",
                                  "读不到的配置只能是更严，不能是更松")
+
+    def test_a_new_unregistered_red_is_not_observed(self):
+        """红了一条不在登记里的：这是新工单，不许混进 observed 当成"观测器还在工作"。"""
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4", "77"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("多出来 1 条", why)
+        self.assertIn("77", why)
+
+    def test_a_registered_red_that_disappeared_is_not_observed(self):
+        """登记了却没红：要么客户修好了，要么观测器不判了。两种都得人看一眼。"""
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, [])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("少掉 1 条", why)
+
+    def test_red_without_ids_is_not_evidence(self):
+        """红了但说不出是哪几条 —— 拿不到证据，按没证据判严，不许按 observed 放行。"""
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, None)
+        self.assertEqual(v, "observer-invalid")
+        self.assertTrue(why)
+
+    def test_red_without_a_registered_identity_is_not_observed(self):
+        """没登记身份 = 只知道红了，不知道红的是不是同一批。"""
+        v, why = cgc.observe_verdict("red", self.obs, None, ["4"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("没有身份登记", why)
+
+    def test_only_count_matching_would_pass_a_swapped_set(self):
+        """反证「只比个数」为什么不够：个数一样、成员换掉，按个数会判绿。"""
+        v, why = cgc.observe_verdict("red", self.obs, {"ids": ["4"]}, ["77"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("多出来 1 条", why)
+        self.assertIn("少掉 1 条", why)
 
     def test_guard_is_not_an_observer(self):
         self.assertFalse(cgc.is_observer({"requires": []}))
@@ -185,7 +220,8 @@ class ObserverTest(unittest.TestCase):
             "guard": {"requires": []},
         }}}}
         from unittest.mock import patch
-        with patch.object(cgc, "run_section", return_value=1):
+        with patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(1, {"red_ids": ["4"]})):
             rep = cgc.build_report(matrix, None, False)
         self.assertEqual(rep["sections"]["g.obs"]["verdict"], "observed")
         self.assertEqual(rep["sections"]["g.obs"]["raw_verdict"], "red",
@@ -193,19 +229,40 @@ class ObserverTest(unittest.TestCase):
         self.assertEqual(rep["sections"]["g.guard"]["verdict"], "red")
         self.assertNotIn("raw_verdict", rep["sections"]["g.guard"])
 
+    def test_observer_section_is_run_with_json(self):
+        """观测员节必须多带 --json：只要退出码就分不清"老脏行还在"和"又多了新的"。"""
+        matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
+        from unittest.mock import patch
+        with patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(1, {"red_ids": ["4"]})) as rs:
+            cgc.build_report(matrix, None, False)
+        self.assertTrue(rs.call_args.kwargs.get("want_json"),
+                        "观测员节没带 --json，身份比对比的是空")
+
     def test_main_is_red_when_an_observer_sees_nothing(self):
         matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
         from unittest.mock import patch
         with patch.object(cgc, "load_matrix", return_value=matrix), \
-                patch.object(cgc, "run_section", return_value=0):
+                patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(0, {"red_ids": []})):
             self.assertEqual(cgc.main([]), 1, "空观测必须让整轮红")
 
-    def test_main_is_green_when_an_observer_sees_the_problem(self):
+    def test_main_is_green_when_an_observer_sees_the_registered_problem(self):
         matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
         from unittest.mock import patch
         with patch.object(cgc, "load_matrix", return_value=matrix), \
-                patch.object(cgc, "run_section", return_value=1):
+                patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(1, {"red_ids": ["4"]})):
             self.assertEqual(cgc.main([]), 0)
+
+    def test_main_is_red_when_a_drifted_red_appears(self):
+        """多红了一条没登记的：整轮必须红，不能因为"反正它本来就该红"就放过去。"""
+        matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
+        from unittest.mock import patch
+        with patch.object(cgc, "load_matrix", return_value=matrix), \
+                patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(1, {"red_ids": ["4", "77"]})):
+            self.assertEqual(cgc.main([]), 1)
 
     def test_parity_compares_the_raw_verdict(self):
         """两侧都观测到同一个问题，不该因为记分方式不同被报成差异。"""
@@ -236,6 +293,52 @@ class ObserverTest(unittest.TestCase):
                 self.assertIn("consumer", spec["observer"],
                               "要写清这条红最终由谁消费；没人接就写 null，那是待做项不是通过")
         self.assertEqual(seen, 3, "观测员是三条：ref_integrity / defect_fields / alarm_ack")
+
+
+class ObserverIdentityTest(unittest.TestCase):
+    """观测员的身份账本：`eval/observer_expect.json` 与两处读法。"""
+
+    def test_legacy_ids_key_is_read(self):
+        """`ref_integrity` 把编号写在 `ids` 里，`red_ids` 是 2026-12-03 补的别名。"""
+        self.assertEqual(cgc.red_ids_of({"ids": "defect_equip#9001"}),
+                         ["defect_equip#9001"])
+        self.assertEqual(cgc.red_ids_of({"ids": ["b", "a"]}), ["a", "b"])
+
+    def test_no_payload_or_no_ids_means_no_evidence(self):
+        for payload in (None, {}, {"status": "fail"}, "not a dict"):
+            with self.subTest(payload=payload):
+                self.assertIsNone(cgc.red_ids_of(payload))
+
+    def test_ids_sort_naturally_not_lexically(self):
+        self.assertEqual(cgc.red_ids_of({"red_ids": ["alarm:102", "alarm:12"]}),
+                         ["alarm:12", "alarm:102"])
+
+    def test_shipped_expect_covers_every_observer(self):
+        """矩阵里每个观测员都得在登记里有一份身份；缺一个，它就永远只能记 invalid。"""
+        matrix = cgc.load_matrix()
+        exp = cgc.load_expect()
+        names = [n for _, n, s in cgc.sections_of(matrix) if cgc.is_observer(s)]
+        self.assertEqual(sorted(names), sorted(exp), "登记与矩阵里的观测员不是同一批")
+        for n in names:
+            with self.subTest(section=n):
+                e = exp[n]
+                self.assertTrue(e.get("ids"), f"{n} 没有编号：等于没有身份")
+                for field in ("why", "due", "consumer", "note"):
+                    self.assertIn(field, e, f"{n} 缺 {field}")
+                self.assertTrue(str(e["why"]).strip())
+                dt.date.fromisoformat(e["due"])
+
+    def test_shipped_expect_has_no_duplicate_ids(self):
+        for n, e in cgc.load_expect().items():
+            with self.subTest(section=n):
+                self.assertEqual(len(e["ids"]), len(set(e["ids"])), f"{n} 有重复编号")
+
+    def test_broken_expect_file_degrades_to_empty_not_to_loose(self):
+        """登记文件坏了 → 空登记 → 每节都缺证据 → 全红。不能"读不到就不比"。"""
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "broken.json"
+            p.write_text("{ not json", encoding="utf-8")
+            self.assertEqual(cgc.load_expect(p), {})
 
 
 class RegistryFileTest(unittest.TestCase):

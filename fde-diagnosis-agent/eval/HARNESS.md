@@ -253,7 +253,7 @@
 - **三节的字段名不是同一个**：`defect_fields` / `alarm_ack` 用 `red_ids`，`ref_integrity` 用的是 `ids`（值 `["defect_equip#9001"]`）。原先"这一节没输出身份"的判断是错的，它输出了、名字不同。给 `ref_integrity` 的 summary 补 `red_ids` 别名、`ids` 保留（`runlog.details` 还在读）；闸这边两个名字都认，不做语义猜测。
 - **`observer-invalid` 单列一档**：它是"登记与事实对不上"，不是"判据红了"。混进 `RED` 会把人引去查判据，所以 `render` 给它单独的 `登记异` 标签与首行计数，`main` 的退出码照旧算红。
 - 验证：`tests/test_gate_coverage.py` 22 → 35（新增 13 条，含"个数不变成员换掉必红"的反例、坏登记退化成空、旧 `ids` 键可读、登记与矩阵逐节对齐）；三节 `--only` 实测 rc=0 记观察；手工反证塞假编号 `99` → `登记异 1 节` + rc=1；全量 30 节结论不变（绿 24 / 观察 3 / 红 1 / 跑不了 1 / 设计内 1）。单测 1202 → **1215**，零指纹零重跑。
-- **没做的事**：① `prove_gates` 没有 M1 条目——观测员节都 `requires pg:fde_client`，副本没库就跑 `skipped`，控制组先不绿，M1 的红只能由单测（含 `main` 级 rc=1 断言）与本机手测兜着，这是**本轮没证**；② 身份没写进 `gov_check_run`，覆盖闸也读不到库里的历史编号——要动 `runlog` schema，属第二批；③ `ref_integrity` 的 `consumer` 仍 `null`（`issues.py` 的 CATALOG 没这一节），补出口要动 `BEHAVIOR_FILES`，会换代。
+- **没做的事**：① **CI 上这套比对一次都没执行**——从本轮 `gate-coverage` artifact 复读，CI 30 节 = 绿 16 / `skipped` 13 / 设计内 1，三条观测员与 `station_contract` 全落 `skipped`（`pg:fde_client`），`coverage` job 有 postgres service 却没建 `fde_client`；"10 job 全绿"不等于 M1 被 CI 守住，要让它守得给 `coverage` 建库（第二批）。② `prove_gates` 没有 M1 条目——同因（副本无库 → `skipped` → 控制组不绿），M1 的红只能由单测（含 `main` 级 rc=1 断言）与本机手测兜着，这是**本轮没证**。③ 身份没写进 `gov_check_run`，覆盖闸读不到历史编号——要动 `runlog` schema，属第二批。④ `ref_integrity` 的 `consumer` 仍 `null`（`issues.py` 的 CATALOG 没这一节），补出口要动 `BEHAVIOR_FILES`，会换代。
 
 ---
 

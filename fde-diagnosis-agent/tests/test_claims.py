@@ -8,6 +8,7 @@
 import json
 import re
 import unittest
+from pathlib import Path
 
 from app.graph import claims
 
@@ -220,6 +221,107 @@ class ContentKeyIdentityTest(unittest.TestCase):
         cands = [{"result": body}, {"result": body}]
         recs = claims._sibling_hits(cands, "groups[2].rate", 50.62, "%")
         self.assertEqual(len(recs), 1, "同一条记录在两次返回里重复出现，只算一次")
+
+
+class IndexRefFixTest(unittest.TestCase):
+    """D-64：下标引用 → 唯一键写法对照表，供 check 回环回喂。
+
+    夹具形状照真实返回：[工具{参数}] 前缀 + defect 块 + groups，
+    与 20261203_2312 快照里 I6/I9/W4 的证据同一层。
+    最后一条测试直接拿 I6 真快照对照，防止夹具和真实数据分家
+    （D-63 护栏第一版就是栽在自编夹具上）。
+    """
+
+    BODY = ('[inspect_device{aspects=defect,device_id=CX-103,group_by=station}] '
+            '{"device_id": "CX-103", "state": "found", "aspects": ["defect"],'
+            ' "defect": {"window_days": 7.0, "groups": ['
+            '{"key": "1号工位", "count": 160, "false_positive": 81, "rate": 0.5062},'
+            '{"key": "3号工位", "count": 125, "false_positive": 20, "rate": 0.16},'
+            '{"key": "2号工位", "count": 100, "false_positive": 22, "rate": 0.22}]}}')
+    SIG = "aspects=defect,device_id=CX-103,group_by=station"
+
+    def _ev(self, body=None, sig=None):
+        return [{"result": body or self.BODY, "tool": "inspect_device",
+                 "sig": sig or self.SIG, "turn": 1, "ev_no": 1, "truncated": False}]
+
+    def _doc(self, claims_):
+        return {"conclusion": "1号工位误判最多", "claims": claims_}
+
+    def test_fix_pairs_use_content_key(self):
+        doc = self._doc([
+            {"text": "1号工位检测 160 次", "value": 160, "unit": "次",
+             "ref": "inspect_device#defect.groups[0].count"},
+            {"text": "3号工位误判率 16%", "value": 16, "unit": "%",
+             "ref": "inspect_device#defect.groups[1].rate"}])
+        fixes = claims.index_ref_fixes(doc, self._ev())
+        self.assertEqual(fixes, [
+            ("inspect_device#defect.groups[0].count",
+             "inspect_device#defect.groups{key=1号工位}.count"),
+            ("inspect_device#defect.groups[1].rate",
+             "inspect_device#defect.groups{key=3号工位}.rate")])
+
+    def test_sig_narrows_to_right_call(self):
+        # 同一工具两次调用：按缺陷分组那次 groups[0] 是划痕，按工位那次是 1号工位。
+        # ref 带 group_by=station 指纹时必须推荐工位那次的键，不能拿第一条返回凑。
+        other = ('[inspect_device{aspects=defect,device_id=CX-103,group_by=defect_type}] '
+                 '{"device_id": "CX-103", "state": "found", "aspects": ["defect"],'
+                 ' "defect": {"groups": [{"key": "划痕", "count": 160}]}}')
+        ev = [{"result": other, "tool": "inspect_device",
+               "sig": "aspects=defect,device_id=CX-103,group_by=defect_type",
+               "turn": 1, "ev_no": 1, "truncated": False}] + self._ev()
+        doc = self._doc([{"text": "1号工位检测 160 次", "value": 160, "unit": "次",
+                          "ref": "inspect_device{group_by=station}#defect.groups[0].count"}])
+        fixes = claims.index_ref_fixes(doc, ev)
+        self.assertEqual(fixes, [
+            ("inspect_device{group_by=station}#defect.groups[0].count",
+             "inspect_device{group_by=station}#defect.groups{key=1号工位}.count")])
+
+    def test_no_unique_key_not_listed(self):
+        body = ('[inspect_device{group_by=station}] {"defect": {"groups": ['
+                '{"key": "1号工位", "count": 160}, {"key": "1号工位", "count": 100}]}}')
+        doc = self._doc([{"text": "检测 160 次", "value": 160, "unit": "次",
+                          "ref": "inspect_device#defect.groups[0].count"}])
+        self.assertEqual(claims.index_ref_fixes(doc, self._ev(body)), [],
+                         "给不出唯一键就不列：回喂没有改法的批评只会白跑一轮")
+
+    def test_quote_claim_skipped(self):
+        doc = self._doc([{"text": "手册说阈值偏严", "quote": "阈值偏严",
+                          "ref": "inspect_device#defect.groups[0].rate"}])
+        self.assertEqual(claims.index_ref_fixes(doc, self._ev()), [],
+                         "引文型走 _verify_quote，不进 index_ref 口径，本轮不动")
+
+    def test_unresolvable_path_not_listed(self):
+        doc = self._doc([{"text": "x", "value": 1, "unit": "次",
+                          "ref": "inspect_device#defect.no_such[0].count"}])
+        self.assertEqual(claims.index_ref_fixes(doc, self._ev()), [])
+
+    def test_same_ref_deduped(self):
+        c = {"text": "检测 160 次", "value": 160, "unit": "次",
+             "ref": "inspect_device#defect.groups[0].count"}
+        self.assertEqual(len(claims.index_ref_fixes(self._doc([c, dict(c)]), self._ev())), 1)
+
+    def test_nested_index_only_first_replaced(self):
+        body = ('[inspect_device{group_by=station}] {"defect": {"groups": ['
+                '{"key": "1号工位", "items": [{"v": 1}, {"v": 2}]}]}}')
+        doc = self._doc([{"text": "x", "value": 2, "unit": "",
+                          "ref": "inspect_device#defect.groups[0].items[1].v"}])
+        fixes = claims.index_ref_fixes(doc, self._ev(body))
+        self.assertEqual(fixes[0][1],
+                         "inspect_device#defect.groups{key=1号工位}.items[1].v")
+
+    def test_real_snapshot_i6(self):
+        # 与真快照对照：I6 的 6 条下标引用全部能给出 {key=…} 写法（2026-12-03 统计）
+        real = Path(__file__).resolve().parents[1] / "eval" / "replays" / "20261203_2312" / "I6.json"
+        if not real.exists():
+            self.skipTest("快照未随仓库分发")
+        st = json.loads(real.read_text(encoding="utf-8"))["state"]
+        doc = claims._parse_claims(st["final"])
+        fixes = claims.index_ref_fixes(doc, st["evidence"])
+        self.assertEqual(len(fixes), 6)
+        for old, new in fixes:
+            self.assertRegex(old, r"\[\d+\]")
+            self.assertIn("{key=", new)
+            self.assertNotRegex(new, r"\[\d+\]")
 
 
 class SigTest(unittest.TestCase):

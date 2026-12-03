@@ -8,7 +8,7 @@
 
 import re
 
-from app.graph.claims import _load_obj
+from app.graph.claims import _load_obj, _record_id
 from app.graph.io import (
     _last_assistant_content,
     _pending_call,
@@ -151,18 +151,25 @@ def _data_block(prof, log, prof_ref, log_ref):
             (round(float(rate) * 100, 2) if isinstance(rate, (int, float)) else rate),
             "%", log_ref + "false_positive_rate")
 
-        for i, g in enumerate((log.get("groups") or [])[:8]):
+        all_groups = log.get("groups") or []
+        for i, g in enumerate(all_groups[:8]):
             lines.append(
                 f"| {g['key']} | {g['count']} | {g['false_positive']} | {_pct(g['rate'])} |"
             )
+            # D-64：程序自产的 claim 也用身份键写法。模板就是模型的示范——
+            # 它自己写 groups[0]，等于一边教模型别用下标、一边示范下标。
+            # 唯一性对**整个数组**核（不是截断后的前 8 条）；给不出唯一键
+            # 才退回下标（与 _record_id 同一原则：不硬推会指到两条的写法）。
+            rid = _record_id(g, all_groups)
+            seg = f"groups{{{rid[0]}={rid[1]}}}" if rid else f"groups[{i}]"
             add(f"{g['key']} 判定 {g['count']} 条",
-                g.get("count"), "条", f"{log_ref}groups[{i}].count")
+                g.get("count"), "条", f"{log_ref}{seg}.count")
             add(f"{g['key']} 过杀 {g['false_positive']} 条",
-                g.get("false_positive"), "条", f"{log_ref}groups[{i}].false_positive")
+                g.get("false_positive"), "条", f"{log_ref}{seg}.false_positive")
             rate = g.get("rate")
             add(f"{g['key']} 误判率 {_pct(rate)}",
                 (round(float(rate) * 100, 2) if isinstance(rate, (int, float)) else rate),
-                "%", f"{log_ref}groups[{i}].rate")
+                "%", f"{log_ref}{seg}.rate")
 
     return "\n".join(lines), claims
 def _prose_doc(text):

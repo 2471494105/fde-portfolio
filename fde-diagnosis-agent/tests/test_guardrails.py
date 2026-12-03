@@ -1966,6 +1966,97 @@ class WindowGuardTest(unittest.TestCase):
         self.assertTrue(any("仍超出用户所说范围" in n for n in out["check_notes"]), out["check_notes"])
 
 
+class IndexRefGuardTest(unittest.TestCase):
+    """D-64：下标引用且判据能给出唯一键写法 → 回环一次，回喂旧→新对照。
+
+    五条必须成立：
+      一、只有下标写法问题（值都对）→ 回环，文案带可照抄的正确写法
+      二、同时有硬问题（引用错误/窗口/回执）→ 先修硬的，文案里不混入写法对照
+      三、给不出唯一键 → 不触发（宁可不修，不白跑一轮）
+      四、回环过一次仍有下标 → 不再回环，也不记 note（note 是硬通道，见下）
+      五、ref 已经是 {key=…} 写法 → 不触发
+    """
+
+    BODY = ('[inspect_device{aspects=defect,device_id=CX-103,group_by=station}] '
+            '{"device_id": "CX-103", "state": "found", "aspects": ["defect"],'
+            ' "defect": {"window_days": 7.0, "groups": ['
+            '{"key": "1号工位", "count": 160, "false_positive": 81, "rate": 0.5062},'
+            '{"key": "3号工位", "count": 125, "false_positive": 20, "rate": 0.16},'
+            '{"key": "2号工位", "count": 100, "false_positive": 22, "rate": 0.22}]}}')
+    WIDE = BODY.replace('"window_days": 7.0', '"window_days": 24.9')
+    DUP = ('[inspect_device{group_by=station}] {"defect": {"groups": ['
+           '{"key": "1号工位", "count": 160}, {"key": "1号工位", "count": 100}]}}')
+
+    FINAL_IDX = json.dumps({"conclusion": "1号工位误判最多", "claims": [
+        {"text": "1号工位检测 160 次", "value": 160, "unit": "次",
+         "ref": "inspect_device#defect.groups[0].count"}]}, ensure_ascii=False)
+    FINAL_KEY = FINAL_IDX.replace("groups[0]", "groups{key=1号工位}")
+    FINAL_BAD = FINAL_IDX.replace('"value": 160', '"value": 999')
+
+    def _state(self, body=None, final=None, user_msg="CX-103 哪个工位误判最多", retry=0):
+        ev = [{"result": body or self.BODY, "tool": "inspect_device",
+               "sig": "aspects=defect,device_id=CX-103,group_by=station",
+               "turn": 1, "ev_no": 1, "truncated": False}]
+        return {"final": final or self.FINAL_IDX, "check_retry": retry,
+                "check_notes": [], "check_unsourced0": 0, "evidence": ev,
+                "messages": [], "turn": 1, "user_msg": user_msg}
+
+    def test_index_only_retries_with_copyable_fix(self):
+        out = nodes.check(self._state())
+        self.assertEqual(out["check_action"], "retry")
+        self.assertEqual(out["check_retry"], 1)
+        msg = out["messages"][-1]["content"]
+        self.assertIn("[引用用了下标定位]", msg)
+        self.assertIn("inspect_device#defect.groups[0].count → "
+                      "inspect_device#defect.groups{key=1号工位}.count", msg)
+        self.assertIn("一字不动", msg)  # 只改 ref，不许动值和条数
+
+    def test_hard_cite_issue_takes_priority(self):
+        out = nodes.check(self._state(final=self.FINAL_BAD))
+        self.assertEqual(out["check_action"], "retry")
+        msg = out["messages"][-1]["content"]
+        self.assertIn("[引用未通过]", msg)
+        self.assertNotIn("[引用用了下标定位]", msg)
+
+    def test_window_issue_takes_priority(self):
+        out = nodes.check(self._state(body=self.WIDE,
+                                      user_msg="CX-103 最近一周哪个工位误判最多"))
+        self.assertEqual(out["check_action"], "retry")
+        msg = out["messages"][-1]["content"]
+        self.assertIn("[时间窗口超出用户所说范围]", msg)
+        self.assertNotIn("[引用用了下标定位]", msg)
+
+    def test_no_unique_key_never_triggers(self):
+        out = nodes.check(self._state(body=self.DUP))
+        self.assertEqual(out["check_action"], "pass")
+        self.assertNotIn("messages", out)
+
+    def test_second_round_passes_without_hard_note(self):
+        # 回环过一次仍有下标 → 放行，且**不记 note**：verify_final 把
+        # check_notes 并进 misquoted（硬通道），记了就把软失败变成硬失败。
+        # 第一次全量 T1 就是这么被误杀的（2026-12-03，25/27）。
+        out = nodes.check(self._state(retry=1))
+        self.assertEqual(out["check_action"], "pass")
+        self.assertEqual(out["check_retry"], 1)
+        self.assertFalse(any("下标" in n for n in out["check_notes"]), out["check_notes"])
+        self.assertNotIn("messages", out)
+
+    def test_content_key_ref_passes(self):
+        out = nodes.check(self._state(final=self.FINAL_KEY))
+        self.assertEqual(out["check_action"], "pass")
+        self.assertNotIn("messages", out)
+
+    def test_lookup_template_never_retried(self):
+        # lookup 是模板结论，没有模型作者可改；回环只会把程序文本交给模型重写。
+        # 实测教训：第一版没排除 lookup，契约测试里 FakeLLM 无后续计划，
+        # 结论被清空，path_ok 从 4 掉到 0。
+        st = self._state()
+        st["intent"] = "lookup"
+        out = nodes.check(st)
+        self.assertEqual(out["check_action"], "pass")
+        self.assertNotIn("messages", out)
+
+
 class PayloadBudgetTest(unittest.TestCase):
     """证据体积：任何返回都必须压成**合法 JSON**，且不超上限。
 
@@ -3148,10 +3239,12 @@ class CheckReadsFinalFromMessagesTest(unittest.TestCase):
 
     def test_check_still_passes_a_clean_conclusion(self):
         # 反向：修好之后不能变成"什么都拦"。同一份结论把值改对，必须放行。
+        # D-64 起下标引用本身会触发写法回环（见 IndexRefGuardTest），
+        # 所以这里的"干净"用内容键写法——这条测的是值核对，不是写法。
         ok = json.dumps(
             {"conclusion": "结论",
              "claims": [{"text": "1号工位误判率 58.82%", "value": 0.5882,
-                         "ref": "query_defect_log#groups[0].rate"}],
+                         "ref": "query_defect_log#groups{key=1号工位}.rate"}],
              "advice": []}, ensure_ascii=False)
         st = {"final": "", "messages": [{"role": "assistant", "content": ok}],
               "evidence": self.EV, "turn": 1, "check_retry": 0}
@@ -3208,6 +3301,30 @@ class LookupClaimsTest(unittest.TestCase):
         nodes._verify_claims({"claims": bad}, self._evidence(),
                              stats, blocked, misquoted)
         self.assertTrue(misquoted, "ref 指向了字段、但值对不上，必须判失败")
+
+    def test_group_refs_use_content_key(self):
+        # D-64：模板是模型的示范，自产 claim 用身份键写法，不用下标
+        _, claims = nodes._data_block(self.PROF, self.LOG,
+                                      "inspect_device#profile.",
+                                      "inspect_device#defect.")
+        grp = [c["ref"] for c in claims if ".groups" in c["ref"]]
+        self.assertEqual(len(grp), 3)
+        for r in grp:
+            self.assertIn("groups{key=1号工位}", r)
+            self.assertNotRegex(r, r"\[\d+\]")
+
+    def test_dup_key_falls_back_to_index(self):
+        # 给不出唯一键才退回下标：不硬推一个会指到两条的选择器
+        log = dict(self.LOG, groups=[
+            {"key": "1号工位", "count": 62, "false_positive": 29, "rate": 0.4677},
+            {"key": "1号工位", "count": 45, "false_positive": 27, "rate": 0.6}])
+        _, claims = nodes._data_block(self.PROF, log,
+                                      "inspect_device#profile.",
+                                      "inspect_device#defect.")
+        grp = [c["ref"] for c in claims if ".groups" in c["ref"]]
+        self.assertEqual(len(grp), 6)
+        for r in grp:
+            self.assertRegex(r, r"groups\[\d+\]")
 
 
 class KnowledgeQuoteTest(unittest.TestCase):

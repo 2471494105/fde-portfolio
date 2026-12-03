@@ -918,6 +918,17 @@ def check(state):
     stats = _new_stats()
     _verify_claims(doc, used, stats, blocked, misquoted)
     win_bad = _window_issue(state)
+    # 建单回执：建成功却没在结论里写单号 → 和引用错误走同一条回喂，不另造机制。
+    wo_missing = [oid for oid in _created_order_ids(used) if oid not in final_text]
+    # D-64：下标引用 → 唯一键写法。只在硬问题全部为零时才查：
+    # 写法是软失败（index_ref 不拉低通过率），不能和窗口/回执/引用错误
+    # 抢 MAX_CHECK_RETRY 那一次机会；有硬问题时先修硬的，写法留给下一轮。
+    # lookup 是模板结论，没有模型作者可改——回环只会把程序拼的文本交给模型
+    # 重写一遍（实测：契约测试里 FakeLLM 无后续计划，结论直接清空）。
+    # 模板自己的写法由 compose._data_block 负责用身份键。
+    idx_fixes = ([] if (misquoted or wo_missing or win_bad
+                        or state.get("intent") == "lookup")
+                 else claims.index_ref_fixes(doc, used))
 
     # 回环过一次后的趋势判据：不许拿 null 换通过。
     # 指错的 ref 全改成 null，misquoted 清零，但那些数从"指错了"变成"没指"——
@@ -933,14 +944,16 @@ def check(state):
             notes.append(
                 f"回环后时间窗口仍超出用户所说范围「{win_bad[0]}」（上限 {win_bad[1]} 天，"
                 f"最短的一次是 {win_bad[2][0]} 天）：模型没有按用户口径重查")
+        # D-64 实测教训：这里**不能**给"回环后仍有下标写法"记 note——
+        # verify_final 把 check_notes 整体并进 misquoted（硬失败通道），
+        # 一条观察性 note 会把软失败（index_ref 不否决 pass）变成硬失败。
+        # 第一次全量 T1 就是这么被误杀的（25/27）。下标残留由 cite_stats
+        # 的 index_ref 计数可见，不需要也不该走 note。
         return {"check_action": "pass", "check_retry": retry,
                 "check_notes": notes, "check_unsourced0": unsourced0,
                 "check_ev": len(used)}
 
-    # 建单回执：建成功却没在结论里写单号 → 和引用错误走同一条回喂，不另造机制。
-    wo_missing = [oid for oid in _created_order_ids(used) if oid not in final_text]
-
-    if not misquoted and not wo_missing and not win_bad:
+    if not misquoted and not wo_missing and not win_bad and not idx_fixes:
         return {"check_action": "pass", "check_retry": retry,
                 "check_notes": notes, "check_unsourced0": stats["unsourced"],
                 "check_ev": len(used)}
@@ -987,6 +1000,16 @@ def check(state):
             + "\n如果这段时间内样本太少，就在结论里写明「样本不足」和实际条数，"
             "不要用更长的时间窗代替用户问的那一段；确需长窗口作对照可以另调一次，"
             "但结论的主口径必须落在用户说的范围内。"
+        )
+    if idx_fixes:
+        lines = "\n".join(f"- {old} → {new}" for old, new in idx_fixes)
+        parts.append(
+            "[引用用了下标定位]\n"
+            "下面这些 ref 用 groups[0] 这类数组下标指记录。下标是位置不是身份，"
+            "返回顺序一变就指到别的记录。判据已经算好每条的唯一身份键写法：\n"
+            f"{lines}\n"
+            "请重新输出完整的 claims JSON：只把 ref 字段换成箭头右边的写法，"
+            "text、value、unit、quote 等其余内容一字不动，不要增删 claim。"
         )
     feedback = "[自查未通过]\n" + "\n\n".join(parts)
     return {

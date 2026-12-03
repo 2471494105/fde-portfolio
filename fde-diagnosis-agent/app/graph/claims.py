@@ -323,6 +323,86 @@ def path_with_id(path, rid):
     return ".".join(segs)
 
 
+def _narrow_by_sig(cands, sig):
+    """按参数指纹收窄候选：模型写出的 kv 必须全部对上；收窄不到就退回全部候选。
+
+    只收窄、不排除（语义与 _verify_claims 原内联块一致）：匹配不上有两种可能——
+    那次调用被裁出窗口（不该判死），或模型把参数抄错了（值比较会抓住）。
+    抽成函数是因为 index_ref_fixes 与 _verify_claims 必须用同一套收窄：
+    "检查建议的写法"和"判据认可的写法"一旦分家，模型照抄了还会被判错。
+    """
+    if not sig:
+        return cands
+    want = {p.strip() for p in sig.split(",") if p.strip()}
+    keep = []
+    for c in cands:
+        cp = {p.strip() for p in str(c.get("sig") or "").split(",") if p.strip()}
+        if want and want <= cp:
+            keep.append(c)
+    return keep or cands
+
+
+def index_ref_fixes(doc, ev):
+    """claims 里的下标引用 → 唯一身份键写法对照表 [(旧ref, 新ref)]（D-64）。
+
+    用途：check 节点的回环。下标是位置不是身份，判据已经知道正确写法
+    （_record_id + path_with_id），回喂让模型照抄，而不是让它自己找键。
+    依据：Anthropic《Writing effective tools for AI agents》——报错返回要给出
+    可执行的正确示例，不是只说"错了"。
+
+    三条边界（与 _record_id 同一原则：宁可不提，不给会指到两条的写法）：
+      - 给不出唯一键 → 不列。回喂一句没有改法的"别用下标"只会白跑一轮回环。
+      - 引文型 claim（quote 非空、value 空）→ 跳过。它走 _verify_quote，
+        不进 index_ref 计数；那个口径单独立项，本轮不动（D-64 范围决定）。
+      - 路径解析不到 → 不列。那是 misquoted/path_miss 的硬问题，不归这里管。
+
+    失效条件：选择器语法或 _ID_KEYS 变化时本函数自动跟随（同源函数）；
+    若 _verify_claims 在解析前新增别的拦截（如 aspect 越界），本函数不做那些检查，
+    可能多列几条对照——但那些引用已被硬问题拦下，回环轮不到本函数触发。
+    """
+    by_tool = {}
+    for e in ev:
+        t = e.get("tool")
+        if t:
+            by_tool.setdefault(t, []).append(e)
+    fixes, seen = [], set()
+    for c in (doc.get("claims") or []):
+        if not isinstance(c, dict):
+            continue
+        if c.get("value") is None and str(c.get("quote") or "").strip():
+            continue  # 引文型
+        ref = str(c.get("ref") or "")
+        m = _REF_PAT.match(ref)
+        if not m:
+            continue
+        tool, sig_g, path = m.group(1), (m.group(2) or ""), m.group(3)
+        if not _PATH_IDX.search(path) or ref in seen:
+            continue
+        sig = sig_g[1:-1] if sig_g else ""
+        segs = _split_path(path)
+        arr_p = ent_p = None
+        for i, s in enumerate(segs):
+            mm = _PATH_IDX.search(s)
+            if mm:
+                arr_p = ".".join(segs[:i] + [s[:mm.start()]])
+                ent_p = ".".join(segs[:i] + [s[:mm.end()]])
+                break
+        if arr_p is None:
+            continue
+        for cand in _narrow_by_sig(by_tool.get(tool) or [], sig):
+            obj = _load_obj(cand)
+            if obj is _MISS:
+                continue
+            if _get_path(obj, path) is _MISS:
+                continue
+            rid = _record_id(_get_path(obj, ent_p), _get_path(obj, arr_p))
+            if rid:
+                fixes.append((ref, f"{tool}{sig_g}#{path_with_id(path, rid)}"))
+                seen.add(ref)
+                break
+    return fixes
+
+
 def _sibling_hits(cands, path, value, unit):
     """同一容器里**值命中的那几条记录**（不是值列表）。
 
@@ -1461,20 +1541,8 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
         # 因为匹配不上有两种可能——那次调用被裁出窗口（不该判死），
         # 或者模型把参数抄错了（真错，但值对不上照样会被下面的值比较抓住）。
         # 若在这里直接判 cite_oob，第二种会被当成第一种放过，反而开了条新口子。
-        if sig:
-            # 按 kv 集合比，不比整串。模型只抄它关心的那一两个（group_by=batch），
-            # 实际指纹还带着它没抄的（device_id=...,time_from=...）。
-            # 整串精确相等会让这种"写法不全"一条都收窄不到，于是退回全部候选；
-            # 而候选数组又只取第一个，最后拿工位表去查批次号——A3/A4 就是这么红的。
-            # 收窄的语义不变：模型写出来的 kv 必须全部对上，多写反而更严。
-            want = {p.strip() for p in sig.split(",") if p.strip()}
-            keep = []
-            for c in cands:
-                cp = {p.strip() for p in str(c.get("sig") or "").split(",") if p.strip()}
-                if want and want <= cp:
-                    keep.append(c)
-            if keep:
-                cands = keep
+        # 收窄逻辑抽到 _narrow_by_sig：index_ref_fixes 推荐写法时要用同一套。
+        cands = _narrow_by_sig(cands, sig)
 
         # 同一工具多次调用：把所有取得到该字段的返回都收集起来，
         # **再逐个比 value**。只在"取得到"这一步 break，等于拿第一条返回的值

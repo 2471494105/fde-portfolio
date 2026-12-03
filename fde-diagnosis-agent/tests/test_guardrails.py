@@ -1090,18 +1090,36 @@ class ClaimContractTest(unittest.TestCase):
         self.assertEqual(res["misquoted"], [])
         self.assertEqual(res["cite_stats"]["qty"], 0, "定性不是数字，不进数字分母")
 
-    def test_qualitative_claim_without_ref_is_grey(self):
-        """定性 claim 没写出处 → 标灰，不判死。
+    def test_qualitative_claim_with_null_ref_is_grey(self):
+        """定性 claim 显式写 ref=null → 标灰，不判死。
 
         它和"有数字没出处"同性质：都提供了无法核验的断言，但都没说假话。
         判死会让纯推理型 claim（"因此判断为光源老化"）没法写，
         而这类推理本来就该留在 claims 里接受审视。
+
+        2026-12-03 起"标灰"要花一个显式 null：漏写整个字段是格式违约
+        （判 ref_absent 死），写 null 是承认没出处（标灰放行）。见下面那条。
+        """
+        res = self._verify({"conclusion": "x", "claims": [
+            {"text": "因此判断为光源老化", "ref": None}]}, self.GROUPS)
+        self.assertEqual(len(res["blocked"]), 1)
+        self.assertEqual(res["misquoted"], [])
+        self.assertEqual(res["cite_stats"]["ref_absent"], 0)
+        self.assertIn("[无出处]", res["final_text"])
+
+    def test_qualitative_claim_without_ref_key_dies(self):
+        """同一条定性 claim，只是不写 ref 字段 → 判死。
+
+        这是这条闸的代价，写清楚免得日后当误杀回退：
+        "纯推理型 claim 写不出来"这顶帽子不成立——写 `"ref": null` 就能过，
+        它仍然是灰。死在格式上，不是死在"没引用"上。
         """
         res = self._verify({"conclusion": "x", "claims": [
             {"text": "因此判断为光源老化"}]}, self.GROUPS)
-        self.assertEqual(len(res["blocked"]), 1)
-        self.assertEqual(res["misquoted"], [])
-        self.assertIn("[无出处]", res["final_text"])
+        self.assertEqual([f["code"] for f in res["cite_fail"]], ["ref_absent"])
+        self.assertEqual(res["cite_stats"]["ref_absent"], 1)
+        self.assertEqual(res["blocked"], [])
+        self.assertIn("[没写出处]", res["final_text"])
 
     def test_ref_to_text_field_matches_number_inside(self):
         # 工具返回的评估说明是整段文字（"上升 10%-25%"），模型引用这段里的 25。
@@ -2659,6 +2677,25 @@ class CiteFailDetailTest(unittest.TestCase):
         self.assertEqual(len(fails), len(misquoted))
         self.assertEqual(fails[0]["code"], "quote_not_found")
 
+    def test_missing_ref_key_lands_in_details_as_ref_absent(self):
+        # 漏写 ref 字段：必须有明细、必须带 code，且不能混进 blocked 那条标灰路
+        claims = [{"text": "1号工位误判率 58.82%", "value": 0.5882}]
+        stats, blocked, misquoted, fails = self._run(claims)
+        self.assertEqual([f["code"] for f in fails], ["ref_absent"])
+        self.assertEqual(len(fails), len(misquoted))
+        self.assertEqual(stats["ref_absent"], 1)
+        self.assertEqual(stats["unsourced"], 0)
+        self.assertEqual(blocked, [])
+
+    def test_ref_null_does_not_count_as_ref_absent(self):
+        # 成对钉死：同一句话写 null，走 unsourced 标灰，不进 is 判死桶
+        claims = [{"text": "1号工位误判率 58.82%", "value": 0.5882, "ref": None}]
+        stats, blocked, misquoted, fails = self._run(claims)
+        self.assertEqual(fails, [])
+        self.assertEqual(stats["unsourced"], 1)
+        self.assertEqual(stats["ref_absent"], 0)
+        self.assertEqual(len(blocked), 1)
+
     def test_no_failure_means_empty_details(self):
         claims = [{"text": "1号工位误判率 58.82%", "value": 0.5882,
                    "ref": "query_defect_log#groups[0].rate"}]
@@ -2900,9 +2937,15 @@ class CiteStatsKeyBudgetTest(unittest.TestCase):
     #   `path_other_n` 直接读它们，且配了一条恒等式单测
     #   （path_ok == 三者之和）。不是为了加而加——原来 path_ok 一个键
     #   同时装"逐字抄对"和"1% 容差内"，96.5% 的出处率说不清有多严。
+    # 32 → 33：ref_absent（2026-12-03）。谁读它：
+    #   eval/run_eval.py 的 `blk_absent` 逐用例数"踩过这个失败码"的条数，
+    #   进 summary 的 `blocked_absent_n`，终端另印一行"漏写出处字段"。
+    # 为什么不并进 unsourced：那两个数回答的是两个问题——写 null 是"我知道
+    #   这个数没出处"，漏写字段是"我没按契约输出"。并了以后"模型守不守契约"
+    #   就从报告上消失了。它是失败码（cite_fail 明细里也有一条），不是灰。
     # 失效条件：下次再想动这个数，不能直接改——先回答"谁读它"，
     # 答不出来就走 cite_fail 明细（无上限）。
-    LIMIT = 32
+    LIMIT = 33
 
     def test_new_stats_stays_within_budget(self):
         n = len(nodes._new_stats())

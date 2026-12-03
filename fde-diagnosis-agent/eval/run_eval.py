@@ -2434,6 +2434,12 @@ def main():
                   if (r.get("cite_stats") or {}).get("cite_oob"))
     blk_cut = sum(1 for r in results
                   if (r.get("cite_stats") or {}).get("cite_cut"))
+    # 第四类：整条 claim 连 ref 字段都没有（连 null 都没写）。
+    # 它不进 blocked（那条路是"标灰放行"），而是走 cite_fail 判失败，
+    # 所以这里数的是"有几条用例踩过这个失败码"，用来回答"契约写了，
+    # 模型到底遵守没有"——这一行是 ref_absent 这个 key 的唯一读方。
+    blk_absent = sum(1 for r in results
+                     if (r.get("cite_stats") or {}).get("ref_absent"))
     # 有 misquoted、但那条是"整理答案的模型调用失败"的，不算引用写错：
     # 之前这条兜底输出的是纯文本，于是被判 json_bad，报告上就成了
     # "结论未按 claims 契约输出"——把中转站超时报成模型违规，归因错人。
@@ -2716,6 +2722,10 @@ def main():
     # 三类分开印——归因不同，修法也不同：未溯源是模型没给出处，
     # 滑出窗口是上下文裁剪，被压缩是证据太大没送进去。
     print(f"有未溯源数字  {blk_unsourced}/{n}   （ref 写 null，标灰放行，不计失败）")
+    # 和上面那行必须分开印：写 null 是模型承认"这个数没出处"，漏写字段是
+    # 没按契约输出。两种都让报告不好看，但一个是诚实的空白，一个是违规，
+    # 合成一行就再也看不出模型是在老实交代还是在糊弄格式。
+    print(f"漏写出处字段  {blk_absent}/{n}   （连 ref 字段都没有，判引用失败，不是标灰）")
     print(f"引用滑出窗口  {blk_oob}/{n}   （引的工具在本轮视野内没返回，多为上下文裁剪）")
     print(f"证据被压缩    {blk_cut}/{n}   （返回体过大、字段没保留，无法核验）")
     # 判断不了维度的调用（D-11）：gb_rate 是 1.0 不代表每次都查成了。
@@ -2897,6 +2907,7 @@ def main():
         "blocked_unsourced_n": blk_unsourced,
         "blocked_oob_n": blk_oob,
         "blocked_cut_n": blk_cut,
+        "blocked_absent_n": blk_absent,
         # D-11：判断不了维度的调用次数（既不进分子也不进分母，只是可见）
         "gb_unknown_n": gb_unknown_n,
         # path_ok 的成色三分（D-26）。恒等式 path_ok == exact + near + other

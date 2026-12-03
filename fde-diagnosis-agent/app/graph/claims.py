@@ -796,6 +796,12 @@ def _render_claims(doc):
             # 带指纹的连指纹一起显示：同一工具查了两次，光写工具名
             # 用户还是分不出这句话出自按工位那次还是按缺陷那次。
             mark = f"[{m.group(1)}{m.group(2) or ''}]"
+        elif "ref" not in c:
+            # 字段整个漏了。用户看到的字必须和「自己写了 null」不同：
+            # 前者是他没按格式交代，后者是他明确说了「这个数没有出处」。
+            # 判据层已经把两者分进两个桶（ref_absent 判死 / unsourced 标灰），
+            # 渲染层再合并回去，等于报告和正文各说一套。
+            mark = "[没写出处]"
         elif not ref:
             mark = "[无出处]"
         else:
@@ -846,11 +852,18 @@ def _new_stats():
             # path_other  压根没有"值相等"这回事：定性 / 区间 / 多值配对
             "path_exact": 0, "path_near": 0, "path_other": 0,
             # json_bad  模型没按 claims 契约输出 → 整条无法核验，判失败
-            # unsourced claim 的 ref 写了 null（有数字、没出处）
+            # unsourced claim 的 ref 写了 null（有数字、没出处）→ 标灰放行
+            # ref_absent claim 里**整个没有 ref 这个 key**（连 null 都没写）→ 判失败。
+            #            和 unsourced 分开计：写 null 是模型承认「这个数没有出处」，
+            #            缺 key 是没按契约输出；前者是诚实的空白，后者是违约。
+            #            以前为什么看不见：`c.get("ref")` 把三种情况（缺 key / null /
+            #            空串）压成同一个 None，于是「整条漏写字段」从来没被计过数，
+            #            报告上既不红也不灰——洞就是这样藏住的。
             # ref_bad   ref 格式错，或引用的那条证据不是结构化返回
             # cite_cut  那条证据返回体过大被压缩，字段没保留 → 放行标灰
             # json_fixed 结论 JSON 里值内裸引号被修好了，校验照常进行
             "json_bad": 0, "unsourced": 0, "ref_bad": 0, "cite_cut": 0,
+            "ref_absent": 0,
             "json_fixed": 0,
             # json_parse_fail  判据入口自己解析不出来（有内容、解不出 claims）。
             # 和 json_bad 分开：json_bad 是"模型没按契约写"，
@@ -921,6 +934,14 @@ def _verify_quote(c, text, quote, by_tool, stats, blocked, misquoted, fails=None
         if fails is not None:
             fails.append({"code": code, "note": msg})
 
+    # 缺 key 与写了 null 是两件事（口径见 _new_stats 里 ref_absent 那段）。
+    # 引文型也必须显式写 ref：没有它，这段原文根本没法定位，「引用」只剩一句自称。
+    if "ref" not in c:
+        stats["ref_absent"] += 1
+        _fail("ref_absent",
+              f"{text or quote[:40]}（这条 claim 没有 ref 字段：没有出处要显式写 null，"
+              f"漏写等于没按契约输出）")
+        return
     ref = c.get("ref")
     if not ref:
         stats["unsourced"] += 1
@@ -1066,7 +1087,7 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
       写错/没写 混在同一个解析失败里 —— ref 空是没写，ref 指不到是写错
       标灰看不见 只能记在报告里     —— 渲染时把标记跟在数字后面
 
-    fails：失败明细。stats 是 32 个计数字段，半年后加一类失败就得再加一个 key，
+    fails：失败明细。stats 是 33 个计数字段，半年后加一类失败就得再加一个 key，
     而 key 加完没有人会回头去改 eval / 报告 / UI 的读数——它就慢慢变成第二个 state。
     明细列表不一样：每项 {code, note}，加一类失败只是多一种 code，读的人不用改。
     两处必须同一次决定，所以走 _fail()，不在两个地方各写一遍。
@@ -1130,6 +1151,16 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
             if unit == "%":
                 stats["pct"] += 1
 
+        # 同一道关，数值型 / 多值型 / 区间型 / 算式型都过：
+        # 判「字段在不在」而不是「值是什么」，所以必须放在下面所有分支之前——
+        # 只写在 derived 分支里就只覆盖算式型，漏写的声明会顺着「没 ref」这条路
+        # 静默滑进 unsourced，等于这条闸只关了一半。
+        if "ref" not in c:
+            stats["ref_absent"] += 1
+            _fail("ref_absent",
+                  f"{text or '（空）'}（这条 claim 没有 ref 字段：没有出处要显式写 null，"
+                  f"漏写等于没按契约输出）")
+            continue
         ref = c.get("ref")
         if not ref:
             if qual:

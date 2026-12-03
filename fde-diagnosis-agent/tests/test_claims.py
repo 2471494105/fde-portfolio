@@ -275,6 +275,38 @@ class VerifyFinalTest(unittest.TestCase):
         out = run(doc, [], preset_text="## 台账\n| 设备 | 12 |")
         self.assertTrue(out["final_text"].startswith("## 台账"))
 
+    def test_ref_absent_dies(self):
+        # 整条 claim 没有 ref 这个 key（连 null 都没写）。
+        # 以前 `c.get("ref")` 把它和"写了 null"压成同一个 None，于是
+        # "模型漏写字段"这件事在报告上从来不存在——既不红也不灰。
+        doc = {"claims": [{"text": "误判率", "value": 46.77, "unit": "%"}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [{"rate": 0.4677}]})])
+        self.assertEqual(out["cite_fail"][0]["code"], "ref_absent")
+        self.assertEqual(out["cite_stats"]["ref_absent"], 1)
+        # 走判死，不是标灰：blocked 那条路是"能用但核不了"，漏写字段连这个都不算
+        self.assertEqual(out["blocked"], [])
+        self.assertEqual(out["cite_stats"]["unsourced"], 0)
+
+    def test_ref_null_is_still_grey(self):
+        # 同一句话，只把"漏写"改成"显式写 null"：判定必须翻转。
+        # 这两条成对存在，才钉得住"缺 key 和写 null 是两件事"。
+        doc = {"claims": [{"text": "误判率", "value": 46.77, "unit": "%", "ref": None}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [{"rate": 0.4677}]})])
+        self.assertEqual(out["cite_fail"], [])
+        self.assertEqual(out["cite_stats"]["unsourced"], 1)
+        self.assertEqual(out["cite_stats"]["ref_absent"], 0)
+        self.assertEqual(len(out["blocked"]), 1)
+
+    def test_ref_absent_covers_quote_type(self):
+        # 引文型也过同一道关。只写在数值分支里，"漏写字段的引文"就会一路
+        # 滑进 unsourced 标灰——闸口只关了半扇门。
+        doc = {"claims": [{"text": "手册说亮度要低于 70",
+                           "quote": "光源亮度低于 70 时对比度下降"}]}
+        out = run(doc, [ev("inspect_device",
+                          {"light": {"chunks": [{"text": "光源亮度低于 70 时对比度下降"}]}})])
+        self.assertEqual([f["code"] for f in out["cite_fail"]], ["ref_absent"])
+        self.assertEqual(out["cite_stats"]["ref_absent"], 1)
+
     def test_final_shape_kept(self):
         # dict 进 dict 出，字符串进字符串出：形态由写入端决定，判定不改形态
         self.assertIsInstance(run({"claims": []}, [])["final"], dict)
@@ -312,9 +344,21 @@ class RenderItemsTest(unittest.TestCase):
         self.assertIn("光源 state=正常", text)
         self.assertIn("标定", text)
 
+    def test_missing_ref_renders_differently_from_null(self):
+        # 正文里"没写字段"和"写了 null"不能用同一个标记：
+        # 前者是没按格式交代，后者是明确说了这个数没有出处。
+        doc = {"claims": [
+            {"text": "a", "value": 1},
+            {"text": "b", "value": 1, "ref": None},
+        ]}
+        lines = claims._render_claims(doc).splitlines()
+        self.assertTrue(lines[-2].endswith("[没写出处]"), lines[-2])
+        self.assertTrue(lines[-1].endswith("[无出处]"), lines[-1])
+
     def test_bad_items_do_not_break_render(self):
         # 脏数据（非 dict、value 为 None）不能让整段渲染挂掉
-        doc = {"claims": [{"text": "x", "items": ["不是对象", {"value": None}, {"key": "k", "value": 1}]}]}
+        doc = {"claims": [{"text": "x", "ref": None,
+                            "items": ["不是对象", {"value": None}, {"key": "k", "value": 1}]}]}
         self.assertEqual(claims._render_claims(doc), "- x（k=1）[无出处]")
 
     def test_no_items_keeps_old_shape(self):

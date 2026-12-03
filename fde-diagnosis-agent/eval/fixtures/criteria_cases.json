@@ -583,12 +583,12 @@
     {
       "id": "D-derived-bad",
       "source": "synthetic",
-      "covers": "没给 ref、给了算式，但算式算出来不等于写的数",
-      "why": "derived_ok 有 W2/M2 两条正例；不成立的那半条没有样本，等于放行也算对",
+      "covers": "ref 显式写 null、给了算式，但算式算出来的不等于写的数",
+      "why": "derived_ok 有 W2/M2 两条正例；不成立的那半条没有样本，等于放行也算对。2026-12-03 起「漏写 ref 字段」自己就是失败码（ref_absent），所以这条必须显式写 null 才还在测算式分支",
       "branches": [
         "derived:bad"
       ],
-      "final": "{\n  \"conclusion\": \"两次下调合计 3 条。\",\n  \"claims\": [\n    {\n      \"text\": \"两次下调合计 3 条（=1/2）\",\n      \"value\": 3,\n      \"unit\": \"条\"\n    }\n  ]\n}",
+      "final": "{\n  \"conclusion\": \"两次下调合计 3 条。\",\n  \"claims\": [\n    {\n      \"text\": \"两次下调合计 3 条（=1/2）\",\n      \"value\": 3,\n      \"unit\": \"条\",\n      \"ref\": null\n    }\n  ]\n}",
       "evidence": [
         "[inspect_device{device_id=CX-9}] {\"device_id\": \"CX-9\"}"
       ],

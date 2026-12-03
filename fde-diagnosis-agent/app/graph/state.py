@@ -171,7 +171,7 @@ class State(TypedDict, total=False):
     # range_ok / range_bad / bare_conclusion / svc_fail（完整清单见 nodes._new_stats）
     cite_stats: dict
     # 引用失败的明细，每项 {"code": 失败类型, "note": 给人看的那句话}。
-    # cite_stats 是"每类几个"（32 个计数字段），这里是"具体哪几条、为什么"。
+    # cite_stats 是"每类几个"（33 个计数字段），这里是"具体哪几条、为什么"。
     # 为什么另开一列而不是继续往 cite_stats 加 key：计数字段每加一类就要加一个 key，
     # 而 key 加完没人会回头改 eval / 报告 / UI 的读数——半年后 cite_stats 就成了第二个 state。
     # 明细列表加一类失败只是多一种 code，读的人不用改。

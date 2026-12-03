@@ -758,7 +758,7 @@ docs/        工程清单、W0/W1/M3/M4、意图层改造、Checkpointer、流�
               架构欠账回顾（DOC-95，三处层内边界 + 四处欠账 + 三步修复序与验收判据）
               修复①记录（DOC-96，校验链搬进 app/graph/claims.py：nodes.py −1,351 行、verify() 27 行、642 全绿）
               修复③记录（DOC-97，五路径契约测试 6 用例 + CI contract job：648 全绿〔当日口径，现为 843 条〕、契约单独 0.39 s）
-             00_文档索引.md 是全部文档（`DOC-01`–`DOC-118` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
+             00_文档索引.md 是全部文档（`DOC-01`–`DOC-119` + `W0-01`–`W0-04` + `DATA-01`）的状态表：哪篇能引用、哪篇只是历史，先看它
 deploy/      交付形态（不是演示脚本）：fde-agent.service（systemd，Restart=on-failure、加固、写权限只开 runs/logs）、
              fde-qms.service（mock QMS 独立成 unit，8010 只绑 127.0.0.1，agent 的 Wants= 目标）、
              fde-agent-nginx.conf（SSE 关缓冲、read_timeout 400s、limit_conn 20 让应用先拒）、

@@ -235,6 +235,20 @@
 - 代价：仍然 **零重跑**（`scripts/**` 不在任一指纹，基线 `report_20261202_2333_45a3c8b.json` 与四轴未动）。真入口 **37 → 27**，薄壳 19 → 30；单测 1124 → **1149**。
 - **没做的事，写在这里免得被读成做了**：① 十一节仍不在 `ci.yml`（CI 跑的是六个薄壳，走的是同一份判据，但当薄壳 12-17 退役后要改指 `check_eval.py --only <节>`）；② `--full`（272 s）与 `--with-model` 只有单测层的证据，**整跑留给谷时**，本轮没跑；③ `criterion_bindings` 那条真红没修（重放种子要动库）；④ `ctx` 的跨进程恢复仍是两跑协议，单跑必红，这一条没人能替它消掉。
 
+**批 E 落地记录（2026-12-03）**
+
+- 起因不是"再加一道闸"，是批 A–D 的账被翻出来：三个聚合入口（`check_docs` 例外）**一次都没被 CI 整节调用**。CI 里出现的 `check_*.py` 只有 11 个，账面是 27 个真入口。**分母写了 27，分子 11，而报告上只显示绿**——这叫假分母。
+- 做法**不碰**三个入口的 CLI（3639 / 2481 / 1733 行，动等于把批 A–D 的账重开）。新建 `scripts/check_gate_coverage.py` 逐节 run `--only` 读退出码，配 `eval/gate_env_matrix.json` 记 30 节的环境归属。
+- **六桶而不是二态**：`ok` / `red` / `unrun`（跑了没跑成）/ `refused`（那节自己拒判 3）/ `skipped`（本环境跑不了，附原因）/ `by_design`（协议内不跑）。前三类坏，后三类要显示但不判红。第一版把 `by_design` 也算进"没人看守"，`--only eval.ctx` 退 3 ——**把协议内约定报成事故，和把事故报成绿一样坏**，所以才拆出这个桶。
+- **`code_map` 是本批最要紧的一行**：`check_docs` 比聚合入口早一代，**用 `2` 表示红**，而 `check_schema` / `check_eval` / `check_sync` 用 `2` 表示参数错。不翻译，`docs` 三节的每处红都会被读成"没跑成"——审计里最坏的错就是**把真结论读成噪声**。
+- **两库同判**：`compare_reports()` 只比 verdict；`skipped` / `by_design` 不参与；一侧缺该节直接算"未登记差异"；真差异必须命中 `eval/env_parity_registered.json` 且未过期。设计意图一句话：**同一套判据在两个环境给出不同结论，本身就是一个待办**，要么修环境、要么修判据、要么承认并在登记表里写清原因与到期日。
+- 本机实测（2026-12-03）：**30 节 = 绿 21 / 红 7 / 跑不了 1（`eval.idempotency` 要 8010）/ 按设计不跑 1（`eval.ctx`）**。七红里 `data_contract` / `ref_integrity` / `defect_fields` / `alarm_ack` 是数据脏；**`db_floor` 与 `station_contract` 是判据语义问题**——前者的输出「断言必须自己管」读起来是设计说明却整节判红，后者的 362 行违约是 `J_gap_claimed` 认领到期的合法债（到期日 2026-12-03）。两条都不在本批改，另编批。
+- `ci.yml` 追加第 10 个 job `coverage`（postgres service + `psql` 建表播种 + `--emit` + `--summary` + `upload-artifact`）。**CI 上跑不了记 `skipped`，不判红**：CI 只该看到"这台机器缺什么"，红要留给真结论；否则人一定会加 `continue-on-error`。
+- `prove_gates` 19 → **20 条**：`gate_coverage` 用 `--only docs.docs_index` + `mut_docs_index_drop_one`，期望 `stdout` 含「有违反」。实跑控制组 0 / 变异后 1 / 红在预期那处。只挑一节是因为副本没有库也没有 `.git`，整入口在副本里会有一堆"跑不了"，控制组先就不绿了——那是副本缺环境，不是闸坏。
+- 新增 `tests/test_gate_coverage.py` 11 条（矩阵完整性 3 / 六桶 2 / 同判 5 / 登记表 1）。其中一条钉住 `SECTIONS` 有**两种形状**：`check_schema` / `check_eval` / `check_sync` 是节名字符串列表，`check_docs` 是 `(名字, 函数)` 元组——按"元组解包"写，`docs` 门当场炸。
+- 代价：跑一次覆盖面约 30 节串行；`check_schema.py` 跑完会**重写** `data/sandbox/from_csv/defect_logs.csv` 1000 行（每次 `git checkout --` 还原，**根因未查**），"每节都跑"把这个既有副作用变成常规成本。仍**零重跑**（`scripts/**` 与 `eval/*.json` 不在任一指纹）。
+- **没做的事，写在这里免得被读成做了**：① `coverage` job **一次都没在 runner 跑过**，`psql` 建表 + 播种在 runner 上是否成立、`status_policy` 在 CI 空库/新种子上是否红，全未知；② 登记表 `entries` 仍空，同判**没有过一次真实对照**；③ 七红只登记不修；④ 两个环境归属的 `inferred` 条目还没被 `measured` 替换。
+
 ---
 
 ## 五、改什么会动哪根轴

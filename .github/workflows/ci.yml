@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1156 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1167 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -85,7 +85,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1156 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1167 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -333,3 +333,60 @@ jobs:
           PYTHONUTF8: "1"
         run: python scripts/check_dual_rulers.py
 
+  # 闸覆盖（2026-12-03 补）：批 B/C/D 把 20 多节并进四个聚合入口，但入口一次
+  # 都没进过 CI —— CI 里跑的还是那几个散装薄壳。于是"CI 连续十几轮全绿"与
+  # "本机同一批闸 7 个红"同时成立，没有任何东西会告诉你这个矛盾。
+  # 这一节的产物不是绿，是**分母**：这一轮到底判了哪几节、哪几节在这台机器上
+  # 根本跑不了（比如 ref_integrity 要 fde_client，runner 上只有 fde_rag）。
+  # 跑不了不是绿，写在 PR 页面的 summary 里，而不是滚过日志。
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fde_rag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: fde-diagnosis-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: fde-diagnosis-agent/requirements.txt
+      - name: install
+        run: python -m pip install -r requirements.txt
+      # 判据要判的是"库对不对"，空库上跑出来的红不是代码的红。
+      # schema.sql + 种子 = 与 postgres job 里单测自己建的那套同源。
+      - name: 建表 + 播种（判据要有东西可判）
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/schema.sql
+          psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/seed/002_data.sql
+      - name: 逐节判（跑不了的记原因，不记绿）
+        id: cov
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+          CI: "true"
+          FDE_PG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+        run: python scripts/check_gate_coverage.py --emit out/gate_coverage_ci.json --summary "$GITHUB_STEP_SUMMARY"
+      - name: 上传报告（供本地 --parity 用）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-coverage
+          path: fde-diagnosis-agent/out/gate_coverage_ci.json
+          if-no-files-found: warn

@@ -1,0 +1,251 @@
+{
+  "_note": "每个闸节到底依赖什么环境。这张表是『绿的分母』的唯一来源：不知道一节跑在哪个库上，它的绿就没有意义。requires 里的 pg:<db> 指必须能连上那个库，http:8010 指必须起本地服务。evidence=measured 表示这一条有运行时证据（该节自己的输出里打印了目标库），inferred 表示按代码里的库名字面量推断、尚未逐条实测。",
+  "_version": 1,
+  "_generated": "2026-12-03",
+  "gates": {
+    "schema": {
+      "script": "scripts/check_schema.py",
+      "sections": {
+        "seed_coverage": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "读 data/seed 与文档，不连库"
+        },
+        "data_contract": {
+          "requires": [
+            "pg:fde_sandbox"
+          ],
+          "evidence": "measured",
+          "why": "输出首行『目标库：fde_sandbox』"
+        },
+        "source_schema": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "读 from_csv 的 csv 表头登记"
+        },
+        "source_values": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "读 csv 值域，不连库"
+        },
+        "ref_integrity": {
+          "requires": [
+            "pg:fde_client"
+          ],
+          "evidence": "measured",
+          "why": "引用一致性查的是客户库 biz_defect_record"
+        },
+        "defect_fields": {
+          "requires": [
+            "pg:fde_client"
+          ],
+          "evidence": "measured",
+          "why": "302 行缺陷单在客户库"
+        },
+        "station_contract": {
+          "requires": [
+            "pg:fde_client"
+          ],
+          "evidence": "measured",
+          "why": "工单/缺陷单工位叫法冲突，两类行都在客户库"
+        },
+        "status_policy": {
+          "requires": [
+            "pg:fde_rag"
+          ],
+          "evidence": "inferred",
+          "why": "状态登记册与库内状态比对"
+        },
+        "freshness": {
+          "requires": [
+            "pg:fde_client"
+          ],
+          "evidence": "inferred",
+          "why": "新鲜度看的是客户库的时间戳"
+        },
+        "alarm_ack": {
+          "requires": [
+            "pg:fde_client"
+          ],
+          "evidence": "measured",
+          "why": "输出『biz_alarm @ fde_client，120 行』"
+        },
+        "db_floor": {
+          "requires": [
+            "pg:fde_sandbox"
+          ],
+          "evidence": "measured",
+          "why": "输出首行『目标库：fde_sandbox』；14 条变异探针写的是沙箱"
+        },
+        "facts": {
+          "requires": [
+            "pg:fde_sandbox",
+            "pg:fde_rag"
+          ],
+          "evidence": "measured",
+          "why": "沙箱重置会写 facts，同一条判据还要对主库只读核对"
+        }
+      }
+    },
+    "eval": {
+      "script": "scripts/check_eval.py",
+      "sections": {
+        "graph_topology": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "读图定义，静态解析"
+        },
+        "axis_boundary": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "静态解析 + 夹具"
+        },
+        "state_fields": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "读 state 定义"
+        },
+        "axis_completeness": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "静态解析"
+        },
+        "dual_rulers": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "静态扫描同一用例被两套规则判"
+        },
+        "render_contract": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "渲染层纯函数"
+        },
+        "summary": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "摘要逻辑纯函数"
+        },
+        "criterion_bindings": {
+          "requires": [],
+          "evidence": "inferred",
+          "why": "读报告与判据字面量比对；红在『判据与库脱节』，但它自己不连库"
+        },
+        "criteria_mutants": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "13 个变异体在副本上跑"
+        },
+        "ctx": {
+          "requires": [],
+          "evidence": "measured",
+          "skip_unless": "with_model",
+          "why": "两跑协议：单跑必红，只有 --with-model 才成对；单跑报红是协议的一部分，不是缺陷"
+        },
+        "idempotency": {
+          "requires": [
+            "http:8010"
+          ],
+          "evidence": "measured",
+          "why": "要起服务并打两次同一请求"
+        }
+      }
+    },
+    "sync": {
+      "script": "scripts/check_sync.py",
+      "sections": {
+        "ds_delete": {
+          "requires": [
+            "pg:fde_sandbox"
+          ],
+          "evidence": "inferred",
+          "why": "删除要传导到 L1，主体是沙箱"
+        },
+        "ds_incremental": {
+          "requires": [
+            "pg:fde_sandbox"
+          ],
+          "evidence": "inferred",
+          "why": "增量同步比对沙箱与主库"
+        },
+        "ds_matrix": {
+          "requires": [
+            "pg:fde_sandbox"
+          ],
+          "evidence": "inferred",
+          "why": "四种进入形态的跨源矩阵"
+        },
+        "ds_parity": {
+          "requires": [
+            "pg:fde_sandbox"
+          ],
+          "evidence": "inferred",
+          "why": "两源逐字段比"
+        }
+      }
+    },
+    "docs": {
+      "script": "scripts/check_docs.py",
+      "sections": {
+        "docs_index": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "只读 md"
+        },
+        "doc_refs": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "只读 md 与源码行号"
+        },
+        "ledger_status": {
+          "requires": [],
+          "evidence": "measured",
+          "why": "读账本与 git log"
+        }
+      },
+      "code_map": {
+        "2": 1,
+        "3": 3
+      },
+      "_code_note": "check_docs 是批 A 的产物，比聚合入口早一代：它用 2 表示红、3 表示没人看守。同号不同义，必须在边界上翻译一次——这正是 CODE_MAP 那条规矩（把红读成『没跑成』= 把坏消息降级成没消息）。"
+    }
+  },
+  "_unregistered": {
+    "_why": "下面的节在 scripts/ 里存在，但没有被任何聚合入口收编。它们要么是聚合前的旧薄壳（由聚合入口代跑），要么是真的没人看守。这份清单本身就是待办：每一条要么收编、要么删掉、要么写清为什么留着。",
+    "by_aggregate": {
+      "check_schema": [
+        "check_data_contract",
+        "check_db_floor",
+        "check_defect_fields",
+        "check_ref_integrity",
+        "check_seed_coverage",
+        "check_source_schema",
+        "check_source_values",
+        "check_station_contract",
+        "check_status_policy",
+        "check_freshness",
+        "check_facts",
+        "check_alarm_ack"
+      ],
+      "check_eval": [
+        "check_graph_topology",
+        "check_axis_boundary",
+        "check_state_fields",
+        "check_axis_completeness",
+        "check_dual_rulers",
+        "check_render_contract",
+        "check_summary",
+        "check_criterion_bindings",
+        "check_criteria_mutants",
+        "check_ctx",
+        "check_idempotency"
+      ],
+      "check_sync": [
+        "check_ds_delete",
+        "check_ds_incremental",
+        "check_ds_matrix",
+        "check_ds_parity"
+      ]
+    },
+    "_note": "上表里的名字是聚合前的老文件名，现已薄壳化并转发到聚合入口；此处登记只是为了『看见它们还在』，不代表它们还在被判据层独立调用。"
+  }
+}

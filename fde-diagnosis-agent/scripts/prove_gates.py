@@ -359,6 +359,17 @@ TABLE = [
         "why": "索引标题篇数 -1：三方核对必须当场红",
     },
     {
+        # 2026-12-03 批 E：覆盖率闸自己也要被证一次会红。
+        # 只挑一节跑（`--only docs.docs_index`），因为副本没有库也没有 .git：
+        # 整入口在这里会有一堆"跑不了"，控制组就不绿了——那不是闸坏，是副本缺环境。
+        "name": "gate_coverage",
+        "gate": "fde-diagnosis-agent/scripts/check_gate_coverage.py",
+        "args": ["--only", "docs.docs_index"],
+        "touch": "mut_docs_index_drop_one",
+        "stdout": "有违反",
+        "why": "被判的那一节红，汇总必须叫出来——否则它只是个漂亮的分母",
+    },
+    {
         "name": "readme_numbers",
         "gate": "fde-diagnosis-agent/scripts/check_readme_numbers.py",
         "args": [],

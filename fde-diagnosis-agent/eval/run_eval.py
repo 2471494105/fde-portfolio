@@ -972,6 +972,13 @@ def judge(traj, state):
     # blocked 里的其余值（没写出处、数出来程序认不出）标灰放行——
     # 它们区分不了"我算的"和"我编的"，判死等于把合法的派生分析一起杀掉。
     misquoted = state.get("misquoted", [])
+    # 「值对、定位偏」单独计数。它**不进** misquoted（那是会否决 pass 的那一栏），
+    # 也不进 semantic_ok——依据是 Anthropic 的 grader 分层：多组件的任务要允
+    # 部分得分，一个组件（引用定位）的瑕疵不该把整条结论判成 0，但必须留痕。
+    # 硬门槛仍在：它照样让 path_bad+1、让 cite_rate 下降，跌破 cite_floor 就红。
+    locate_off_n = sum(1 for c in (state.get("cite_fail") or [])
+                       if isinstance(c, dict)
+                       and c.get("code") == "cite_locate_off")
     # L4 回指在 semantic_ok 里算一项，所以必须在这之前算出来。
     # 放在下面（_fail 附近）算，就只能进报告、进不了通过率，
     # 结果是"判据红了、正确率仍 100%"——那正是这个项目一直在清的那种假绿。
@@ -979,6 +986,8 @@ def judge(traj, state):
     # 溯源达标 = 没有伪引用（引了字段、但字段撑不住这个数）。
     # ref 写 null 不算不达标：那是"没有出处的数字"，标灰放行即可，
     # 拿它判失败会让"模型诚实标注"反而变成减分项。
+    # 同上：软类不进 misquoted，所以 trace_ok 只反映"引用有没有写错"，
+    # 不把"写得不够精"算成"写错"。定位偏另见 cite_locate_off_n。
     trace_ok = not misquoted
     # 校验层的判定明细一并入报告。之前只记 blocked 的字符串，
     # 想知道"路径锚点写对了几次"就得拿 evidence 离线重算一遍，
@@ -1408,6 +1417,10 @@ def judge(traj, state):
         and not svc_fail_n
         and not forbid_hit
         and steps_ok
+        # 只吃**硬类**：claims 的 _fail(soft=True) 不进 misquoted，走 cite_locate_off
+        # 单列（值对、定位偏）。别把这一行改回"所有引用问题一律否决"——
+        # 那正是 M2 在 2255 红、2333 删掉一句就绿的原因：同一句正确的话，
+        # 多写一个出处反而被判死。硬门槛由下面的 cite_floor_ok 兜底。
         and not misquoted
         # 设备事实指不回 facts 行，和"引的数撑不住"同样是结论层的问题：
         # 结论读起来是对的，但事后没法回答"依据哪条记录"。
@@ -1609,6 +1622,13 @@ def judge(traj, state):
     if misquoted:
         _fail("cite_wrong", "model", f"引用写错({','.join(misquoted)})",
               misquoted=[m[:80] for m in misquoted[:5]])
+    if locate_off_n:
+        # 与 cite_wrong 分开报：这两个都读作"引用有问题"，但一个该改 prompt
+        # （别编数），一个该改写 ref 的锚（补内容键、别背下标）。压成一条，
+        # 修的时候会按错的方向改——A1/A2 两轮都栽在这。
+        _fail("cite_locate_off", "model",
+              f"引用定位偏({locate_off_n} 条)：值在证据里，但不在所指那一行",
+              n=locate_off_n)
     # L4：设备事实的回指。和 cite_wrong 分开两条，因为坏的不是同一样东西——
     # cite_wrong 是"引的数撑不住"，这条是"设备事实指不回 facts 里的那一行"。
     # 混成一条，修的时候会不知道该改引用格式还是改事实层。
@@ -1784,6 +1804,10 @@ def judge(traj, state):
         # 没有带数字的 claim 时是 None（没有样本），不是 0。
         "cite_rate": (round(cite_rate, 3) if cite_rate is not None else None),
         "cite_floor_ok": cite_floor_ok,
+        # 引用定位偏的条数（软失）。和 cite_rate 一起读：rate 只说"多少条站住了"，
+        # 这个数说"站不住的里面有几条其实是值对的"。没有样本时是 0，不是 None
+        # ——它是计数，不是比率。
+        "cite_locate_off_n": locate_off_n,
         "trace_ok": trace_ok,
         "fc_fail": fc_fail,
         "semantic_ok": semantic_ok,

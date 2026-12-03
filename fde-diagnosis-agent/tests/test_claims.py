@@ -119,6 +119,32 @@ class GetPathTest(unittest.TestCase):
         self.assertIs(claims._get_path({"groups": []}, "groups[0].rate"), claims._MISS)
 
 
+class SiblingValuesTest(unittest.TestCase):
+    """「同一容器里的其它记录」——软失判定的唯一依据，取错就会误放行。"""
+
+    def test_no_index_means_no_siblings(self):
+        """没有下标就没有"同级记录"：必须返回空，否则任何单值 claim 都能被放成软失。"""
+        cands = [{"result": json.dumps({"groups": {"rate": 0.1}}, ensure_ascii=False)}]
+        self.assertEqual(claims._sibling_values(cands, "groups.rate"), [])
+
+    def test_index_collects_same_field(self):
+        cands = [{"result": json.dumps({"groups": [{"rate": 0.1}, {"rate": 0.2}]},
+                                       ensure_ascii=False)}]
+        self.assertEqual(claims._sibling_values(cands, "groups[0].rate"), [0.1, 0.2])
+
+    def test_index_on_array_of_scalars(self):
+        """groups[7] 这种"元素本身就是值"的形状也要收（A1 就是它）。"""
+        cands = [{"result": json.dumps({"groups": [0.0, 0.1875]},
+                                       ensure_ascii=False)}]
+        self.assertEqual(claims._sibling_values(cands, "groups[7]"), [0.0, 0.1875])
+
+    def test_text_sibling_is_not_counted(self):
+        """整串不是一个数的长文本不收：放宽成"文本里含这个数"等于给编造留后门。"""
+        cands = [{"result": json.dumps({"items": [{"note": "已超寿命 620 小时"}]},
+                                       ensure_ascii=False)}]
+        self.assertEqual(claims._sibling_values(cands, "items[0].note"), [])
+
+
 class SigTest(unittest.TestCase):
     def test_multidim_group_by(self):
         self.assertEqual(claims._split_sig("group_by=station,batch")["group_by"], "station+batch")
@@ -210,6 +236,38 @@ class VerifyFinalTest(unittest.TestCase):
         # 值不符走 misquoted + cite_fail（要求重写结论），不进 blocked：
         # blocked 是"这条结论压根不能用"（没出处、引文撑不住），两者在报告上分开统计。
         self.assertEqual(out["blocked"], [])
+        self.assertEqual(len(out["misquoted"]), 1)
+        self.assertEqual(out["cite_fail"][0]["code"], "value_mismatch")
+        self.assertEqual(out["cite_stats"]["path_bad"], 1)
+
+    def test_value_locate_off_is_soft(self):
+        """值在兄弟记录里、只是指错一行：记软失，不进 misquoted（不否决）。
+
+        形状照 M2：batch[9].rate 写的是 batch[8] 的 6.67%。2026-12-03 之前
+        这一条走 value_mismatch，判红；同一句正确的话删掉出处反而绿（2333）。
+        """
+        doc = {"claims": [{"text": "误判率", "ref": "query_defect_log#groups[1].rate",
+                           "value": 6.67, "unit": "%"}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [
+            {"key": "B20261101", "rate": 0.0667},
+            {"key": "B20261106", "rate": 0.1667}]})])
+        self.assertEqual(out["misquoted"], [], "值对、定位偏不许进 misquoted")
+        self.assertEqual(out["cite_fail"][0]["code"], "cite_locate_off")
+        # 引用仍不成立：出处率要掉，硬门槛才有兜底可言
+        self.assertEqual(out["cite_stats"]["path_bad"], 1)
+        self.assertEqual(out["cite_stats"]["path_ok"], 0)
+
+    def test_value_wrong_stays_hard(self):
+        """反向：同一份证据，值不在任何候选里 → 仍是 value_mismatch，必须判红。
+
+        只有这条和上面那条同时绿，才说明拆分没有把"编数"一起放走（N-17 的
+        另一侧：判据红了但正确率绿）。
+        """
+        doc = {"claims": [{"text": "误判率", "ref": "query_defect_log#groups[1].rate",
+                           "value": 42, "unit": "%"}]}
+        out = run(doc, [ev("query_defect_log", {"groups": [
+            {"key": "B20261101", "rate": 0.0667},
+            {"key": "B20261106", "rate": 0.1667}]})])
         self.assertEqual(len(out["misquoted"]), 1)
         self.assertEqual(out["cite_fail"][0]["code"], "value_mismatch")
         self.assertEqual(out["cite_stats"]["path_bad"], 1)

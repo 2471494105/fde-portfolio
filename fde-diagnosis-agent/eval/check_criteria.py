@@ -59,8 +59,15 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "criteria_cases.json"
 BRANCHES = {
     "path:ok": ("引用路径成立、有值可核（单值 / 多值 / 引文 / 定性都算）",
                 "path_ok", "green"),
-    "path:value-bad": ("字段取得到，但值与所指记录不符（含下标错一位）",
+    "path:value-bad": ("字段取得到，但值既不在所指记录、也不在任何同级记录里（真编数）",
                        "path_bad", "red"),
+    # 值在候选里、只是指错了一行 → 软失。这条分界是 2026-12-03 补的：
+    # 旧口径把 A1/M2 这类和"值真不在候选"压成同一个红，于是同一句正确的话
+    # 多写一个出处反而判死（M2 的 2255 红 / 2333 删掉那句就绿）。
+    # 它的见证条件与红分支相反：计数器 > 0 **且 misquoted 为空**。
+    # 软失一旦偷偷变回硬失（有人把 _fail(soft=True) 改掉），这条闸立刻红。
+    "path:locate-off": ("值在候选的同级记录里，但不在所指那一行 → 软失（单列，不否决）",
+                        "path_bad", "soft"),
     "path:miss": ("工具对、字段路径在返回里取不到",
                   "path_miss", "red"),
     "ref:format": ("ref 不是 工具名#路径（编号写法 / 不存在的工具名）",
@@ -95,6 +102,8 @@ def _witness(name, stats, mis_n):
         return f"{name} 要求 {key} > 0，实际 {stats.get(key)}"
     if mode == "red" and not mis_n:
         return f"{name} 是红分支，但 misquoted 是空的（判红没留下原因）"
+    if mode == "soft" and mis_n:
+        return f"{name} 是软分支，但 misquoted 有 {mis_n} 条（软失被当硬失否决了）"
     return ""
 
 

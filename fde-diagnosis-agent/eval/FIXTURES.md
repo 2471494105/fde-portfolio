@@ -111,14 +111,15 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 
 一句话：**claim 层的判据不是"结论对不对"，是"每个数有没有归属、归属对不对、引文是不是原文"**。ALCE 把这三件事拆成 recall / precision / irrelevant，SAFE 把它拆成逐 fact 的 supported，我们照这个拆法把 `_verify_claims` 的分支枚举出来。
 
-### 7.2 落地：13 条分支 + 自证标签 + 覆盖闸
+### 7.2 落地：14 条分支 + 自证标签 + 覆盖闸
 
 `eval/check_criteria.py` 新增 `BRANCHES` 注册表（分支名 → 中文说明 / 计数器 / 颜色）：
 
 | 分支 | 含义 | 颜色 | 计数器 | 样本数 |
 |---|---|---|---|---|
 | `path:ok` | 路径成立、有值可核 | 绿 | `path_ok` | 6 |
-| `path:value-bad` | 字段取得到，值与所指记录不符（含下标错一位） | 红 | `path_bad` | 2 |
+| `path:value-bad` | 字段取得到，但值既不在所指记录、也不在任何同级记录里（真编数） | 红 | `path_bad` | 2 |
+| `path:locate-off` | 值在候选的同级记录里，但不在所指那一行 → 软失，单列不否决（D-58） | 软 | `path_bad` | 1 |
 | `path:miss` | 工具对，字段路径取不到 | 红 | `path_miss` | 1 |
 | `ref:format` | `ref` 不是 `工具名#路径` | 红 | `ref_bad` | 1 |
 | `ref:ambiguous` | 同工具多组参数各调一次，`ref` 无指纹且值对不上任何一次 | 红 | `ref_ambiguous` | 1 |
@@ -134,13 +135,19 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 两条元检查（不是夹具）：
 
 - **`<branch-tags>`**：每条夹具必须声明 `branches`；名字必须在册；且必须真的落在对应计数器上（绿分支要求该计数器 > 0，红分支还要求 `misquoted` 非空，灰分支只要求计数 > 0）。
-- **`<coverage>`**：13 条登记分支每条至少 1 条样本，缺哪条点名哪条。
+- **`<coverage>`**：14 条登记分支每条至少 1 条样本，缺哪条点名哪条。
 
 一次实现上的修正值得记下：最初把「绿分支不许有 `misquoted`」「灰分支不许有 `misquoted`」写在**整条夹具**层面，结果 `A4`（一条对一条错）和 `A1`（`path_bad` + `unsourced` 同时发生）当场红。**颜色只能按分支自己的计数器判，不能按整条夹具判**——一条夹具本来就可以既有一条正确 claim、又有一条错误的。
 
 夹具从 10 条扩到 17 条：旧 10 条补 `branches` 标签，另加 7 条合成样本补此前没走到的分支（`D-miss` / `D-ref-fmt` / `D-oob` / `D-quote-bad` / `D-multi-bad` / `D-ambiguous` / `D-derived-bad`）。合成样本的 `expect` 是**先按"该落哪支"手写、再复算对照**，不是拿复算输出反填——否则就变成"判据输出什么就批准什么"。
 
 闸装到了跑分链路上：`run_eval._fixture_preflight()` 改为调用 `check_criteria.run()`，把元检查计入总数（`17 + 2`），不再用 `len(cases)` 数用例，否则加一条元检查就少 1、测试报"缺一套"，看着像没接线。CI 里 5 条新单测覆盖：全绿、删一条样本被 `<coverage>` 抓、漏标签被 `<branch-tags>` 抓、假标签被抓、claim 退化能穿到 preflight。
+
+**2026-12-03 补笔（D-58）：`13 → 14` 条，多了 `path:locate-off`。** 起因是 `M2` 那一红：值 `6.67%` 确实在 `inspect_device{group_by=batch}` 的返回里，只是 `ref` 写成 `batch[9].rate`（那是 `batch[8]` 的数）。旧口径把它和"值根本不在候选"压成同一个 `path_bad` + `misquoted`，于是「同一句正确的话，写出来就红、删掉就绿」。
+
+- `path:value-bad` 收窄成「真编数」：值不在所指记录、**也不在同一容器的任何同级记录里**。
+- 新增 `path:locate-off`，颜色档多一种 **`soft`**，它的见证条件是**反着写的**：计数器 > 0 **且 `misquoted` 必须为空**。软失哪天被改回硬失（`soft=True` 掉了、或 `cite_locate_off` 被加回 `misquoted`），`<branch-tags>` 立刻红——这条闸防的是回退，不是防漏。
+- 夹具 17 → 18：`A1` 从「必须保持红」改成软（`misquoted_count` 1 → 0，`path_bad` 仍 1），新增 `A1b`（同结构、值改 42%、任何候选都没有）保持红。**必须成对**——只有两条同时绿，才说明拆分没把编数一起放走（N-17 的另一侧）。
 
 ### 7.3 这套东西盖不住什么
 

@@ -392,6 +392,52 @@ class NoExpectationTest(unittest.TestCase):
         self.assertNotIn("未设", run_eval._avg_part(1.0, 27, 27, "设了期望维度"))
 
 
+class LocateOffSoftTest(unittest.TestCase):
+    """软失不许否决 pass，但必须留下条数，且硬门槛照旧生效（D-58）。
+
+    M2 在 20261202_2255 红的唯一原因是那一条 cite_wrong（severity=soft）——
+    结论的每个值都对、cite_rate 0.941 也过门槛，只是 ref 的下标差一格。
+    判据把它当硬失，于是"同一句正确的话，多写一处出处反而红"。
+    """
+
+    TRAJ = {"id": "L", "type": "硬件", "expect_tools": [], "forbid_tools": [],
+            "expect_group_by": [], "final_keywords": ["x"],
+            "expect_ask": False, "steps_range": (0, 8)}
+
+    def _state(self, cite_fail, cite_stats=None):
+        return {
+            "tool_names": [], "final_text": "x",
+            "final": {"conclusion": "x", "claims": [], "advice": []},
+            "steps": 0, "blocked": [], "misquoted": [], "cite_stats": cite_stats or {},
+            "cite_fail": cite_fail, "evidence": [], "intent": "diagnose",
+            "intent_conf": 0.9, "route_by": "model", "model_intent": "diagnose",
+            "stop_reason": "enough", "check_retry": 0, "fact_refs": [],
+        }
+
+    def test_locate_off_does_not_flip_pass(self):
+        r = run_eval.judge(dict(self.TRAJ),
+                           self._state([{"code": "cite_locate_off", "note": "x"}]))
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["verdict"], "pass")
+        # 留痕：软失必须在报告里数得出来，否则等于静默放行
+        self.assertEqual(r["cite_locate_off_n"], 1)
+        self.assertIn("cite_locate_off", [f["code"] for f in r["failure"]])
+        self.assertEqual(r["hard_fail"], [], "软失不能被记成 hard")
+
+    def test_locate_off_still_uses_cite_floor(self):
+        """反向：软失照样算"这条引用不成立"，出处率跌破地板仍然红。
+
+        没有这一条，"值对、定位偏"就能被利用成一个放行口：把每条 ref 都写成
+        别的行，反正都是软失。
+        """
+        st = self._state([{"code": "cite_locate_off", "note": "x"}],
+                         {"qty": 10, "cited_ok": 1, "path_bad": 9})
+        r = run_eval.judge(dict(self.TRAJ), st)
+        self.assertFalse(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["verdict"], "fail")
+        self.assertLess(r["cite_rate"], 0.6)
+
+
 class I3StructuralGateTest(unittest.TestCase):
     """I3 撤掉措辞尺之后，结论到底由谁判（DOC-113）。
 

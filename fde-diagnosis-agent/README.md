@@ -48,7 +48,7 @@ python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 �
 > 这张表属于**当前代码**（`code_hash=79c29570c332` / `grader_hash=5dd93a47e574` /
 > `cases_hash=f78528a98564`；报告 meta 记的 commit 是跑那一刻的 HEAD `45a3c8b`）。
 > 它**不能和上一份基线**（`report_20261202_2115_3e730bf.json`，`8325a1d175bc`）横比：
-> 只有**判据轴**变了——D-43 把 `check_criteria` 的 13 条分支标签接进
+> 只有**判据轴**变了——D-43 把 `check_criteria` 的 14 条分支标签接进
 > `run_eval._fixture_preflight()`，而 `run_eval.py` 在 `GRADER_FILES` 里。判定逻辑
 > （`judge_conclusion`）一个字没改：重批快照前 `fixtures_build.py --check` 报「0 处不一致」。
 > 旧基线**留作历史对照、不标作废**——它证明的是「那一版代码在 27 条上有过 27/27」，

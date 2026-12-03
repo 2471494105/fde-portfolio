@@ -180,6 +180,48 @@ def _get_path(obj, path):
             cur = hit
     return cur
 
+_IDX_ANY = re.compile(r"\[\d+\]")
+
+
+def _sibling_values(cands, path):
+    """同一容器里**其它记录**的同名字段值（只取"整串就是一个数"的标量）。
+
+    用途只有一个：把「值对、定位偏」从「值真不在任何候选」里分出来。
+    A1 引 groups[7] 想指 11-14（在 groups[6]）、M2 引 batch[9].rate 写了
+    batch[8] 的 6.67%，两次都是**值确实出现在这份证据里，只是指错了那一行**。
+    判据以前只有一个 value_mismatch，于是两者都按"编数"结算——值对也被判死。
+
+    口径刻意比主路径 _value_match 更严：兄弟值必须整串可解析为数
+    （"6.67%" 这类长文本不收）。放宽成"文本里含这个数"会把任何一段提到
+    该数字的说明文字都算成"值对"，等于给编造留后门。
+
+    取不到就返回空列表——空时调用方落回 value_mismatch，不会误放行。
+    """
+    segs = [s for s in str(path or "").split(".") if s]
+    ci = next((i for i, s in enumerate(segs) if _IDX_ANY.search(s)), None)
+    if ci is None:
+        return []
+    name = _PATH_SEL.sub("", _IDX_ANY.sub("", segs[ci]))
+    if not name:
+        return []
+    container = ".".join(segs[:ci] + [name])
+    leaf = segs[ci + 1].split("[")[0] if ci + 1 < len(segs) else ""
+    out = []
+    for cand in cands:
+        obj = _load_obj(cand)
+        if obj is _MISS:
+            continue
+        got = _get_path(obj, container)
+        if not isinstance(got, list):
+            continue
+        for e in got:
+            g = e.get(leaf) if (leaf and isinstance(e, dict)) else (
+                e if not leaf else _MISS)
+            if isinstance(g, bool) or _as_num(g) is None:
+                continue
+            out.append(g)
+    return out
+
 
 def _unresolvable_refs(refs, state):
     """建单前核对每一条证据引用是否真的指得到东西。返回问题列表，空 = 全部可解析。
@@ -929,8 +971,16 @@ def _verify_quote(c, text, quote, by_tool, stats, blocked, misquoted, fails=None
     "给程序分类的记录"。两处必须是同一次决定——所以统一走 _fail()，
     而不是在两个地方各写一遍。
     """
-    def _fail(code, msg):
-        misquoted.append(msg)
+    def _fail(code, msg, soft=False):
+        """记一条失败。soft=True 只进明细（fails），不进 misquoted。
+
+        分工：misquoted 是"会否决 pass"的那一栏，只装硬类（值真不在任何候选、
+        字段取不到、格式错）。软类（值对、定位偏）必须能被读到，但不能否决——
+        否则同一个正确答案，多写一句出处就红、不写就绿（M2 的 2255/2333 两轮就是这么分的）。
+        软类走 fails 明细，由 eval 端单列成 cite_locate_off，不进 semantic_ok。
+        """
+        if not soft:
+            misquoted.append(msg)
         if fails is not None:
             fails.append({"code": code, "note": msg})
 
@@ -1092,8 +1142,16 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
     明细列表不一样：每项 {code, note}，加一类失败只是多一种 code，读的人不用改。
     两处必须同一次决定，所以走 _fail()，不在两个地方各写一遍。
     """
-    def _fail(code, msg):
-        misquoted.append(msg)
+    def _fail(code, msg, soft=False):
+        """记一条失败。soft=True 只进明细（fails），不进 misquoted。
+
+        分工：misquoted 是"会否决 pass"的那一栏，只装硬类（值真不在任何候选、
+        字段取不到、格式错）。软类（值对、定位偏）必须能被读到，但不能否决——
+        否则同一个正确答案，多写一句出处就红、不写就绿（M2 的 2255/2333 两轮就是这么分的）。
+        软类走 fails 明细，由 eval 端单列成 cite_locate_off，不进 semantic_ok。
+        """
+        if not soft:
+            misquoted.append(msg)
         if fails is not None:
             fails.append({"code": code, "note": msg})
 
@@ -1423,6 +1481,23 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                 )
             else:
                 stats["path_bad"] += 1
+                # 先问一句：这个值是不是就在同一容器的**别的记录**里？
+                # 是的话，它不是编的，是下标指错了行——M2 写 batch[9].rate 指
+                # batch[8] 的 6.67%、A1 写 groups[7] 指 groups[6]，都是这一形状。
+                # 判据以前把两者压成同一个 value_mismatch（"候选值 0.1667 都不是 6.67%"），
+                # 于是"答对了但出处差一格"和"凭空编一个数"在报告上是同一行。
+                # 拆开的依据是 Anthropic 的 grader 分层（partial credit）：一个组件
+                # 的部分失误不该把整条判成 0，但必须留下痕迹，不能消失。
+                sibs = _sibling_values(cands, path)
+                if sibs and any(_value_match(v, g, unit) for g in sibs):
+                    # 不设 stats 键（cite_stats 有 key 预算，读方按 cite_fail 的
+                    # code 数）；path_bad 照旧 +1，所以 cite_rate 会跟着掉。
+                    _fail(
+                        "cite_locate_off",
+                        f"{text}（值 {v}{unit} 出现在 {tool}#{path} 的同级记录里，"
+                        f"但不在所指那一行）：值对、定位偏，不计入否决",
+                        soft=True)
+                    continue
                 # 只报 hits[0] 会把"下标写错"读成"编数"：A1 引 groups[7] 想指 11-14
                 # （那个在 groups[6]），但第一个候选数组的第 7 项恰好是另一天的 0.0，
                 # 报出来就是"字段值 0.0 ≠ 17.65%"——看起来像无中生有。

@@ -69,6 +69,7 @@ if not ref:
 | 夹具指纹 | `eval/fixtures_build.py`（不带 `--write`）先报「0 处不一致、grader_hash 换代」→ `--write` 只动头两行（`5dd93a47e574` → `c3072e0b22ba`、`approved_at` 2026-12-02 → 2026-12-03）。**没有任何一条期望值被反填** |
 | 术语表 / 摘要键 | `test_metrics_glossary` 抓出 `blocked_absent_n` 未登记 → 补 cn/how/unit/note 后转绿 |
 | 键预算 | `CiteStatsKeyBudgetTest.LIMIT` 32 → 33，注释里答了「谁读它」 |
+| 全仓闸 + CI | `check_docs` 三节 0 红（`ledger_status` 认下 D-50 的「已做 + 日期」，没让这条落成只写在提交里的口头账）；`check_readme_numbers` 一致——**这次是它先红的**：根 README 的「1149 条全绿」「341 条护栏单测」与 `ci.yml` 两处 1149 全部对不上，改到 1156 / 344 才转绿；`check_repo_hygiene` 干净（644 个文件）；`check_criteria` 19/19；`check_verdict` 44/44；`audit_gates` 每闸都有非零出口；`prove_gates` 19/19（控制组绿、弄坏后红、红在预期那处）；CI `47049187847` 三个 job 全绿（docs 13 s / contract 32 s / criteria-mutants 2m10s） |
 
 ## 六、未验证（写明，别读成做完了）
 

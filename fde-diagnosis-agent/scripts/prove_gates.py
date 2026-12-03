@@ -286,12 +286,12 @@ def mut_axis_whitelist_reason_blank(root: Path) -> list[str]:
     """把白名单里一条理由清空——"懒得写"是白名单腐化的起点。
 
     判据 2 守的只有「非空」，拦不住「写得漂亮但不对」。这个上限写在
-    check_axis_completeness.py 的局限里；但「连写都不写」必须拦。
+    check_eval.py 的 axis_completeness 节的局限里；但「连写都不写」必须拦。
     """
-    p = root / "fde-diagnosis-agent" / "scripts" / "check_axis_completeness.py"
+    p = root / "fde-diagnosis-agent" / "scripts" / "check_eval.py"
     _mutate_text(p, r'"app/ds/base\.py":\n(?:        "[^"]*",?\n)+',
                  '"app/ds/base.py": "",\n', "清空白名单理由")
-    return ["fde-diagnosis-agent/scripts/check_axis_completeness.py"]
+    return ["fde-diagnosis-agent/scripts/check_eval.py"]
 
 
 def mut_axis_whitelist_phantom(root: Path) -> list[str]:
@@ -300,11 +300,11 @@ def mut_axis_whitelist_phantom(root: Path) -> list[str]:
     判据 3 守的是"白名单不许当仓库"：进了白名单的文件必须真的在评测链上，
     否则它挡住的是一条不存在的路径，而真正的漏项仍在链上没人管。
     """
-    p = root / "fde-diagnosis-agent" / "scripts" / "check_axis_completeness.py"
+    p = root / "fde-diagnosis-agent" / "scripts" / "check_eval.py"
     _mutate_text(p, r"(OFF_AXIS = \{\n)",
                  lambda m: m.group(1) + '    "app/ghost.py": "永远不用，先记着",\n',
                  "白名单加一条不存在的路径")
-    return ["fde-diagnosis-agent/scripts/check_axis_completeness.py"]
+    return ["fde-diagnosis-agent/scripts/check_eval.py"]
 
 
 def mut_ledger_status_flip(root: Path) -> list[str]:
@@ -320,6 +320,20 @@ def mut_ledger_status_flip(root: Path) -> list[str]:
     _mutate_text(p, r"\| 状态 \| \*\*已修（2026-12-02，`cd79bc9`）\*\*",
                  "| 状态 | **未做**", "已修条目的状态行翻回未做")
     return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+
+
+def mut_summary_drops_injection(root: Path) -> list[str]:
+    """让 `_plan_notes` 不再把跨轮摘要写进提示。
+
+    summary 这条闸到 2026-12-03 才第一次真正跑通：在此之前它的调用点还停在被测函数
+    的旧签名上（`used=[]` 喂给一个收 int 的参数），每次都崩在 TypeError。
+    一条从没红过的闸和一条不存在的闸，在"它到底能不能拦住"这句话上没有区别，
+    所以这里补它的第一次反证。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "graph" / "compose.py"
+    _mutate_text(p, r'notes\.append\("\[前几轮发生了什么\]\\n" \+ summary\)',
+                 'pass  # 变异：摘要不再进提示', "摘要不再注入 prompt")
+    return ["fde-diagnosis-agent/app/graph/compose.py"]
 
 
 def _mutate_broken(root: Path) -> list[str]:
@@ -354,8 +368,8 @@ TABLE = [
     },
     {
         "name": "dual_rulers",
-        "gate": "fde-diagnosis-agent/scripts/check_dual_rulers.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "dual_rulers"],
         "touch": "mut_dual_ruler_reinstate",
         "stdout": "两把尺子",
         "why": "把 DOC-113 撤掉的措辞尺注回 I3：重复判据必须被点名",
@@ -370,8 +384,8 @@ TABLE = [
     },
     {
         "name": "render_contract",
-        "gate": "fde-diagnosis-agent/scripts/check_render_contract.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "render_contract"],
         "touch": "mut_render_items_dropped",
         "stdout": "没落进正文",
         "why": "渲染层丢掉 items：A4 那一轮的形态，正文缺内容必须被点名",
@@ -394,64 +408,64 @@ TABLE = [
     },
     {
         "name": "graph_topology",
-        "gate": "fde-diagnosis-agent/scripts/check_graph_topology.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "graph_topology"],
         "touch": "mut_topology_dead_key",
         "stdout": "死键",
         "why": "ROUTE_PLAN 加回 finalize 死键：D-7 上一轮遗留的形态，声明与实现分叉必须当场红",
     },
     {
         "name": "axis_boundary",
-        "gate": "fde-diagnosis-agent/scripts/check_axis_boundary.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "axis_boundary"],
         "touch": "mut_axis_boundary_registry_back",
         "stdout": "不变量3",
         "why": "把判据字面量登记册加回尺子轴：D-27 的形态，不参与 judge() 的账本混进 grader_hash",
     },
     {
         "name": "state_fields_new",
-        "gate": "fde-diagnosis-agent/scripts/check_state_fields.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "state_fields"],
         "touch": "mut_state_field_unregistered",
         "stdout": "probe_unregistered",
         "why": "往 State 加一个四处都没登记的字段：字段归属闸必须当场点名",
     },
     {
         "name": "state_fields_unwritten",
-        "gate": "fde-diagnosis-agent/scripts/check_state_fields.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "state_fields"],
         "touch": "mut_understand_drops_key",
         "stdout": "没有这个键",
         "why": "understand 不再写 intent_conf：登记了却没写，判据 4 必须红",
     },
     {
         "name": "state_fields_dup",
-        "gate": "fde-diagnosis-agent/scripts/check_state_fields.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "state_fields"],
         "touch": "mut_state_field_dup_owner",
         "stdout": "一个字段两个归属",
         "why": "reset 表里也塞进 device_id：两个机制都在管同一字段，判据 2 必须红",
     },
     {
         "name": "axis_completeness_d4",
-        "gate": "fde-diagnosis-agent/scripts/check_axis_completeness.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "axis_completeness"],
         "touch": "mut_axis_completeness_d40_back",
         "stdout": "不变量1",
         "why": "把 mock_qms/server.py 从行为轴删掉：D-4 没修的状态，链上文件无归属必须红",
     },
     {
         "name": "axis_completeness_reason",
-        "gate": "fde-diagnosis-agent/scripts/check_axis_completeness.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "axis_completeness"],
         "touch": "mut_axis_whitelist_reason_blank",
         "stdout": "不变量2",
         "why": "清空白名单里的理由：白名单不许空着进",
     },
     {
         "name": "axis_completeness_phantom",
-        "gate": "fde-diagnosis-agent/scripts/check_axis_completeness.py",
-        "args": [],
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "axis_completeness"],
         "touch": "mut_axis_whitelist_phantom",
         "stdout": "不变量3",
         "why": "往白名单塞一条不存在的路径：白名单不许变成垃圾桶",
@@ -489,6 +503,14 @@ TABLE = [
         # tests/test_repo_hygiene.py 里喂假 ls-files 输出。
         "allow_control_rc": 3,
     },
+    {
+        "name": "summary_drops_injection",
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "summary"],
+        "touch": "mut_summary_drops_injection",
+        "stdout": "摘要没有进 prompt",
+        "why": "摘要不再注入提示：这条闸 2026-12-03 前一直崩在调用点过期，从没红过一次",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -522,6 +544,7 @@ def mut_hygiene_secret(root: Path) -> list[str]:
 
 _MUTATORS = {
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
+    "mut_summary_drops_injection": mut_summary_drops_injection,
     "mut_readme_unit_tests": mut_readme_unit_tests,
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,

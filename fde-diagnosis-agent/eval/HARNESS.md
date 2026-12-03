@@ -130,7 +130,7 @@
 
 | 域 | 入口数 | 现有脚本 | 收成一个入口后 |
 |---|---|---|---|
-| D1 评测内核与轴 | 11 | `axis_boundary`、`axis_completeness`、`dual_rulers`、`criterion_bindings`、`criteria_mutants`、`state_fields`、`graph_topology`、`idempotency`、`ctx`、`summary`、`render_contract` | `check_eval.py`（11 个 section） |
+| D1 评测内核与轴 | 11 | `axis_boundary`、`axis_completeness`、`dual_rulers`、`criterion_bindings`、`criteria_mutants`、`state_fields`、`graph_topology`、`idempotency`、`ctx`、`summary`、`render_contract` | `check_eval.py`（11 个 section）——**已完成，2026-12-03** |
 | D2 结构与字段契约 | 12 | `data_contract`、`db_floor`、`defect_fields`、`ref_integrity`、`seed_coverage`、`source_schema`、`source_values`、`station_contract`、`status_policy`、`freshness`、`facts`、`alarm_ack` | `check_schema.py`（12 个 section）——**已完成，2026-12-03** |
 | D3 数据同步 | 4 | `ds_delete`、`ds_incremental`、`ds_matrix`、`ds_parity` | `check_sync.py`（4 个 section）——**已完成，2026-12-03** |
 | D4 文档与账本 | 3 | `docs_index`、`doc_refs`、`ledger_status` | `check_docs.py`（3 个 section）——**已完成，2026-12-02** |
@@ -156,6 +156,7 @@
 | `check_ds_matrix.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/data_health.py` |
 | `check_ds_parity.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/parity_selftest.py`（`PARITY` 子进程路径） |
 | D2 十二壳：`check_data_contract` / `check_db_floor` / `check_defect_fields` / `check_ref_integrity` / `check_seed_coverage` / `check_source_schema` / `check_source_values` / `check_station_contract` / `check_status_policy` / `check_freshness` / `check_facts` / `check_alarm_ack` | 2026-12-03（批 C） | **2026-12-17** | 库 import：`data_health`（data_contract / facts）、`raise_remediation` 与 `verify_station_governance`（station_contract）、`verify_unsupported`（status_policy）、`check_sync`（data_contract）、`eval/run_eval.py`（`from check_seed_coverage import check`）；子进程：`collect_issues`、`patrol`、`verify_switch`、`verify_defect_fields`、`verify_ref_integrity`、`probe_red`、`demo_closeout`、`verify_k5_fold`；单测：`test_guardrails` 与各判据模块自己的测试 |
+| D1 十一壳：`check_axis_boundary` / `check_axis_completeness` / `check_dual_rulers` / `check_criterion_bindings` / `check_criteria_mutants` / `check_state_fields` / `check_graph_topology` / `check_idempotency` / `check_ctx` / `check_summary` / `check_render_contract` | 2026-12-03（批 D） | **2026-12-17** | `ci.yml` 六个步骤（graph_topology / axis_boundary / state_fields / axis_completeness / dual_rulers / render_contract）；7 个测试模块（`test_axis_boundary` / `test_axis_completeness` / `test_meta_selfproof` / `test_state_fields` / `test_graph_topology` / `test_gate_rules`（`check_ctx`）/ `test_criterion_bindings`（按路径 importlib））；`README.md` 命令表；`audit_gates.py` 头 docstring 的反证举例。**`prove_gates.py` 不在清单里**——批 D 已把 11 条 gate 路径改指新入口，退役时不用再动 |
 
 **退役清单（五步，缺一步不算退役）**
 
@@ -169,7 +170,7 @@
 
 **为什么值得做，与代价**
 
-- 收益：入口 32 → 6（途中新加过闸，峰值 51；批 A/B/C 之后是 37），样板代码与"这闸到底在管什么"的辨认成本下降；新断言进 section，不再新建脚本。
+- 收益：入口 32 → 6（途中新加过闸，峰值 51；批 A/B/C/D 之后是 **37 → 27**），样板代码与"这闸到底在管什么"的辨认成本下降；新断言进 section，不再新建脚本。
 - 代价：`prove_gates.py` 的 18 条变异行有些会改脚本名或行号，合并时必须同步；合并后必须重跑 18/18，否则等于把"闸会红"这件事弄丢一半。
 - **不动任何轴**：`scripts/**` 不在 `code/seed/grader/cases` 任何一根指纹里，所以收口**不需要重跑基线**。这是它值得先做的原因。
 
@@ -213,6 +214,26 @@
 - **顺带修的真错（薄壳化的通用副作用）**：两份文档里 `check_facts.py:63`、`check_data_contract.py:257-260` 这种「文件:行号」指针，在文件被压成 32/34 行的壳之后全部越界，`doc_refs` 当场红。这不是文档错，是**改文件长度会打断所有指向它的行号引用**——合并的代价不只在被合并的文件里，还在引用它的文档里。修法：活指针改指 `check_schema.py` 的真实行号（facts 那条）；已经修掉的旧代码不再给行号，只留文件名与去向（data_contract 的 B11 段）。
 - 代价：仍然 **零重跑**（`scripts/**` 不在任一指纹，基线 `report_20261202_2333_45a3c8b.json` 与四轴未动）。行数：`check_schema.py` 3639 + 12 个壳 453 = 4092，原十二份 3345（+747，主要是壳的说明与分发层）。真入口 **48 → 37**（12 壳不计），薄壳 7 → 19。单测 1111 → **1124**，`prove_gates` 仍 **18/18**，`parity_selftest` 0→1→0，九道静态闸全 0，`check_criteria` 19/19、`check_verdict` 44/44、`criteria_mutants` 13/13 全杀。
 - **没做的事，写在这里免得被读成做了**：十二节**仍不在 `ci.yml` 里**（CI 只跑 `check_docs.py`；这十二节要 sandbox 与 client 两个库、还分 `postgres` 与 `ro_reader` 两种角色），所以它们仍是"手动跑"；十二节各自的判据仍没有一次"被弄红"的带库变异证据，属 `audit_gates` 的「需环境，未证」清单。
+
+
+**批 D 落地记录（2026-12-03）**
+
+- `scripts/check_eval.py` 新建：十一节，顺序 `axis_boundary → axis_completeness → dual_rulers → state_fields → graph_topology → render_contract → summary → criterion_bindings → criteria_mutants → ctx → idempotency`（免费的在前，要库/要模型/慢的在后）。判据**逐字搬移**，十一份 2319 行 → 聚合文件 2481 行 + 十一壳 325 行。
+- **三档，不是一个默认**：默认跑九节（2.8 s），`--full` 让 `criteria_mutants` 全跑（272 s），`--with-model` 加 `ctx` / `idempotency`。理由写进文件头：`ctx` 是两跑协议（首跑必无上一进程的 thread，按「跳过≠通过」必退 1）、`idempotency` 要 8010 + 模型密钥 + 两次全量。**把它们放进默认档，「一键跑全」就默认必红且花钱——红不再有信息量。** 默认档的口径是「每个 push 都愿意跑一遍」。批 C 之所以能默认全跑，是因为那十二节 5 秒且无副作用；这条差别不是口味。
+- **本批唯一改到「读法」的地方是 `CODE_MAP`**：`criterion_bindings` 的契约是 `0 对得上 / 2 判据字面量已失效（红）/ 3 连不上库（未看守）`。它的 2 是红，和聚合层的 2（没测成）撞车；直接取 max 会把「判据失效」报成「没跑成」——正是批 C 花力气分开的那件事。所以给聚合层一张表，只登记这一个例外，**脚本出口一个字节没改**：改它的契约要动它自己的文档与调用方。
+- **`--only` 撞名用 `--` 解决**：`criteria_mutants` 自带 `--only group`，与聚合层的 `--only <节>` 同名。规则是节自己的同名参数写在 `--` 之后；聚合层见到两个 `--only` 直接退 2 并提示写法——猜一个当分节参数，另一节就静默不跑。
+- **三个不吃参数的节**（`summary` / `render_contract` / `ctx`）加适配层，**见到参数就退 2**，不静默吞。批 C 的 `db_floor` 是反过来的（把 argv 塞回 `sys.argv`），因为那节自己有 argparse；这三节没有，吞掉就是「接收后忽略」。
+- **证明方式回到 IDENTICAL**：九节是纯函数/纯文件，输出稳定，所以原始副本 / 薄壳 / 聚合入口**三方逐行一致**（1/1/1、4/4/4、7/7/7、39/39/39 行……）。只有两处有意不一致，都记在下面。
+- **两处存量红，性质完全不同，都在批 D 之前就红**：
+  - `summary` 是**假红（闸自己坏）**：`_plan_notes(state, used)` 的 `used` 早改成 int（`nodes.py:678` 传 `state.get("steps", 0)`），而 `check_summary.py` 还在用老接口——state 里塞 `"steps": 9`（僵尸字段，`_plan_notes` 根本不读）、实参传 `used=[]`，于是 `MAX_STEPS - []` 抛 TypeError。它**从没跑到过断言**。修法一个字（`used=9`），修完输出 20 轮累积到 cap=8、注入 1506 字符、窗口 41 条→5 条，全是真断言。**修完它会变绿，所以同批给它补了第一条反证**（`prove_gates` 新增 `summary_drops_injection`）。
+  - `criterion_bindings` 是**真红（判据抓对了）**：库里 CX-104 的四个标定时点比种子**早一天**（库里 `08-29/10-07/11-12/11-24`，种子 `08-30/10-08/11-13/11-25`），四点同时平移 = 种子时间轴改过而库没重放。它红得对。**没修**：重放种子会改 `fde_sandbox`，记成独立待办（D-49 残余）。所以默认整跑的 1 红是它，不是入口坏了。
+- **薄壳化会拖慢只读闸，所以重依赖懒导入**：实测 `import app.graph.*` 3.3 s、`import psycopg` 0.5 s（是 `import psycopg` 而不是 `from psycopg.rows` —— 前者 `node.module` 是 None，第一版按 module 判重果然漏了它，`--only axis_boundary` 从 0.28 s 变 0.76 s 才发现）。做法是四节各带一个 `_boot_<节>()`，`global` 灌名后再用。现在 `--only axis_boundary` 0.40 s。
+- **`audit_gates` 的「可执行反证」从 11/37 变 6/27，不是证据变少**：11 条 D1 变异现在都打在 `check_eval.py` 这一个文件上，而这个指标按**文件**算。真跑验证过：删掉 `summary_drops_injection` 那一行，6/27 纹丝不动；换成删掉「只有它一条」的 `hygiene_secret_in_tree`，才变 5/27。这条坑已写进 `audit_gates` 头 docstring。
+- `prove_gates.py`：11 条 gate 路径改 `check_eval.py` + `--only <节>`；两个变异（清空白名单理由 / 塞不存在的路径）改为改 `check_eval.py` 的源码（正则原样命中，因为代码是逐字搬的）；新增 `summary_drops_injection`。**19/19 全绿，53 s**。
+- `audit_gates.py` 头 docstring 的举例换成 `check_repo_hygiene.py` 并在它身上重跑：裸 `sys.exit()` → 「有非零出口 26/27」并点名；整行删掉 → 「第 229 行: expected an indented block」。原来举的 `check_summary.py` 已是薄壳，那句反证跑不出来了。
+- 新增 `tests/test_check_eval_entry.py` 25 条：四条码、`None` 记 0、红压过没测成与拒跑、`--only` 透传与等号形式、未知节 2、异常算没测成、重复 `--only` 报 2、`CODE_MAP` 只登记一节且 3 不被映射、默认档不跑两节而 `--with-model` 跑、`criteria_mutants` 默认 `--verify-anchors` 而 `--full` 不注入、`--` 透传节自己的 `--only`、`_no_args` 拒参数。
+- 代价：仍然 **零重跑**（`scripts/**` 不在任一指纹，基线 `report_20261202_2333_45a3c8b.json` 与四轴未动）。真入口 **37 → 27**，薄壳 19 → 30；单测 1124 → **1149**。
+- **没做的事，写在这里免得被读成做了**：① 十一节仍不在 `ci.yml`（CI 跑的是六个薄壳，走的是同一份判据，但当薄壳 12-17 退役后要改指 `check_eval.py --only <节>`）；② `--full`（272 s）与 `--with-model` 只有单测层的证据，**整跑留给谷时**，本轮没跑；③ `criterion_bindings` 那条真红没修（重放种子要动库）；④ `ctx` 的跨进程恢复仍是两跑协议，单跑必红，这一条没人能替它消掉。
 
 ---
 

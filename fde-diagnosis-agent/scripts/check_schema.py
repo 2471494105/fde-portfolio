@@ -2370,10 +2370,15 @@ CASES = [
         "block",
     ),
     (
+        # 2026-12-03 修：原来用自造键 `k-101-light`，而库里没有这个键，唯一索引
+        # `work_orders_open_key`（schema.sql:136，`WHERE status = '待处理'`）根本没被触发，
+        # 于是「没拦住」——**它测的不是它声称要测的东西**。
+        # 改成一条语句插两行同键：约束在语句内触发，不需要前置状态。
         "同一幂等键再建一张待处理单",
         "INSERT INTO work_orders (order_id, device_id, root_cause, root_cause_code, severity, actions,"
         " evidence_refs, idempotency_key, status, assignee_group)"
-        " VALUES ('WO-SB-999','CX-101','x','light','low','x','[]','k-101-light','待处理','设备科')",
+        " VALUES ('WO-SB-999','CX-101','x','light','low','x','[]','k-dup-open','待处理','设备科'),"
+        " ('WO-SB-1000','CX-101','x','light','low','x','[]','k-dup-open','待处理','设备科')",
         "block",
     ),
     (
@@ -2406,8 +2411,12 @@ CASES = [
         "pass",
     ),
     (
+        # 2026-12-03 修：`code='E1001'` 在 alarms 里不存在，FK 先把它拦住
+        # （ForeignKeyViolation），于是这条探针证明的是「未知告警码会被拦」，
+        # 不是「未来时间不会被拦」——同一个错：**两条约束混在一条探针里**。
+        # 换成库里真实存在的 code（E-101），这条才只测时间。
         "告警记录时间在 2099 年",
-        "INSERT INTO alarm_events (ts, device_id, code) VALUES ('2099-01-01 00:00:00','CX-101','E1001')",
+        "INSERT INTO alarm_events (ts, device_id, code) VALUES ('2099-01-01 00:00:00','CX-101','E-101')",
         "pass",
     ),
     (

@@ -11,6 +11,7 @@ nodes → compose → io → policy，反方向的 import 一律视为设计错�
 import json
 import re
 import time
+from datetime import datetime, timedelta
 
 from openai import OpenAI
 
@@ -90,6 +91,10 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
 7. 用户陈述的事实（工位数量、设备型号、批次号、阈值、周期）如果与工具返回不一致，
    必须在回答里明确指出"你说的是 A，工具显示是 B"，不要沿用用户的说法往下推理。
    用户给的前提可能是错的，顺着错前提得出的结论比说"不知道"更糟。
+   时间范围也是用户给的前提：用户说了「最近一周」「近三天」，就按那个范围查，不要自行放宽。
+   范围内样本太少，就在结论里写明「样本不足」和实际条数，不要用更长的时间窗代替用户问的那一段。
+   实测反例：用户问 CX-103「最近一周」为什么挑划痕，模型改用 30.9 天的窗口下结论——
+   窗口换了，回答的就不是用户问的那个问题。
 8. 但"指出不一致"不等于"拒绝执行"。用户明确要求某个动作（建单、派工）且根因已经明确时，
    就执行；有疑点的参数在结论里标出来让用户定，不要替用户决定"这事我不做"。
    你是助手，不是审批人。
@@ -798,6 +803,83 @@ def route_after_plan(state):
     if int(state.get("plan_retry") or 0) == 0 and _pending_call(last.get("content")):
         return "plan"
     return "check"
+
+# 用户原话里的时间范围 → 天数。只认「最近/近 + 数量 + 单位」这一种写法。
+# 依据（2026-12-03）：27 条用例里带时间范围的只有两条——A4「最近一周」、H2「最近一个月」，
+#   都是这种写法。数量只列到十，与用例口径一致。
+# 换算：周 / 星期 = 7 天；个月 / 月按 30 天计（取整月下限，宁可把上限算小也不放宽）。
+# 失效条件：出现「这两周」「从上个月起」「9 月以来」等写法时匹配不到，返回 None，
+#   护栏按"用户没说范围"处理、静默不触发——只会漏拦，不会误拦；要支持新写法先补这张表。
+_CN_NUM = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5,
+           "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+_USER_WINDOW = re.compile(
+    r"(最近|近)\s*(\d+|[一二两三四五六七八九十])\s*(天|日|周|星期|个月|月)")
+
+
+def _user_window(text):
+    """返回 (原话片段, 天数)；用户没说这种范围时返回 None。"""
+    m = _USER_WINDOW.search(str(text or ""))
+    if not m:
+        return None
+    num = m.group(2)
+    n = int(num) if num.isdigit() else _CN_NUM[num]
+    unit = m.group(3)
+    days = n * (7 if unit in ("周", "星期") else 30 if unit in ("个月", "月") else 1)
+    return m.group(0), days
+
+
+def _window_issue(state):
+    """用户给了时间范围，但本轮没有任何一次查询落在该范围内。
+
+    返回 (原话片段, 上限天数, 最短的那次窗口)；不构成问题时返回 None。
+    "最短的那次窗口" 是 (天数, 工具给的口径声明, 该次查询的 time_to 文本)。
+
+    起因（2026-12-03，A4）：用户问「最近一周」，模型把窗口设成 30.9 天；工具返回里
+    window_days 就写着 30.9，模型照抄进结论却没有回头。规则只写在 prompt 里不够——
+    这里用程序把它变成一条确定性的检查，再借现有回环把改法喂回去。
+
+    判定口径与评测端 window_too_wide 一致（run_eval._evidence_windows：整轮得有一个
+    ≤ 上限的窗口）：有任意一次调用落在范围内就算过，另调的长窗口留给 review_flags。
+    读取位置也与它一致：window_days 在合并返回的 defect 块里，不在最外层——
+    第一版写错了这一层，护栏在真实运行里从不触发，而单测用的是扁平夹具，没能拦住。
+    只看 inspect_device：27 条用例里只有它返回 window_days。
+    失效条件：别的工具也开始返回 window_days 时要加进这里；评测端口径一改，这里必须同步；
+    返回被截断、defect 块缺失时读不到窗口，按"不触发"处理（漏拦，不误拦）。
+    """
+    uw = _user_window(state.get("user_msg"))
+    if uw is None:
+        return None
+    phrase, limit = uw
+    wins = []
+    for e in _visible_evidence(state):
+        if e.get("tool") != "inspect_device":
+            continue
+        obj = claims._load_obj(e)
+        blk = obj.get("defect") if isinstance(obj, dict) else None
+        if not isinstance(blk, dict):
+            continue
+        d = blk.get("window_days")
+        if isinstance(d, (int, float)) and not isinstance(d, bool):
+            wins.append((float(d), str(blk.get("window_declare") or ""),
+                         str(blk.get("time_to") or "")))
+    if not wins or min(w[0] for w in wins) <= limit:
+        return None
+    return phrase, limit, min(wins, key=lambda w: w[0])
+
+
+def _time_from_hint(time_to, limit):
+    """按"数据截止时间往回推上限天数"给出可直接填的 time_from；算不出来返回 None。
+
+    为什么要给具体值：只说"不超过 7 天"时，模型会按日期边界设成 11-24 00:00，
+    而数据截止在 12-01 22:26，实际窗口 7.9 天，仍然超限（2026-12-03 实测）。
+    前提是 time_to 是工具返回的"实际生效上界"，与 inspect.py 的 window_days 同源。
+    """
+    try:
+        return (datetime.fromisoformat(time_to) - timedelta(days=limit)).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+
+
 MAX_CHECK_RETRY = 1
 def check(state):
     """交出结论前的自查：把"哪条规则、为什么失败"回喂，让模型自己改一次。
@@ -835,6 +917,7 @@ def check(state):
     blocked, misquoted = [], []
     stats = _new_stats()
     _verify_claims(doc, used, stats, blocked, misquoted)
+    win_bad = _window_issue(state)
 
     # 回环过一次后的趋势判据：不许拿 null 换通过。
     # 指错的 ref 全改成 null，misquoted 清零，但那些数从"指错了"变成"没指"——
@@ -846,6 +929,10 @@ def check(state):
             notes.append(
                 f"回环后未溯源数字从 {unsourced0} 条涨到 {stats['unsourced']} 条："
                 f"把指错的 ref 改成 null 不是修正，是把引用问题换成了没引用")
+        if win_bad:
+            notes.append(
+                f"回环后时间窗口仍超出用户所说范围「{win_bad[0]}」（上限 {win_bad[1]} 天，"
+                f"最短的一次是 {win_bad[2][0]} 天）：模型没有按用户口径重查")
         return {"check_action": "pass", "check_retry": retry,
                 "check_notes": notes, "check_unsourced0": unsourced0,
                 "check_ev": len(used)}
@@ -853,7 +940,7 @@ def check(state):
     # 建单回执：建成功却没在结论里写单号 → 和引用错误走同一条回喂，不另造机制。
     wo_missing = [oid for oid in _created_order_ids(used) if oid not in final_text]
 
-    if not misquoted and not wo_missing:
+    if not misquoted and not wo_missing and not win_bad:
         return {"check_action": "pass", "check_retry": retry,
                 "check_notes": notes, "check_unsourced0": stats["unsourced"],
                 "check_ev": len(used)}
@@ -884,6 +971,22 @@ def check(state):
             "请补一条明确的回执，把单号原样写进 advice（例如「已建单 "
             f"{wo_missing[0]}，可在系统按单号查进度」）。"
             "只写「已建单」不够，必须出现单号本身。"
+        )
+    if win_bad:
+        phrase, limit, (days, declare, time_to) = win_bad
+        hint = _time_from_hint(time_to, limit)
+        parts.append(
+            f"[时间窗口超出用户所说范围]\n用户问的是「{phrase}」（不超过 {limit} 天），"
+            f"但你这次 inspect_device 实际生效的窗口是 {days} 天"
+            + (f"（{declare}）" if declare else "")
+            + f"，没有任何一次查询落在用户说的范围内——换窗口回答的不是用户问的问题。\n"
+            "请按用户的范围重新调用 inspect_device，再基于新的返回重写结论："
+            + (f"把 time_from 设为 {hint}（按数据截止时间往回推 {limit} 天；"
+               f"按日期边界设会多出小半天，仍然超限），不要传 time_to。"
+               if hint else f"使返回里的 window_days 不超过 {limit}。")
+            + "\n如果这段时间内样本太少，就在结论里写明「样本不足」和实际条数，"
+            "不要用更长的时间窗代替用户问的那一段；确需长窗口作对照可以另调一次，"
+            "但结论的主口径必须落在用户说的范围内。"
         )
     feedback = "[自查未通过]\n" + "\n\n".join(parts)
     return {

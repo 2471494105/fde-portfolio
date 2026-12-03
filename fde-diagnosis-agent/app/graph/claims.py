@@ -276,7 +276,14 @@ def _sibling_values(cands, path):
 #   work_order.orders → `order_id`
 # 失效条件：新增数组用了别的字段名（如 `batch_no`、`sensor_id`），这里就拿不到身份，
 #   只是少一句"正确写法"的提示，判档不受影响——所以它是提示表，不是判据。
-_ID_KEYS = ("key", "ts", "batch", "station", "order_id", "id", "wo_id", "device_id")
+#   2026-12-03（D3）：加 `section` / `source`，给 check_doc_conflict 的 conflicts 数组用——
+#   它没有上面任何一个字段，T1 的 2 条引用只能退回 conflicts[2] / [3]。
+#   section 排在 source 前面：T1 快照里 4 条记录的 section 各不相同，
+#   而 source 有两条同为「现场调试记录 2026-09」；_record_id 只认唯一键，
+#   所以先试 section 才给得出写法，先试 source 会被判重复而落到下一条。
+#   失效条件：出现两条 section 相同的冲突记录时，这两条都拿不到身份键（回到旧行为，不影响判档）。
+_ID_KEYS = ("key", "ts", "batch", "station", "order_id", "id", "wo_id", "device_id",
+            "section", "source")
 
 
 def _record_id(entry, array):

@@ -186,6 +186,21 @@ class ContentKeyIdentityTest(unittest.TestCase):
         self.assertEqual(claims.path_with_id("a[0].b[1].c", ("ts", "x")),
                          "a{ts=x}.b[1].c")
 
+    def test_record_id_covers_doc_conflicts(self):
+        # D3（2026-12-03）：conflicts 没有 key/ts/batch，T1 的 2 条引用只能退回 conflicts[2]/[3]。
+        # 形状抄自 T1 快照：section 四条各不相同，source 有两条重复。
+        arr = [{"source": "CV-X系列视觉检测系统操作手册（厂商版·摘录）", "section": "3.2 光源亮度设定", "value": 80},
+               {"source": "视觉检测作业指导书 WI-QC-015", "section": "2.1 光源亮度设定", "value": 65},
+               {"source": "现场调试记录 2026-09", "section": "2026-09-15 夜班误判处置", "value": 80},
+               {"source": "现场调试记录 2026-09", "section": "2026-10-20 光源二次调整", "value": 65}]
+        self.assertEqual(claims._record_id(arr[2], arr), ("section", "2026-09-15 夜班误判处置"))
+        self.assertEqual(claims.path_with_id("check_doc_conflict#conflicts[2].value",
+                                             claims._record_id(arr[2], arr)),
+                         "check_doc_conflict#conflicts{section=2026-09-15 夜班误判处置}.value")
+        # section 也重复时给不出唯一身份，不能硬推一个会指到两条的写法
+        self.assertIsNone(claims._record_id({"section": "同一条", "source": "同一条"}, [
+            {"section": "同一条", "source": "同一条"}, {"section": "同一条", "source": "同一条"}]))
+
     def test_sibling_hits_unique_one(self):
         cands = [{"result": json.dumps({"groups": self.GROUPS}, ensure_ascii=False)}]
         recs = claims._sibling_hits(cands, "groups[2].rate", 50.62, "%")

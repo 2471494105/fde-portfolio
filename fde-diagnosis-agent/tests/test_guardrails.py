@@ -1864,6 +1864,108 @@ class CheckLoopTest(unittest.TestCase):
         self.assertTrue(any("不是修正" in m for m in res["misquoted"]))
 
 
+class WindowGuardTest(unittest.TestCase):
+    """用户给了时间范围，本轮却没有任何一次查询落在范围内 → 回环并把改法喂回去。
+
+    起因（2026-12-03，A4）：用户问「最近一周」，模型设了 30.9 天的窗口；
+    工具返回里 window_days 就写着 30.9，模型照抄进结论却没有回头。
+    规则写在 prompt 里只是软约束（改完后两轮全量仍超窗），这里补一道确定性检查。
+
+    五条必须成立：
+      一、用户没说范围，或说的范围写法不认识 → 不触发（只会漏拦，不会误拦）
+      二、所有查询都超范围 → 回环一次，回喂文案带实际上限和实际天数
+      三、有任意一次查询落在范围内 → 不触发（与评测端 window_too_wide 同口径）
+      四、回环过一次仍超范围 → 不再回环，但记一条 note
+      五、窗口数字取自工具返回 defect 块里的 window_days，不信模型的说法
+
+    夹具形状照真实返回：window_days / window_declare / time_to 都在合并返回的 **defect 块**里。
+    第一版护栏从最外层读、夹具也写成扁平的，单测全绿而真实运行从不触发——
+    夹具必须和真返回同一层，这条测试才测得到东西。
+    """
+
+    @staticmethod
+    def _payload(time_from, days):
+        # 形状抄自 20261203_2304 快照的 inspect_device 返回（带调用标签前缀）
+        return ('[inspect_device{aspects=profile,defect,device_id=CX-103,group_by=defect_type}] '
+                '{"device_id": "CX-103", "state": "found", "aspects": ["profile", "defect"],'
+                ' "profile": {"device_id": "CX-103", "station": "1-3号工位"},'
+                f' "defect": {{"time_from": "{time_from}", "time_to": "2026-12-01 22:26:19",'
+                f' "window_days": {days},'
+                f' "window_declare": "{time_from[:10]} 至 2026-12-01，共 {days} 天",'
+                ' "groups": [{"key": "划痕", "count": 10, "rate": 0.5}]}}')
+
+    WIDE = _payload("2026-11-07 00:00:00", 24.9)
+    NARROW = _payload("2026-11-24 22:26:19", 7.0)
+    FINAL = json.dumps({"conclusion": "划痕阈值偏严", "claims": [
+        {"text": "统计窗口共 24.9 天", "value": 24.9, "unit": "天",
+         "ref": "inspect_device#defect.window_days"}]}, ensure_ascii=False)
+
+    def _state(self, results, user_msg, retry=0, final=None):
+        ev = [{"result": r, "tool": "inspect_device", "turn": 1, "ev_no": i + 1, "truncated": False}
+              for i, r in enumerate(results)]
+        return {"final": final or self.FINAL, "check_retry": retry, "check_notes": [],
+                "check_unsourced0": 0, "evidence": ev, "messages": [], "turn": 1, "user_msg": user_msg}
+
+    # 结论里的数与 7 天返回一致：这条要测的是"窗口护栏不触发"，不能被引用核对抢先生效
+    FINAL_NARROW = json.dumps({"conclusion": "划痕阈值偏严", "claims": [
+        {"text": "统计窗口共 7.0 天", "value": 7.0, "unit": "天",
+         "ref": "inspect_device#defect.window_days"}]}, ensure_ascii=False)
+
+    def test_payload_shape_matches_real_snapshot(self):
+        # 夹具必须和真实返回同一层：真快照里 window_days 在 defect 块下，夹具也要在
+        from app.graph import claims
+        real = Path(__file__).resolve().parents[1] / "eval" / "replays" / "20261203_2216" / "A4.json"
+        if not real.exists():
+            self.skipTest("快照未随仓库分发")
+        st = json.loads(real.read_text(encoding="utf-8"))["state"]
+        blk = claims._load_obj(st["evidence"][0])["defect"]
+        self.assertIn("window_days", blk)
+        self.assertEqual(sorted(k for k in blk if k in ("window_days", "window_declare", "time_to")),
+                         sorted(k for k in claims._load_obj({"result": self.WIDE})["defect"]
+                                if k in ("window_days", "window_declare", "time_to")))
+
+    def test_phrase_to_days(self):
+        self.assertEqual(nodes._user_window("CX-103 那台设备最近一周特别挑划痕"), ("最近一周", 7))
+        self.assertEqual(nodes._user_window("近7天误判"), ("近7天", 7))
+        self.assertEqual(nodes._user_window("最近一个月误判越来越多"), ("最近一个月", 30))
+        # 写法不认识就不认：宁可漏拦，不可猜一个数去拦
+        self.assertIsNone(nodes._user_window("这两周误判越来越多"))
+        self.assertIsNone(nodes._user_window("最近一次标定是什么时候"))
+        self.assertIsNone(nodes._user_window("刚才那张单处理了吗"))
+
+    def test_all_queries_wide_retries_with_numbers(self):
+        out = nodes.check(self._state([self.WIDE], "CX-103 那台设备最近一周特别挑划痕"))
+        self.assertEqual(out["check_action"], "retry")
+        self.assertEqual(out["check_retry"], 1)
+        msg = out["messages"][-1]["content"]
+        self.assertIn("最近一周", msg)
+        self.assertIn("24.9", msg)      # 实际生效的天数，取自工具返回
+        self.assertIn("不超过 7", msg)  # 用户口径的上限
+        # 给出可直接填写的 time_from：数据截止 12-01 22:26:19 往回推 7 天
+        self.assertIn("time_from 设为 2026-11-24 22:26:19", msg)
+        self.assertIn("样本不足", msg)  # 样本少时该怎么做
+
+    def test_one_query_in_range_is_enough(self):
+        out = nodes.check(self._state([self.WIDE, self.NARROW],
+                                      "CX-103 那台设备最近一周特别挑划痕"))
+        self.assertEqual(out["check_action"], "pass")
+        self.assertNotIn("messages", out)
+
+    def test_no_user_range_never_triggers(self):
+        out = nodes.check(self._state([self.WIDE], "CX-103 那台设备现在特别挑划痕"))
+        self.assertEqual(out["check_action"], "pass")
+        # 用户说的范围比实际窗口宽（最近一个月、默认 7 天）→ 同样不触发
+        out = nodes.check(self._state([self.NARROW], "CX-105 最近一个月误判越来越多",
+                                      final=self.FINAL_NARROW))
+        self.assertEqual(out["check_action"], "pass")
+
+    def test_second_round_still_wide_is_noted_not_retried(self):
+        out = nodes.check(self._state([self.WIDE], "CX-103 那台设备最近一周特别挑划痕", retry=1))
+        self.assertEqual(out["check_action"], "pass")
+        self.assertEqual(out["check_retry"], 1)
+        self.assertTrue(any("仍超出用户所说范围" in n for n in out["check_notes"]), out["check_notes"])
+
+
 class PayloadBudgetTest(unittest.TestCase):
     """证据体积：任何返回都必须压成**合法 JSON**，且不超上限。
 

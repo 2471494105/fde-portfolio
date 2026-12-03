@@ -1135,6 +1135,9 @@ def inc_main(argv=None) -> int:
 # 用法：python scripts/check_ds_matrix.py
 
 MTX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+# 历史位置：`load_csv` 原本把 CSV 写在这里（仓库内），跑一次矩阵就留 1000 行 diff。
+# 现在它落临时目录。这个常量只为兼容 `check_ds_matrix.py` 薄壳的 import 而保留——
+# 本文件不写它，仓里也没有任何读点（DOC-125 记录了这条「被五份文档当成输入、实际无人读」的目录）。
 OUT_DIR = ROOT / "data" / "sandbox" / "from_csv"
 CLIENT_DIR = ROOT / "data" / "sandbox" / "from_client"
 MAPPING_PATH = ROOT / "data" / "mapping" / "client_a.json"
@@ -1191,17 +1194,27 @@ def load_pg(conn) -> None:
 
 # ---------------------------------------------------------------- csv
 def load_csv(conn, data) -> None:
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for table, cols in SPECS.items():
-        path = OUT_DIR / f"{table}.csv"
-        with path.open("w", encoding="utf-8-sig", newline="") as fh:
-            writer = csv.DictWriter(fh, fieldnames=cols)
-            writer.writeheader()
-            for rec in data[table]:
-                writer.writerow({k: ("" if v is None else v) for k, v in rec.items()})
-        with path.open("r", encoding="utf-8-sig", newline="") as fh:
-            rows = list(csv.DictReader(fh))
-        insert_rows(conn, table, rows, "csv")
+    """CSV 形态：把同一份数据写成文件再读回来装载。
+
+    为什么该落盘：这一步测的是「外部导出文件」的真路径——BOM、表头、None→空串、
+    datetime 的字符串化都发生在这里；内存里直接 insert 就把它绕掉了。
+
+    写到哪里与判据无关，所以落在临时目录、用完即删。以前它写在
+    `data/sandbox/from_csv/`（仓库内），跑一次四形态矩阵就在工作区留下 1000 行 diff：
+    库里的种子按 today-1 每天平移，而导出物天天写回，两边必然对不上；那个目录还被
+    五份文档当成「源端导出的基线」引用。闸不该改被判物的输入（DOC-125）。
+    """
+    with TemporaryDirectory(prefix="fde_from_csv_") as work_dir:
+        for table, cols in SPECS.items():
+            path = Path(work_dir) / f"{table}.csv"
+            with path.open("w", encoding="utf-8-sig", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=cols)
+                writer.writeheader()
+                for rec in data[table]:
+                    writer.writerow({k: ("" if v is None else v) for k, v in rec.items()})
+            with path.open("r", encoding="utf-8-sig", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+            insert_rows(conn, table, rows, "csv")
 
 
 # ---------------------------------------------------------------- http

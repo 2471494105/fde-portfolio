@@ -22,7 +22,7 @@
         "source_schema": {
           "requires": [],
           "evidence": "measured",
-          "why": "读 from_csv 的 csv 表头登记"
+          "why": "读 data/sandbox/from_client/ 的 CSV 表头（client_a_*.json 的 source_path 指向那里）"
         },
         "source_values": {
           "requires": [],

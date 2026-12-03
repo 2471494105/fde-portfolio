@@ -16,12 +16,28 @@ runner 上只有 `fde_rag`，`restore_db.py` 又明确拒绝把 dump 还原到
 `fde_client`。所以这五节在 CI 上不是"没跑"，是**结构性地跑不了**。
 "跑不了"和"跑了且绿"如果都显示成绿，这套闸就退化成一堆装饰品。
 
-三件事
-------
+四件事（第 4 件 2026-12-03 补）
+------------------------------
 1. 按 `eval/gate_env_matrix.json` 逐节判断**这台机器**能不能跑它；
 2. 能跑的跑，收集退出码；跑不了的记 `skipped` + 缺哪个依赖；
 3. `--parity` 拿两份报告（本地 / CI）比：结论不同必须命中登记表
    `eval/env_parity_registered.json`，否则红——差异被看见，而不是被平均掉。
+4. **分清守门员与观测员。** 三十节里混了两类东西，之前按同一把尺子计分：
+
+   - 守门员（默认）：判「我们自己的系统对不对」。红 = 自证体系坏了，必须修。
+   - 观测员（`kind: "observer"`）：判「客户数据里有哪些问题」。红 = **产品产出**，
+     由 `app/ds/issues.py` 翻成客户问题单报给车间。它红了才对，绿了反而可疑。
+
+   这不是分法上的洁癖：`defect_fields` / `alarm_ack` 在 `issues.py` 的 CATALOG 里
+   都是 `scope: "client"` 的问题单，`ref_integrity` 那 1 行孤儿还是
+   `verify_ref_integrity.py` R1 的正向根因证据。把它们的红「修成绿」，等于让
+   客户问题单凭空消失。
+
+   所以观测员按「预期能不能看到」计分，不看红绿：
+     red  + expect=red → observed        绿（看到了该看到的）
+     ok   + expect=red → observed-empty  红（该看到的没看到：数据被改了，还是观测器瞎了？）
+     unrun / refused                    原样红（观测器自己跑挂，没有任何借口）
+   判据本体的退出码一个字不改，`issues.py` 照旧读到 `fail`。
 
 判定口径（沿用仓库既有的 0/1/2/3，不新增编码）
 ---------------------------------------------
@@ -67,6 +83,19 @@ DEFAULT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
 SECTION_TIMEOUT = 180
 
 VERDICT = {0: "ok", 1: "red", 2: "unrun", 3: "refused"}
+
+# 观测员的 expect 只认一个值："red" —— 它必须能看到东西。为什么不认 "any"：
+# 观测员看不到任何问题，就等于「这批已知脏行消失了」或者「观测器瞎了」，
+# 两件事都必须有人看一眼。给它 "any" 的余地，就是给"静默"发一张执照——
+# 而静默正是这个项目反复踩的那个坑（DOC-40 未来时间、DOC-60 判据沉默）。
+# 若将来真出现「客户把数据修好了」的正当场景，让红转绿的动作应该是**改登记
+# 或删登记**，而不是放宽判据。
+OBSERVER_EXPECT = ("red",)
+
+# 八桶。前四桶是守门员的，后两桶是观测员的，最后两桶是"没跑"的。
+# 分桶的理由只有一条：把不同的东西放一个桶里，就会把坏消息读成好消息。
+BUCKETS = ("ok", "observed", "observed_empty", "red",
+           "unrun", "refused", "skipped", "by_design")
 
 
 # ---------------------------------------------------------------- 读与判
@@ -133,15 +162,45 @@ def verdict(code) -> str | None:
     return None if code is None else VERDICT.get(int(code), f"code{code}")
 
 
+def is_observer(spec: dict) -> bool:
+    """这一节判的是客户数据，不是我们自己的系统。"""
+    return spec.get("kind") == "observer"
+
+
+def observe_verdict(v: str | None, spec: dict) -> tuple[str, str]:
+    """守门员口径的结论 → 观测员口径的结论。返回 (verdict, why)。纯函数，好测。
+
+    只有 red / ok 两种结论对观测员另算：
+      red → observed        看到了该看到的，这才叫观测器在工作
+      ok  → observed_empty  该看到的一个也没看到，必须有人确认是谁变了
+    unrun / refused / skipped / by_design 原样传回：它们不是"观测到了什么"，
+    不能借观测员的名义被放行。
+
+    expect 缺失或取值非法 → observer-invalid（红）。读不到的配置只能更严，
+    不能更松——和 `judge_quarantine` 那条是同一条规矩。
+    """
+    exp = (spec.get("observer") or {}).get("expect")
+    if exp not in OBSERVER_EXPECT:
+        return ("observer-invalid",
+                f"observer 未登记 expect，或取值不在 {OBSERVER_EXPECT} 里：{exp!r}")
+    if v == "red":
+        return "observed", ""
+    if v == "ok":
+        return ("observed_empty",
+                "预期要看到的问题一个都没看到：数据被改了，还是观测器瞎了？")
+    return v, ""
+
+
 def summarize(report: dict) -> dict:
-    """把逐节结论汇总成四桶：红 / 未测成 / 拒判 / 跑不了。"""
-    red, unrun, refused, skipped, by_design, ok = [], [], [], [], [], []
+    """逐节结论汇总成桶。
+
+    未知结论落进它自己的桶（setdefault），不许丢、不许折算成绿：没见过的
+    退出码已经由 verdict() 承担了一次这个职责，这里不能把它洗掉。
+    """
+    buckets = {k: [] for k in BUCKETS}
     for key, item in report["sections"].items():
-        v = item["verdict"]
-        {"red": red, "unrun": unrun, "refused": refused, "skipped": skipped,
-         "by_design": by_design, "ok": ok}[v].append(key)
-    return {"red": red, "unrun": unrun, "refused": refused, "skipped": skipped,
-            "by_design": by_design, "ok": ok}
+        buckets.setdefault(item["verdict"], []).append(key)
+    return buckets
 
 
 # ---------------------------------------------------------------- 两库同判
@@ -169,7 +228,10 @@ def compare_reports(a: dict, b: dict, registry: dict, today: dt.date | None = No
         if ia is None or ib is None:
             unregistered.append({"section": key, "why": "只有一侧有这一节——另一侧根本没跑"})
             continue
-        va, vb = ia["verdict"], ib["verdict"]
+        # 观测员的 verdict 是换算过的（red → observed），直接比会把「两边都看到了
+        # 同一个问题」读成差异。比 raw_verdict —— 判据本体的原结论。
+        va = ia.get("raw_verdict") or ia["verdict"]
+        vb = ib.get("raw_verdict") or ib["verdict"]
         if va in ("skipped", "by_design") or vb in ("skipped", "by_design"):
             skipped.append(key)
             continue
@@ -216,7 +278,14 @@ def build_report(matrix: dict, only: str | None, is_ci: bool) -> dict:
         # 把红读成"没跑成"，也就是把坏消息降级成没消息。
         cmap = {int(k): v for k, v in matrix["gates"][gate].get("code_map", {}).items()}
         code = cmap.get(raw, raw)
-        out[key] = {"verdict": verdict(code), "code": code, "why": ""}
+        v = verdict(code)
+        if is_observer(spec):
+            # raw_verdict 留着原结论：--parity 比的是"两套环境看到的同一件事"，
+            # 不是"两套环境各自怎么记分"。换算过的结论拿去比会凭空造出差异。
+            ov, why = observe_verdict(v, spec)
+            out[key] = {"verdict": ov, "raw_verdict": v, "code": code, "why": why}
+        else:
+            out[key] = {"verdict": v, "code": code, "why": ""}
     return {
         "gate": "coverage",
         "env": {"label": "ci" if is_ci else "local",
@@ -230,12 +299,15 @@ def build_report(matrix: dict, only: str | None, is_ci: bool) -> dict:
 def render(report: dict) -> str:
     s = summarize(report)
     lines = [f"环境：{report['env']['label']}（库 {report['env']['db']}，py {report['env']['python']}）",
-             f"{len(report['sections'])} 节：绿 {len(s['ok'])} / 红 {len(s['red'])} / "
+             f"{len(report['sections'])} 节：绿 {len(s['ok'])} / 观察 {len(s['observed'])} / "
+             f"红 {len(s['red'])} / 空观测 {len(s['observed_empty'])} / "
              f"未测成 {len(s['unrun'])} / 拒判 {len(s['refused'])} / "
              f"跑不了 {len(s['skipped'])} / 按设计不跑 {len(s['by_design'])}"]
+    marks = {"ok": "  ok  ", "observed": " 观察 ", "observed_empty": " 空观测",
+             "red": " RED  ", "unrun": "  ??  ", "refused": " 拒跑 ",
+             "skipped": " 跑不了", "by_design": " 设计内"}
     for key, item in report["sections"].items():
-        mark = {"ok": "  ok  ", "red": " RED  ", "unrun": "  ??  ", "refused": " 拒跑 ",
-                "skipped": " 跑不了", "by_design": " 设计内"}[item["verdict"]]
+        mark = marks.get(item["verdict"], " ???  ")
         extra = f"  {item['why']}" if item.get("why") else ""
         lines.append(f"[{mark}] {key}{extra}")
     return "\n".join(lines)
@@ -248,7 +320,8 @@ def render_summary(report: dict) -> str:
     for key, item in report["sections"].items():
         rows.append(f"| `{key}` | {item['verdict']} | {item.get('why') or ''} |")
     head = (f"**闸覆盖（{report['env']['label']} / 库 {report['env']['db']}）**："
-            f"{len(report['sections'])} 节 = 绿 {len(s['ok'])} + 红 {len(s['red'])} + "
+            f"{len(report['sections'])} 节 = 绿 {len(s['ok'])} + 观察 {len(s['observed'])} + "
+            f"红 {len(s['red'])} + 空观测 {len(s['observed_empty'])} + "
             f"未测成 {len(s['unrun'])} + 拒判 {len(s['refused'])} + "
             f"本环境跑不了 {len(s['skipped'])} + 按设计不跑 {len(s['by_design'])}")
     return head + "\n\n" + "\n".join(rows) + "\n"
@@ -293,8 +366,13 @@ def main(argv=None) -> int:
             fh.write(render_summary(report))
 
     s = summarize(report)
-    if s["red"]:
-        print("!! 有违反：" + ", ".join(s["red"]))
+    # observer-invalid 是"登记写坏了"，和红线同等级：读不到的配置只能更严。
+    red = s["red"] + s.get("observer-invalid", []) + s["observed_empty"]
+    if red:
+        print("!! 有违反：" + ", ".join(red))
+        if s["observed_empty"]:
+            print("   （空观测：这几节本该看到问题，却什么都没看到。先查数据是不是被改了，"
+                  "再查观测器还在不在。）")
         return 1
     if s["unrun"]:
         print("!! 未测成（不是绿，也不是红）：" + ", ".join(s["unrun"]))

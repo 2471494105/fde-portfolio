@@ -2,6 +2,7 @@
   "_note": "每个闸节到底依赖什么环境。这张表是『绿的分母』的唯一来源：不知道一节跑在哪个库上，它的绿就没有意义。requires 里的 pg:<db> 指必须能连上那个库，http:8010 指必须起本地服务。evidence=measured 表示这一条有运行时证据（该节自己的输出里打印了目标库），inferred 表示按代码里的库名字面量推断、尚未逐条实测。",
   "_version": 1,
   "_generated": "2026-12-03",
+  "_observer_note": "kind=observer 表示这一节判的是「客户数据里有哪些问题」，不是「我们自己的系统对不对」。它红了是产品产出：app/ds/issues.py 把同一个 check_id 翻成客户问题单（owner / first_step / targets），车间照着几行改。所以它不能按守门员的绿红计分——修绿了，客户问题单就凭空消失。check_gate_coverage.py 对这类节按 observer.expect 判：expect=red 时看到问题记 observed（绿），看不到记 observed_empty（红：要么数据被改了，要么观测器瞎了）。判据本体的退出码一个字不改，issues.py 照旧读到 fail。consumer 写这条红最终由谁消费；写 null 表示「没人接」——这不是通过，是待做项。",
   "gates": {
     "schema": {
       "script": "scripts/check_schema.py",
@@ -33,14 +34,26 @@
             "pg:fde_client"
           ],
           "evidence": "measured",
-          "why": "引用一致性查的是客户库 biz_defect_record"
+          "why": "引用一致性查的是客户库 biz_defect_record",
+          "kind": "observer",
+          "observer": {
+            "expect": "red",
+            "consumer": null,
+            "why": "客户库里 1 行指向不存在的设备（biz_defect_record#9001 → CX-999），是 mock-mes/sql/007_biz_seed.sql 写死的场景，同时是 verify_ref_integrity.py R1 的正向根因证据。但它没有客户问题单出口——issues.py 的 CATALOG 里没有 ref_integrity 条目，这是待做项，不是已处理。"
+          }
         },
         "defect_fields": {
           "requires": [
             "pg:fde_client"
           ],
           "evidence": "measured",
-          "why": "302 行缺陷单在客户库"
+          "why": "302 行缺陷单在客户库",
+          "kind": "observer",
+          "observer": {
+            "expect": "red",
+            "consumer": "app/ds/issues.py#defect_fields",
+            "why": "5 行脏值（rec_id 4/5/6/8/10）是 007_biz_seed.sql 逐字照抄 defect_records.csv 的，为 T6 同一事实走库与走 CSV 逐行对账而留。issues.py sort_no=20 把它报给质量工程师，所以这里红了才是产出。"
+          }
         },
         "station_contract": {
           "requires": [
@@ -68,7 +81,13 @@
             "pg:fde_client"
           ],
           "evidence": "measured",
-          "why": "输出『biz_alarm @ fde_client，120 行』"
+          "why": "输出『biz_alarm @ fde_client，120 行』",
+          "kind": "observer",
+          "observer": {
+            "expect": "red",
+            "consumer": "app/ds/issues.py#alarm_ack",
+            "why": "120 行里 40 行未闭环，是 007_biz_seed.sql 的 CASE WHEN i % 3 = 0 THEN NULL 逐行算出来的，不是脏也不是注入残留。issues.py sort_no=25 把它报给值班人。"
+          }
         },
         "db_floor": {
           "requires": [

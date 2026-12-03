@@ -490,6 +490,108 @@ def quarantine_report(dsn: str, table: str = "stg_quarantine"):
         return None
 
 
+def quarantine_rows(dsn: str, table: str = "stg_quarantine"):
+    """逐行取隔离区，用来按身份（src_table, row_id）比对注册表。
+
+    和 quarantine_report 的分工：那个按理由聚合、给终端读；这个要身份，因为
+    「这一行是不是登记过的那一行」只能按身份判，按条数判就等于「有 1 条所以放行」。
+
+    表不存在 / 连不上 → None。调用方必须把「没有这张表」和「表是空的」分开说。
+    """
+    try:
+        with psycopg.connect(dsn, row_factory=dict_row) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT src_table, row_id, reason, seen_at "
+                    f"FROM {table} ORDER BY seen_at DESC"
+                )
+                return cur.fetchall()
+    except Exception:
+        return None
+
+
+# 隔离区允许存在的行必须来自注册表 eval/quarantine_fixtures.json。规则逐条都有理由：
+#   - 只登记「另一条闸自己造、且那条闸每轮都在断言它」的行。本项目只有一种：
+#     check_sync 每轮重放 data/sandbox/from_csv/defect_logs.csv 时被装载器挡下的那一行
+#     （ts 写成未来时间的第 4 行），它同时是 data_health「隔离区比上次多就红」的唯一输入，
+#     见 scripts/check_sync.py:740 的注释与第 [11] 步。把它删干净会让那条判据失去输入；
+#     把它留着又会让本节永远红。所以既不删也不无条件放行，改成「按身份登记」。
+#   - 每条必须写 why（谁造的、证明什么）和 due（到期日）。到期即红：不续期就删登记，
+#     或者把 CSV 里那一行换掉。白名单不带到期日，三年后没人敢动它。
+#   - 登记了却不在表里：不红，只提示。那取决于另一条闸跑没跑过，不是本库的事实。
+#   - 没有注册表 / 注册表坏掉 / 登记缺字段：一律退回严格模式（有行就红），
+#     绝不退回放行——读不到证据的方向只能是更严，不能是更松。
+QUARANTINE_FIXTURES = ROOT / "eval" / "quarantine_fixtures.json"
+
+
+def load_quarantine_fixtures(path=None):
+    """读注册夹具。文件不存在或解析失败 → None（调用方按严格模式办）。"""
+    p = Path(path) if path else QUARANTINE_FIXTURES
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    return entries if isinstance(entries, list) else None
+
+
+def judge_quarantine(rows, fixtures, today):
+    """把隔离区的行和登记过的身份对起来。纯函数，不碰库，单独好测。
+
+    rows / fixtures 里的身份一律按字符串比（库给 int、JSON 给 int 都没关系）。
+
+    返回：
+      unregistered  表里没登记的行走（红）
+      allowed       表里且登记有效、未过期的行（放行）
+      missing       登记有效但表里没有（不红，只提示）
+      expired       [(登记, 过期天数)]（红：过期不续就是藏）
+      invalid       缺 why / 缺 due / 缺身份 / due 不是日期的登记（红）
+      strict        没有可用的注册表（红：有行就红）
+    """
+    rows = list(rows or [])
+    if fixtures is None:
+        return {"unregistered": rows, "allowed": [], "missing": [],
+                "expired": [], "invalid": [], "strict": True}
+
+    if not isinstance(today, date):
+        today = date.fromisoformat(str(today))
+
+    def _key(obj):
+        return (str(obj.get("src_table")), str(obj.get("row_id")))
+
+    by_key = {_key(r): r for r in rows}
+    allowed, missing, expired, invalid = [], [], [], []
+    valid_keys = set()
+
+    for e in fixtures:
+        if not isinstance(e, dict):
+            invalid.append({"raw": e, "why": "登记不是对象"})
+            continue
+        why = str(e.get("why") or "").strip()
+        due = str(e.get("due") or "").strip()
+        if not why or not due or not e.get("src_table") or e.get("row_id") in (None, ""):
+            invalid.append({"raw": e, "why": "缺 why / due / 身份"})
+            continue
+        try:
+            due_d = date.fromisoformat(due)
+        except ValueError:
+            invalid.append({"raw": e, "why": f"due 不是日期：{due}"})
+            continue
+        key = _key(e)
+        if due_d < today:
+            expired.append((e, (today - due_d).days))
+            continue
+        valid_keys.add(key)
+        if key in by_key:
+            allowed.append((by_key[key], e))
+        else:
+            missing.append(e)
+
+    unregistered = [r for r in rows if _key(r) not in valid_keys]
+    return {"unregistered": unregistered, "allowed": allowed, "missing": missing,
+            "expired": expired, "invalid": invalid, "strict": False}
+
+
 def run(dsn: str, tables: dict, nonempty: list, expect: str = "", verbose: bool = True,
         only=None, allow_missing=()):
     """跑断言，返回 (fails, a_fails, results)。供 CLI 和跨源矩阵共用。
@@ -623,6 +725,7 @@ def main_data_contract(argv=None) -> int:
     print("※ A 类在 pg 源上由数据库约束保证；换源（staging / CSV / 外部库）后才是主要防线。")
 
     q = None
+    q_judge = None
     q_fail = False
     if only:
         # 只验某一条断言时不查隔离区：否则「隔离区有 1 条造出来的脏行」
@@ -635,14 +738,39 @@ def main_data_contract(argv=None) -> int:
         elif not q:
             print("隔离区：空")
         else:
+            rows = quarantine_rows(dsn) or []
             total = sum(r["n"] for r in q)
             print(f"隔离区：{total} 条未进主表")
             for r in q:
                 print(f"  - {r['reason']}：{r['n']} 条，最近 {r['latest']}")
+
+            # 逐条按身份认领：登记过的行放行并写明是谁造的，没登记的行才红。
+            # 「有 1 条所以放行」是白名单最坏的样子，这里只认 (src_table, row_id)。
+            q_judge = judge_quarantine(rows, load_quarantine_fixtures(), date.today())
+            if q_judge["strict"]:
+                print("  没有可用的 eval/quarantine_fixtures.json：按严格模式办，有行就红")
+            for row, e in q_judge["allowed"]:
+                print(f"  · 已登记：{row['src_table']}#{row['row_id']}"
+                      f"（{row['reason']}），到期 {e['due']}")
+                print(f"    理由：{e['why']}")
+            for e in q_judge["missing"]:
+                print(f"  ※ 登记了但表里没有：{e['src_table']}#{e['row_id']}"
+                      "——造它的那条闸还没跑过，不算本库的问题")
+            if q_judge["unregistered"] and not allow_q:
+                print(f"  [FAIL] {len(q_judge['unregistered'])} 条没登记的行走：")
+                for row in q_judge["unregistered"][:10]:
+                    print(f"    - {row['src_table']}#{row['row_id']}（{row['reason']}）")
+            for e, days in q_judge["expired"]:
+                print(f"  [FAIL] 登记已过期 {days} 天：{e['src_table']}#{e['row_id']}"
+                      f"（due {e['due']}）——续期就改 due 并写清凭什么，"
+                      "不续就删登记或换掉造它的那行")
+            for e in q_judge["invalid"]:
+                print(f"  [FAIL] 无效登记（{e.get('why')}）：{e.get('raw')}")
             if allow_q:
                 print("  （--allow-quarantine 已放行：测试场景故意造的脏行）")
             else:
-                q_fail = True
+                q_fail = bool(q_judge["unregistered"] or q_judge["expired"]
+                              or q_judge["invalid"])
 
     # 结构化落盘（G6）：让评测报告能把「这轮数据是干净的」写成可引用的证据，
     # 而不是只活在终端输出里、翻不回来。只写库名不写完整 DSN，避免密码进报告。
@@ -653,6 +781,11 @@ def main_data_contract(argv=None) -> int:
                 "rows": sum(r["n"] for r in q),
                 "reasons": {r["reason"]: r["n"] for r in q},
             }
+            if q_judge is not None:
+                q_detail["registered"] = len(q_judge["allowed"])
+                q_detail["unregistered"] = len(q_judge["unregistered"])
+                q_detail["expired"] = len(q_judge["expired"])
+                q_detail["strict_mode"] = q_judge["strict"]
         payload = {
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "db": dsn.rsplit("/", 1)[-1],
@@ -685,8 +818,8 @@ def main_data_contract(argv=None) -> int:
         print(f"\n[FAIL] A 类断言在 pg 源上不该红：{', '.join(a_fails)}")
         return 1
     if q_fail:
-        print("\n[FAIL] 隔离区非空：有行被挡在主表外。它不会报错，也没人看，"
-              "等于把脏数据藏起来了")
+        print("\n[FAIL] 隔离区里有没人认领的行（或登记已过期、登记无效）：它被挡在主表外，"
+              "不报错、不进任何统计，等于把脏数据藏起来了")
         return 1
     print("\n[OK]")
     return 0

@@ -1,0 +1,13 @@
+{
+  "policy": "隔离区（stg_quarantine）允许存在的行必须逐条登记：谁造的、证明什么、到什么时候。check_schema 的 data_contract 节按 (src_table, row_id) 认领，没登记的行才红。到期即红：续期要写清凭什么，不续就删登记或换掉造它的那行——白名单不带到期日，三年后没人敢动。",
+  "entries": [
+    {
+      "src_table": "defect_logs",
+      "row_id": 4,
+      "reason": "ts_in_future",
+      "why": "check_sync 每轮开头 TRUNCATE stg_quarantine，再重放 data/sandbox/from_csv/defect_logs.csv：该文件第 4 行 ts 故意写成 2027-01-01，用来证明增量装载器会把未来时间的行挡在隔离区而不是灌进主表（check_sync.py load() 的 ON CONFLICT 分支）。这一行同时是 data_health「隔离区比上次多就红」判据的唯一真实输入（check_sync.py:740 注释 + 第 [11] 步每轮造 +1 再回收）。删干净会让那条判据重新变成「判据在、输入不在」，留着不加登记会让 data_contract 永远红，所以按身份登记而不是无条件放行。",
+      "source": "scripts/check_sync.py:895 load() / scripts/check_sync.py:740",
+      "due": "2027-03-31"
+    }
+  ]
+}

@@ -344,7 +344,12 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: postgres:16
+        # 2026-12-03 第一次真跑踩出来的：`postgres:16` 官方镜像不带 pgvector，
+        # 而 `data/schema.sql:11` 就是 `CREATE EXTENSION IF NOT EXISTS vector`
+        # （`device_manual_chunks.embedding vector(768)` 的前置）——
+        # 于是"建表"这一步在 runner 上第一行就挂，不是判据红，是库起不来。
+        # 改成 pgvector 官方镜像：同一个 PG16，只是预装了 vector。
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: fde_rag

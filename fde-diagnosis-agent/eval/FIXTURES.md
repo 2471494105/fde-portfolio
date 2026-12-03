@@ -111,7 +111,7 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 
 一句话：**claim 层的判据不是"结论对不对"，是"每个数有没有归属、归属对不对、引文是不是原文"**。ALCE 把这三件事拆成 recall / precision / irrelevant，SAFE 把它拆成逐 fact 的 supported，我们照这个拆法把 `_verify_claims` 的分支枚举出来。
 
-### 7.2 落地：15 条分支 + 自证标签 + 覆盖闸
+### 7.2 落地：17 条分支 + 自证标签 + 覆盖闸
 
 `eval/check_criteria.py` 新增 `BRANCHES` 注册表（分支名 → 中文说明 / 计数器 / 颜色）：
 
@@ -131,12 +131,14 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 | `quote:bad` | 引文在原文里找不到 / `ref` 指向的不是文本 | 红 | `quote_bad` | 1 |
 | `multi:ok` | `items` 每条「标识+数值」都配到正确记录 | 绿 | `multi_ok` | 6 |
 | `multi:bad` | `items` 有记录配错（值在数组里但 key 配错） | 红 | `multi_bad` | 1 |
+| `path:index-ref` | `ref` 用 `[n]` 指记录、值核到 → 趋势线，只计数不否决（D-60） | 软 | `index_ref` | 1 |
+| `path:dup-key` | `{字段=值}` 命中多条同级记录 → 无法唯一定位，判失败（D-60） | 红 | `ref_dup_key` | 1 |
 | `unsourced` | 有数字、没 `ref`、也没算式 | 灰 | `unsourced` | 1 |
 
 两条元检查（不是夹具）：
 
 - **`<branch-tags>`**：每条夹具必须声明 `branches`；名字必须在册；且必须真的落在对应计数器上（绿分支要求该计数器 > 0，红分支还要求 `misquoted` 非空，灰分支只要求计数 > 0）。
-- **`<coverage>`**：15 条登记分支每条至少 1 条样本，缺哪条点名哪条。
+- **`<coverage>`**：17 条登记分支每条至少 1 条样本，缺哪条点名哪条。
 
 一次实现上的修正值得记下：最初把「绿分支不许有 `misquoted`」「灰分支不许有 `misquoted`」写在**整条夹具**层面，结果 `A4`（一条对一条错）和 `A1`（`path_bad` + `unsourced` 同时发生）当场红。**颜色只能按分支自己的计数器判，不能按整条夹具判**——一条夹具本来就可以既有一条正确 claim、又有一条错误的。
 
@@ -156,14 +158,14 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 - 聚合 claim 单独一条口子：`value` 与数组长度相等（"最近 N 次…"）也算「值在」，但它不比任何一条记录里的字段。
 - **不能一律放软**：如果只是「ref 指数组就放过」，那"编一个数指向数组"就逃逸了。所以 `A4`（78 在 `brightness_history` 里）改软、新增 `A4b`（同结构、78 → 90，结构里没有）保持硬，**两条相邻成对**。
 - `cite_wrong` 的 `severity` 从「默认 soft」改成**显式 `hard`**：报告写着 soft、结算按硬杀，是标注与判定不同源（T1 的 `fail` 就是靠这一条误杀出来的）。
-- 卡片数：`19 条 = 10 真实 + 9 合成`（`A1b` / `A4b` 都是合成对照）。
+- 卡片数：`23 条 = 10 真实 + 13 合成`（`A1b` / `A4b` 都是合成对照；`A5-index` / `A6` / `A7` / `A8` 是 D-60 批 1 的内容键四件套）。
 - 真样本验证不只靠夹具：用 `nodes.verify`（生产同一条装配路径）对 `eval/replays/20261203_1938` 的 24 条**经过 verify 的**用例重跑一遍 claims 层，旧 22/24 → 新 23/24，**唯一翻转的就是 `T1`（fail → pass，`shape_off=1`、`cite_shape_off_n=1`、`hard_fail=[]`）**。另外 3 条（`I1`/`I4`/`I7`）快照里 `cite_stats` 为空、全量里压根没走 verify（反问类在图上提前结束），跳过不算——强行补跑会造出一条全量不会有的判定。
 - **`eval/rejudge.py` 重判不了这一批**：它只重跑 `judge()`，读的是快照里存的 `misquoted` / `cite_fail` / `cite_stats`（当时的 claims 层结果）。改 claims 层时它报"0 翻转"是必然的，别拿它当"改动没生效"或"改动没副作用"的证据。要重判 claims 层就走 `nodes.verify` 重放，上面那段就是这么做的。
 
 ### 7.3 这套东西盖不住什么
 
-- **未覆盖分支**：`range_ok` / `range_bad`（区间断言）、`cite_cut`（引用被裁断）、`qual_ok` / `qual_bad` / `qual_unsourced`（定性断言三态）——今天没有一条样本走到。这不是"已覆盖"，是缺口，写在 `check_criteria.py` 的 docstring 里，别让下一个人以为 15 条就是全部。
-- **样本分布不代表真实分布**：19 条里 10 条来自真实 replay、9 条是合成。合成句是我按判据反推的，只能证明「这一支判得对」，不能估「这类错在真实输出里占多少」。
+- **未覆盖分支**：`range_ok` / `range_bad`（区间断言）、`cite_cut`（引用被裁断）、`qual_ok` / `qual_bad` / `qual_unsourced`（定性断言三态）——今天没有一条样本走到。这不是"已覆盖"，是缺口，写在 `check_criteria.py` 的 docstring 里，别让下一个人以为 17 条就是全部。
+- **样本分布不代表真实分布**：23 条里 10 条来自真实 replay、13 条是合成。合成句是我按判据反推的，只能证明「这一支判得对」，不能估「这类错在真实输出里占多少」。
 - **单样本分支**：`path:miss`、`path:shape-off`、`ref:format`、`ref:ambiguous`、`cite:oob`、`quote:bad`、`multi:bad`、`derived:bad`、`unsourced` 各 1 条。够报警，不够定标。
 - **`ref:ambiguous` 的口径偏窄**：现在的判法是"同工具多组参数、`ref` 没指纹、值对不上任何一次"。如果值恰好同时等于两次返回里的同一个数，这条不会红——那是真歧义，需要指纹才能解，但今天没有这种样本。
 
@@ -174,3 +176,5 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 `fixture_hash` 同时变（`d7264127a18c` → `acca825f2b78` → 重批快照后 `095f7c0bcc3a`：`verdict_cases.json` 的头字段也是内容，重批会再动一次）。与上一轮不同，这次 **grader 轴也变了**，所以旧基线 `2115_3e730bf` 在判据指纹上不再同代，需要一次全量重建基线；夹具轴本身仍不是可比性轴（见第四节）。
 
 **2026-12-03 再换（D-59，同一天第二刀）**：`claims.py`（行为轴）+ `run_eval.py` / `check_criteria.py`（判据轴）又同时动。`code_hash 874b7b600ae8 → b15dc0d29266`，`grader_hash db40b12cbc10 → cc3b88c0a871`（中途 `dc74855526f1` 是 `terminal_claim` 作用域那一刀的中间态，`path:shape-off` 进 `BRANCHES` 后落到 `cc3b88c0a871`），`fixture_hash → dacb56082bee`。`verdict_cases` 40 条 expect **0 处漂移**，只重批头字段；`check_criteria` 21/21（19 条夹具 + 2 元检查）、分支 15 条；单测 1235 条全绿。同代全量 `report_20261203_2000_7b3daa4.json` 作新基线（27/27、`cite_rate 0.9818`）；**它与 `1913_0f391e4`（26/27）不同代，两份不可横比**。
+
+**2026-12-03 三换（D-60 批 1，同一天第三刀）**：`claims.py`（行为轴）+ `run_eval.py` / `check_criteria.py`（判据轴）再动，判据侧这一刀**零模型重跑**。`code_hash b15dc0d29266 → 0ad3a6be16a4`，`grader_hash cc3b88c0a871 → 6deefcc0e8d4`，`fixture_hash dacb56082bee → 7e945212ea6d`。`verdict_cases` 40 条 expect **0 处漂移**，只重批头字段；`check_criteria` **25/25**（23 条夹具 + 2 元检查）、分支 **17** 条；单测 **1249** 条全绿。证据是离线重放 `replays/20261203_1955` 的 24 条（跳过 `I1/I4/I7`）：通过率 24/24 → 24/24、**翻转 0 条**，`index_ref` 合计 138。这一代**没有新全量报告**——它的通过率仍是 `report_20261203_2000_7b3daa4`（27/27），但那已是旧 `code_hash`，不能再当作批 1 的结论。

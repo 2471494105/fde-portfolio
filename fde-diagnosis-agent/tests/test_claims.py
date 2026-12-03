@@ -145,6 +145,68 @@ class SiblingValuesTest(unittest.TestCase):
         self.assertEqual(claims._sibling_values(cands, "items[0].note"), [])
 
 
+class ContentKeyIdentityTest(unittest.TestCase):
+    """内容键身份（D-60 批 1）：值能唯一指到哪条记录，判据才敢说"指偏了"。
+
+    三条边界各钉一处：
+      - 选择器命中多条 → 不再取第一条了事（dup_out 能看见）
+      - 兄弟里同值多条 → 不是"值对、位置偏"，是"判据说不出指的是谁"
+      - 唯一命中 → 必须给出可复制的正确写法（key=...），否则 note 只报错不教修
+    """
+
+    GROUPS = [{"key": "1号工位", "rate": 0.5062},
+              {"key": "2号工位", "rate": 0.22},
+              {"key": "3号工位", "rate": 0.16}]
+
+    def test_dup_selector_is_reported_not_silently_first(self):
+        obj = {"groups": [{"key": "1号工位", "rate": 0.5},
+                          {"key": "1号工位", "rate": 0.3}]}
+        dups = []
+        self.assertEqual(claims._get_path(obj, "groups{key=1号工位}.rate",
+                                          dup_out=dups), 0.5)
+        self.assertEqual(dups, [("key", "1号工位", 2)])
+
+    def test_unique_selector_records_nothing(self):
+        obj = {"groups": self.GROUPS}
+        dups = []
+        claims._get_path(obj, "groups{key=2号工位}.rate", dup_out=dups)
+        self.assertEqual(dups, [])
+
+    def test_record_id_needs_uniqueness(self):
+        arr = [{"key": "1号工位", "rate": 0.5}, {"key": "1号工位", "rate": 0.3}]
+        self.assertIsNone(claims._record_id(arr[0], arr),
+                          "同键两条就不算身份：写 {key=1号工位} 指不到唯一一条")
+        self.assertEqual(claims._record_id({"ts": "11-13", "v": 1}, [{"ts": "11-13"}]),
+                         ("ts", "11-13"))
+
+    def test_path_with_id_replaces_first_index_only(self):
+        self.assertEqual(claims.path_with_id("defect.by_group.station[0].rate",
+                                             ("key", "1号工位")),
+                         "defect.by_group.station{key=1号工位}.rate")
+        self.assertEqual(claims.path_with_id("a[0].b[1].c", ("ts", "x")),
+                         "a{ts=x}.b[1].c")
+
+    def test_sibling_hits_unique_one(self):
+        cands = [{"result": json.dumps({"groups": self.GROUPS}, ensure_ascii=False)}]
+        recs = claims._sibling_hits(cands, "groups[2].rate", 50.62, "%")
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0][0]["key"], "1号工位")
+
+    def test_sibling_hits_two_when_value_repeats(self):
+        groups = [{"key": "1号工位", "rate": 0.5},
+                  {"key": "2号工位", "rate": 0.5},
+                  {"key": "3号工位", "rate": 0.22}]
+        cands = [{"result": json.dumps({"groups": groups}, ensure_ascii=False)}]
+        recs = claims._sibling_hits(cands, "groups[2].rate", 50, "%")
+        self.assertEqual(len(recs), 2, "两条都是 0.5，判据不该任选一条当答案")
+
+    def test_sibling_hits_dedupes_same_record_across_candidates(self):
+        body = json.dumps({"groups": self.GROUPS}, ensure_ascii=False)
+        cands = [{"result": body}, {"result": body}]
+        recs = claims._sibling_hits(cands, "groups[2].rate", 50.62, "%")
+        self.assertEqual(len(recs), 1, "同一条记录在两次返回里重复出现，只算一次")
+
+
 class SigTest(unittest.TestCase):
     def test_multidim_group_by(self):
         self.assertEqual(claims._split_sig("group_by=station,batch")["group_by"], "station+batch")

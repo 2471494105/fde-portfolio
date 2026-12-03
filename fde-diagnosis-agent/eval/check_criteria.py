@@ -73,6 +73,15 @@ BRANCHES = {
     # 判定依据同样在 claims.py：递归收集结构里的标量再比，值找不到就落回 value_mismatch。
     "path:shape-off": ("ref 指向数组/结构，值在结构里 → 软失（不否决，靠 cite_floor 兜底）",
                        "shape_off", "soft"),
+    # 值核到了、身份却是按数组位置写的。它不是失败，也**不许进否决栏**——
+    # 这条闸守的是"趋势线不能被当成罚单"：有人把 index_ref 接进 misquoted，
+    # 这里立刻红（见 hit=soft 的见证条件：mis_n 必须为 0）。
+    "path:index-ref": ("ref 用 [n] 下标指记录、值核到了 → 趋势线（只计数，不否决）",
+                       "index_ref", "soft"),
+    # 选择器命中多条记录：判据核不了指的是哪一条，判硬。与 value_mismatch 的区别在
+    # 修法——这里该换唯一的值，不是去查数编没编。
+    "path:dup-key": ("{字段=值} 命中多条同级记录 → 无法唯一定位，判失败",
+                     "ref_dup_key", "red"),
     "path:miss": ("工具对、字段路径在返回里取不到",
                   "path_miss", "red"),
     "ref:format": ("ref 不是 工具名#路径（编号写法 / 不存在的工具名）",
@@ -160,10 +169,13 @@ def check(case):
     #   1) 引文型 claim 不进 qty —— 一条引文用例 qty=0，看着"没样本"，实际有 10 条
     #   2) evidence 前缀丢了 → 全部落进 cite_oob → 判据空转，而 expect 全是 0 时照样 PASS
     # cite_oob 单独锁，就是为了让"证据还原失败"这件事变红，而不是安静通过。
+    # index_ref / ref_dup_key 是 D-60 批 1 新加的两个去向，也必须进比对：
+    # 只登记分支、不比对计数器，等于期望值那一半是手写的自我声明。
     for k in ("multi_ok", "multi_bad", "path_ok", "path_bad", "path_miss",
               "ref_bad", "ref_ambiguous",
               "qty", "cited_ok", "derived_ok", "derived_bad", "unsourced",
-              "quote_ok", "quote_bad", "cite_oob"):
+              "quote_ok", "quote_bad", "cite_oob",
+              "index_ref", "ref_dup_key"):
         if k in exp and stats[k] != exp[k]:
             fails.append(f"{k}={stats[k]}，期望 {exp[k]}")
     if "misquoted_count" in exp and len(misquoted) != exp["misquoted_count"]:

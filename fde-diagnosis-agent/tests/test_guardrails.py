@@ -2980,7 +2980,19 @@ class CiteStatsKeyBudgetTest(unittest.TestCase):
     #   并了以后"该补内容键还是该改 items"就没有依据可看。
     # 失效条件：下次再想动这个数，不能直接改——先回答"谁读它"，
     # 答不出来就走 cite_fail 明细（无上限）。
-    LIMIT = 34
+    # 34 → 35：index_ref（2026-12-03，D-60 批 1）。谁读它：
+    #   eval/run_eval.py 的 `index_ref_n`（逐用例求和进 summary，终端另印一行
+    #   "引用用下标"）；它是**趋势线**，不是罚单——批 2 把 ref 契约换成内容键后，
+    #   这个数应当往下掉，掉不动说明模型换了写法没学会（问题在 prompt，不在判据）。
+    # 为什么不并进 path_other / path_exact：那两个数说的是"值核到多准"，
+    #   这个数说的是"身份用什么写的"。并了以后"契约改完了没有用"就没有证据可看。
+    # 35 → 36：ref_dup_key（2026-12-03，D-60 批 1）。谁读它：
+    #   eval/check_criteria.py 的 `path:dup-key` 分支用它做见证（红分支：
+    #   计数器 > 0 且 misquoted 非空）；eval/run_eval.py 的 `dup_key_n`
+    #   进 failure 与逐用例字段。它与 value_mismatch 分开计，因为修法不同。
+    # 失效条件：下次再想动这个数，不能直接改——先回答"谁读它"，
+    # 答不出来就走 cite_fail 明细（无上限）。
+    LIMIT = 36
 
     def test_new_stats_stays_within_budget(self):
         n = len(nodes._new_stats())

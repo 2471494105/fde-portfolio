@@ -133,12 +133,17 @@ _PATH_IDX = re.compile(r"\[(\d+)\]")
 _PATH_SEL = re.compile(r"\{([^{}]+)\}")
 
 
-def _get_path(obj, path):
+def _get_path(obj, path, dup_out=None):
     """按 a.b[0].c 或 groups{key=1号工位}.rate 取值。任一段不存在返回 _MISS，不抛异常。
 
     选择器只在取到 list 之后生效，且要求记录内该字段**精确相等**——
     不做子串匹配：`{key=1}` 会命中 `1号工位`，那等于把"抄对"放宽成"抄个大概也对"，
     正好是这类判据最该避免的误放行。
+
+    dup_out（可选 list）：同一个选择器命中**超过一条**记录时，把
+    `(字段, 值, 命中条数)` 追加进去，取第一条的行为不变。用途只有一个——
+    调用方要判断"这个 {key=...} 到底是不是唯一指认"。不传就不收集，
+    所以既有调用点的行为一字未动。
     """
     cur = obj
     for seg in path.split("."):
@@ -171,10 +176,14 @@ def _get_path(obj, path):
             if not isinstance(cur, list):
                 return _MISS
             hit = None
+            n = 0
             for e in cur:
                 if isinstance(e, dict) and str(e.get(k)) == v:
-                    hit = e
-                    break
+                    if hit is None:
+                        hit = e
+                    n += 1
+            if dup_out is not None and n > 1:
+                dup_out.append((k, v, n))
             if hit is None:
                 return _MISS
             cur = hit
@@ -220,6 +229,96 @@ def _sibling_values(cands, path):
             if isinstance(g, bool) or _as_num(g) is None:
                 continue
             out.append(g)
+    return out
+
+
+# 记录的身份键候选，按"业务上最像主键"的顺序。
+# 约束来源：本项目 6 个数组结构的实测字段（2026-12-03 从 replays/20261203_1955 数出来）——
+#   defect.by_group.*、defect.groups → `key`
+#   calibration.records、light.brightness_history → `ts`
+#   defect.samples → `batch` / `station` / `ts`（复合）
+#   work_order.orders → `order_id`
+# 失效条件：新增数组用了别的字段名（如 `batch_no`、`sensor_id`），这里就拿不到身份，
+#   只是少一句"正确写法"的提示，判档不受影响——所以它是提示表，不是判据。
+_ID_KEYS = ("key", "ts", "batch", "station", "order_id", "id", "wo_id", "device_id")
+
+
+def _record_id(entry, array):
+    """这条记录在所在数组里的身份键，返回 (字段, 值)；给不出唯一键时返回 None。
+
+    为什么要"唯一"：`{key=污渍}` 若在数组里命中两条，写成这个选择器并不比下标更准。
+    判据只在能唯一定位时才把它当身份键推荐给模型，否则宁可不提。
+    """
+    if not isinstance(entry, dict) or not isinstance(array, list):
+        return None
+    for k in _ID_KEYS:
+        if k not in entry:
+            continue
+        val = entry.get(k)
+        if val is None or isinstance(val, bool):
+            continue
+        same = sum(1 for e in array
+                   if isinstance(e, dict) and str(e.get(k)) == str(val))
+        if same == 1:
+            return (k, val)
+    return None
+
+
+def path_with_id(path, rid):
+    """把 path 里第一个 `[n]` 换成 `{字段=值}`，用于在 note 里给可复制的正确写法。
+
+    只换第一处：一条 ref 里出现两个下标时，第二个多半是同一个容器内的嵌套数组
+    （如 samples[0].items[1]），只有外层那条记录有身份键。换多了会给不出对的写法。
+    """
+    k, v = rid
+    segs = [s for s in str(path or "").split(".") if s]
+    for i, s in enumerate(segs):
+        m = _PATH_IDX.search(s)
+        if m:
+            segs[i] = s[:m.start()] + f"{{{k}={v}}}" + s[m.end():]
+            break
+    return ".".join(segs)
+
+
+def _sibling_hits(cands, path, value, unit):
+    """同一容器里**值命中的那几条记录**（不是值列表）。
+
+    与 `_sibling_values` 同一套容器/字段解析，区别只在于它把记录本身带回来：
+    cite_locate_off 的 note 要能告诉模型"该写成 `{key=B20261104}`"，
+    光有值说不出正确写法；而"值出现在几条记录里"决定这一档是软还是硬。
+
+    去重按 repr：同一个超集返回在多个候选里重复出现时，同一条记录只算一次。
+    返回 [] 表示兄弟记录里没有这个值——调用方落回 value_mismatch。
+    """
+    segs = [s for s in str(path or "").split(".") if s]
+    ci = next((i for i, s in enumerate(segs) if _IDX_ANY.search(s)), None)
+    if ci is None:
+        return []
+    name = _PATH_SEL.sub("", _IDX_ANY.sub("", segs[ci]))
+    if not name:
+        return []
+    container = ".".join(segs[:ci] + [name])
+    leaf = segs[ci + 1].split("[")[0] if ci + 1 < len(segs) else ""
+    out, seen = [], set()
+    for cand in cands:
+        obj = _load_obj(cand)
+        if obj is _MISS:
+            continue
+        arr = _get_path(obj, container)
+        if not isinstance(arr, list):
+            continue
+        for e in arr:
+            g = e.get(leaf) if (leaf and isinstance(e, dict)) else (
+                e if not leaf else _MISS)
+            if isinstance(g, bool) or _as_num(g) is None:
+                continue
+            if not _value_match(value, g, unit):
+                continue
+            r = repr(e)
+            if r in seen:
+                continue
+            seen.add(r)
+            out.append((e, arr))
     return out
 
 
@@ -949,6 +1048,16 @@ def _new_stats():
             #            前者是"形状装不下、无从核对"，后者是"值确实在、只是指偏一行"。
             #            两者都不否决 pass，但都要数出来（靠 cite_floor 兜底）。
             "shape_off": 0,
+            # index_ref  ref 用 `[n]` 下标指到记录里，且**值核对了**（path_ok 那一支）。
+            #            只计数、不判死：它记录的是"这份结论还在用位置当身份"。
+            #            批 2 把契约改成内容键后，这个数应当往下掉——它是那条路
+            #            有没有用的证据，不是罚单。若它掉不下来，说明模型换了写法
+            #            但没学会，问题在 prompt 不在判据（D-60）。
+            "index_ref": 0,
+            # ref_dup_key  `{字段=值}` 命中多条记录：取第一条只是实现细节，
+            #            不构成"模型指对了谁"。判硬，但单列——修法是换一个唯一的值
+            #            或改用 items，不是去查数编没编（D-60 批 1）。
+            "ref_dup_key": 0,
             # multi_ok   多值 claim（items 数组）：每条「标识+数值」都在返回里找到了对应记录
             # multi_bad  多值 claim 但至少一条配不上：值不在那条记录里，或记录里没这个 key
             "multi_ok": 0, "multi_bad": 0,
@@ -1330,13 +1439,17 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
         # 第二条讲漂移上限，ref 写一次 search_manual#chunks[0].text 就比错了）。
         hits = []
         any_truncated = False
+        # dups 收集"选择器命中多条"的证据。判据在这里只充当记录员：
+        # `{key=污渍}` 落在两条记录上时，_get_path 取第一条，值可能恰好对——
+        # 但"对"是运气，不是模型指对了。这类必须当场判，不能等到比值那一步。
+        dups = []
         for cand in cands:
             obj = _load_obj(cand)
             if obj is _MISS:
                 # 不该发生：_payload 已保证输出永远是合法 JSON（超限时降级成
                 # _payload_overflow 包装对象）。真到了这里说明有别处写坏了证据。
                 continue
-            g = _get_path(obj, path)
+            g = _get_path(obj, path, dup_out=dups)
             if g is _MISS:
                 if cand.get("truncated"):
                     any_truncated = True
@@ -1368,6 +1481,20 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                 _fail("path_missing", f"{text}（{tool} 的返回里没有字段 {path}）")
             continue
 
+        # 选择器重复指认：`{key=污渍}` 在数组里命中 N>1 条，取第一条只是实现细节，
+        # 不是"模型指对了那一条"。判硬——和"值不在任何候选里"同级，
+        # 因为判据确实核不了它指的是谁（这正是内容键要解决的问题本身，D-60）。
+        if dups:
+            k, v, n = dups[0]
+            stats["ref_dup_key"] += 1
+            _fail(
+                "ref_dup_key",
+                f"{text}（ref 的选择器 {{{k}={v}}} 在 {tool}#{path} 命中 {n} 条记录，"
+                f"不构成唯一指认：换一个在这个数组里唯一的值，或改用 items 逐条配对）")
+            continue
+
+        # 下标占比的计数只在"引用站住了"的两支里加（qual 分支、值比对成功分支）——
+        # 取到字段但值对不上（A6 那种指错行）不算"身份用对了"，计在这里会虚高。
         if qual:
             # 定性 claim：ref 指得到就算站住，不比较值。
             # 计入 path_ok 是刻意的——它的语义是"引用路径成立"，
@@ -1376,6 +1503,8 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
             stats["qual_ok"] += 1
             stats["path_ok"] += 1
             stats["path_other"] += 1   # 没有值可比，不算 exact 也不算 near
+            if _PATH_IDX.search(path):
+                stats["index_ref"] += 1
             continue
 
         # ---- 多值 claim：一条 claim 装 N 个「标识 + 数值」对 ----
@@ -1470,6 +1599,8 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                 stats["path_near"] += 1
             stats["cited_path"] += 1
             stats["cited_ok"] += 1
+            if _PATH_IDX.search(path):
+                stats["index_ref"] += 1
         else:
             # ---- 结构不匹配：ref 指着数组，claim 却是单值 ----
             # A4 就是这样：模型想把"78 属于 2024-11-08 那条记录"塞进一个 value 字段，
@@ -1540,15 +1671,33 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                 # 于是"答对了但出处差一格"和"凭空编一个数"在报告上是同一行。
                 # 拆开的依据是 Anthropic 的 grader 分层（partial credit）：一个组件
                 # 的部分失误不该把整条判成 0，但必须留下痕迹，不能消失。
-                sibs = _sibling_values(cands, path)
-                if sibs and any(_value_match(v, g, unit) for g in sibs):
+                recs = _sibling_hits(cands, path, v, unit)
+                # 同一条记录可能在多个候选返回里重复出现，按内容去重。
+                uniq = {repr(e) for e, _arr in recs}
+                if len(uniq) == 1:
                     # 不设 stats 键（cite_stats 有 key 预算，读方按 cite_fail 的
                     # code 数）；path_bad 照旧 +1，所以 cite_rate 会跟着掉。
+                    # D-60 补的一层：既然值能唯一定位到一条记录，就把那条记录的
+                    # 身份键写出来，让 note 能直接照着改，而不是只说"指偏了"。
+                    e, arr = recs[0]
+                    rid = _record_id(e, arr)
+                    where = (f"它在那条记录里的 {rid[0]} 是 {rid[1]}，"
+                             f"写 {tool}#{path_with_id(path, rid)} 才是唯一指认"
+                             if rid else "那条记录没有能唯一定位的字段，只能按位置引")
                     _fail(
                         "cite_locate_off",
                         f"{text}（值 {v}{unit} 出现在 {tool}#{path} 的同级记录里，"
-                        f"但不在所指那一行）：值对、定位偏，不计入否决",
+                        f"但不在所指那一行；{where}）：值对、定位偏，不计入否决",
                         soft=True)
+                    continue
+                if len(uniq) > 1:
+                    # 值在两条以上同级记录里都出现，等于没有身份可言：
+                    # 这时把任一条算作"指对了"都是运气，判软会掩盖真正的缺陷。
+                    _fail(
+                        "value_mismatch",
+                        f"{text}（值 {v}{unit} 在 {tool}#{path} 的 "
+                        f"{len(uniq)} 条同级记录里都出现，无法唯一定位到所指那一行；"
+                        f"补一个能唯一定位的字段（如 key/ts），或改用 items 逐条配对）")
                     continue
                 # 只报 hits[0] 会把"下标写错"读成"编数"：A1 引 groups[7] 想指 11-14
                 # （那个在 groups[6]），但第一个候选数组的第 7 项恰好是另一天的 0.0，

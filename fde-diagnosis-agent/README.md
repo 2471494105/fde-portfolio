@@ -70,6 +70,8 @@ python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 �
 总耗时       321.1 s（11.9 s/条）
 ```
 
+> 上面的终端块是 `report_20261203_2000_7b3daa4.json` 那一次的原样输出，只有 `cite_locate_off` 一条软失。D-60 批 1 之后终端会多两行——`引用用下标 N 条`（趋势线，不否决）与 `选择器不唯一 N 条`（判硬）；这一代没有新全量，所以不在上面补造数字，机制与离线重放见 `eval/FIXTURES.md` §7.4。
+
 **结论要点覆盖 100% 是撤了一把尺子换来的**：`I3` 原来有一套六个词的措辞判据，
 1841 里模型的原文是「设备台账中**查不到** CX-106」，组里是「台账中没有 / 查无此设备」，
 差一个字判 0.0——而这道题的**结构事实**（`unknown=device_not_found`，由 `query_device_profile` 返回）

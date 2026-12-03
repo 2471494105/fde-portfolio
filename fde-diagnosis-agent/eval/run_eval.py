@@ -991,6 +991,17 @@ def judge(traj, state):
     shape_off_n = sum(1 for c in (state.get("cite_fail") or [])
                       if isinstance(c, dict)
                       and c.get("code") == "ref_is_collection")
+    # 「ref 用数组下标当身份，值核到了」——趋势线，不是失败（D-60 批 1）。
+    # 单独拉一条出来，是因为它要和批 2 之后同一个数比：契约改成 `{字段=值}`
+    # 之后这个数应当往下掉。混进 path_other（"值核到但既不精确也不近似"）
+    # 就看不出来了。这里直接读 cite_stats 的计数器，不重复数 cite_fail 明细。
+    index_ref_n = int((state.get("cite_stats") or {}).get("index_ref") or 0)
+    # 「选择器命中多条记录」——判硬。它和 value_mismatch 是同一类（判据核不了
+    # 指的是哪一条），但要分开计：修法是"换个唯一的值"或"改用 items"，
+    # 不是"这个数编错了"。
+    dup_key_n = sum(1 for c in (state.get("cite_fail") or [])
+                    if isinstance(c, dict)
+                    and c.get("code") == "ref_dup_key")
     # L4 回指在 semantic_ok 里算一项，所以必须在这之前算出来。
     # 放在下面（_fail 附近）算，就只能进报告、进不了通过率，
     # 结果是"判据红了、正确率仍 100%"——那正是这个项目一直在清的那种假绿。
@@ -1652,6 +1663,19 @@ def judge(traj, state):
         _fail("cite_shape_off", "model",
               f"引用形状装不下({shape_off_n} 条)：ref 指数组/结构，单值 claim 无从核对",
               n=shape_off_n, severity="soft")
+    if dup_key_n:
+        # 选择器命中多条：判据核不了"指的是哪一条"，但这是**模型侧的写法问题**，
+        # 不是判据核不了值——所以判硬。修法与 value_mismatch 不同：不是去查数，
+        # 是换一个在数组里唯一的值，或改用 items。
+        _fail("ref_dup_key", "model",
+              f"选择器不唯一({dup_key_n} 条)：{{字段=值}} 命中多条记录，无法唯一定位",
+              n=dup_key_n, severity="hard")
+    if index_ref_n:
+        # 趋势线，不否决 pass：它说的是"身份还是按位置写的"。批 2 换契约后
+        # 这个数要降；降不动，说明 prompt 没把写法教会，判据这边别再加码。
+        _fail("cite_index_ref", "model",
+              f"引用用下标({index_ref_n} 条)：值核对无误，但身份是按位置写的",
+              n=index_ref_n, severity="soft")
     # L4：设备事实的回指。和 cite_wrong 分开两条，因为坏的不是同一样东西——
     # cite_wrong 是"引的数撑不住"，这条是"设备事实指不回 facts 里的那一行"。
     # 混成一条，修的时候会不知道该改引用格式还是改事实层。
@@ -1834,6 +1858,11 @@ def judge(traj, state):
         # 引用形状装不下的条数（软失，D-59）。和上一条分开：定位偏是"指错行"，
         # 形状错是"指数组、判据没法核"。读数的人靠这两个数决定该补锚点还是改 items。
         "cite_shape_off_n": shape_off_n,
+        # 引用用下标当身份的条数（趋势线，不否决，D-60 批 1）。值核到了，
+        # 只是"身份按位置写"——它要和批 2 之后同一个数比，看契约改动有没有效。
+        "cite_index_ref_n": index_ref_n,
+        # 选择器命中多条的条数（硬失）。与 value_mismatch 分开：修法不同。
+        "ref_dup_key_n": dup_key_n,
         "trace_ok": trace_ok,
         "fc_fail": fc_fail,
         "semantic_ok": semantic_ok,
@@ -2804,6 +2833,13 @@ def main():
     # 0 条也要印，否则读的人会把"没出现过"看成"没这道闸"。
     so_n = sum(int(r.get("cite_shape_off_n") or 0) for r in results)
     print(f"引用形状装不下 {so_n} 条   （ref 指数组/结构、单值 claim 无从核对；软失，不否决 pass）")
+    # 第四/第五种引用形状问题（D-60 批 1），成对印。前者是趋势线（不否决），
+    # 后者是硬失（判定无从唯一）。三档放在一起读，"身份写得对不对"和
+    # "值对不对"才分得开。
+    ir_n = sum(int(r.get("cite_index_ref_n") or 0) for r in results)
+    print(f"引用用下标    {ir_n} 条   （值核对无误、身份按位置写；趋势线，不否决 pass）")
+    dk_n = sum(int(r.get("ref_dup_key_n") or 0) for r in results)
+    print(f"选择器不唯一  {dk_n} 条   （{{字段=值}} 命中多条记录，无法唯一定位；判失败）")
     # D-26：下面这个比上面任何一行都更能回答"出处率有多严"。
     # 逐字抄对 = 最硬；容差内 = 可能混了"差一点点的错值"，要复核；
     # 无值 = 定性/区间/多值，压根没有"值相等"这回事，别和容差混读。

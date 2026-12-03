@@ -683,6 +683,95 @@
         ]
       },
       "fixed_by": "未修；夹具补分支（D-43）"
+    },
+    {
+      "id": "A5-index",
+      "source": "合成（D-60 批 1）",
+      "covers": "下标指对了：groups[0].rate=0.5062，claim 写 50.62%——值核到，identity 却是按位置写的",
+      "why": "这是 index_ref 趋势线的正面样本。它必须判通过（path_ok=1、misquoted 空），同时 index_ref=1——两条一起成立才说明这个计数器记的是「身份写法」，而不是偷偷变成了第二张罚单。批 2 改契约后，同形状的夹具应当仍判通过、但 index_ref 落到 0（写法换成 {key=1号工位}）。",
+      "fixed_by": "D-60 批 1（2026-12-03，index_ref 趋势线）",
+      "final": "{\n  \"conclusion\": \"1号工位误判率偏高，先看这一列的样本构成\",\n  \"claims\": [\n    {\n      \"text\": \"1号工位误判率 50.62%\",\n      \"value\": 50.62,\n      \"unit\": \"%\",\n      \"ref\": \"query_defect_log{group_by=station}#groups[0].rate\"\n    }\n  ]\n}",
+      "evidence": [
+        "[query_defect_log{group_by=station}] {\"groups\": [{\"key\": \"1号工位\", \"count\": 81, \"false_positive\": 41, \"rate\": 0.5062}, {\"key\": \"2号工位\", \"count\": 100, \"false_positive\": 22, \"rate\": 0.22}, {\"key\": \"3号工位\", \"count\": 100, \"false_positive\": 16, \"rate\": 0.16}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 1,
+        "path_ok": 1,
+        "path_bad": 0,
+        "misquoted_count": 0,
+        "index_ref": 1
+      },
+      "branches": [
+        "path:ok",
+        "path:index-ref"
+      ]
+    },
+    {
+      "id": "A6",
+      "source": "合成（D-60 批 1）",
+      "covers": "下标指错行：写 groups[2].rate 想指 1号工位；值 50.62% 在兄弟记录里唯一命中",
+      "why": "D-58 把这一档判软（cite_locate_off），D-60 补的是「唯一命中」这条边界：值在数组里只出现一次，就能反查出那条记录的身份键，note 里给出可复制的 {key=1号工位}。这条只证档位（软、不否决）；note 文案由单测钉。它必须仍然是 path_bad=1 且 misquoted 为空——软失不是放行。",
+      "fixed_by": "D-60 批 1（2026-12-03，唯一命中归一 + 正确写法）",
+      "final": "{\n  \"conclusion\": \"1号工位误判率偏高，先看这一列的样本构成\",\n  \"claims\": [\n    {\n      \"text\": \"1号工位误判率 50.62%\",\n      \"value\": 50.62,\n      \"unit\": \"%\",\n      \"ref\": \"query_defect_log{group_by=station}#groups[2].rate\"\n    }\n  ]\n}",
+      "evidence": [
+        "[query_defect_log{group_by=station}] {\"groups\": [{\"key\": \"1号工位\", \"count\": 81, \"false_positive\": 41, \"rate\": 0.5062}, {\"key\": \"2号工位\", \"count\": 100, \"false_positive\": 22, \"rate\": 0.22}, {\"key\": \"3号工位\", \"count\": 100, \"false_positive\": 16, \"rate\": 0.16}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "path_ok": 0,
+        "path_bad": 1,
+        "misquoted_count": 0,
+        "index_ref": 0
+      },
+      "branches": [
+        "path:locate-off"
+      ]
+    },
+    {
+      "id": "A7",
+      "source": "合成（D-60 批 1）",
+      "covers": "值在两条同级记录里都出现（0.5），下标又指错行——无法唯一定位",
+      "why": "D-58 的软档只看「值在兄弟里出现过」，两条记录同值时它会把「运气」当成「指对了」。D-60 收紧：唯一命中才软，多命中判硬（value_mismatch），因为判据确实说不出模型指的是哪一条。这条是收紧的反面证据——没有它，收紧只是口头承诺。",
+      "fixed_by": "D-60 批 1（2026-12-03，唯一性边界）",
+      "final": "{\n  \"conclusion\": \"有一条记录误判率到 50%，先定位是哪一列\",\n  \"claims\": [\n    {\n      \"text\": \"某个工位误判率 50%\",\n      \"value\": 50,\n      \"unit\": \"%\",\n      \"ref\": \"query_defect_log{group_by=station}#groups[2].rate\"\n    }\n  ]\n}",
+      "evidence": [
+        "[query_defect_log{group_by=station}] {\"groups\": [{\"key\": \"1号工位\", \"count\": 100, \"false_positive\": 50, \"rate\": 0.5}, {\"key\": \"2号工位\", \"count\": 100, \"false_positive\": 50, \"rate\": 0.5}, {\"key\": \"3号工位\", \"count\": 100, \"false_positive\": 22, \"rate\": 0.22}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "path_ok": 0,
+        "path_bad": 1,
+        "misquoted_count": 1,
+        "index_ref": 0
+      },
+      "branches": [
+        "path:value-bad"
+      ]
+    },
+    {
+      "id": "A8",
+      "source": "合成（D-60 批 1）",
+      "covers": "选择器 {key=1号工位} 命中两条记录（同键两行），值却是第二条的 30%",
+      "why": "选择器以前取第一条命中就返回，值恰好对的时候判据会判通过——那是运气。D-60 加唯一性校验：命中 >1 报 ref_dup_key（硬，单列），修法是换唯一的值或改用 items，不是去查数。这条钉住「不再取第一条了事」。",
+      "fixed_by": "D-60 批 1（2026-12-03，选择器唯一性）",
+      "final": "{\n  \"conclusion\": \"1号工位有两行记录，先确认指的是哪一行\",\n  \"claims\": [\n    {\n      \"text\": \"1号工位误判率 30%\",\n      \"value\": 30,\n      \"unit\": \"%\",\n      \"ref\": \"query_defect_log{group_by=station}#groups{key=1号工位}.rate\"\n    }\n  ]\n}",
+      "evidence": [
+        "[query_defect_log{group_by=station}] {\"groups\": [{\"key\": \"1号工位\", \"count\": 100, \"false_positive\": 50, \"rate\": 0.5}, {\"key\": \"1号工位\", \"count\": 100, \"false_positive\": 30, \"rate\": 0.3}, {\"key\": \"3号工位\", \"count\": 100, \"false_positive\": 22, \"rate\": 0.22}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "misquoted_count": 1,
+        "ref_dup_key": 1
+      },
+      "branches": [
+        "path:dup-key"
+      ]
     }
   ]
 }

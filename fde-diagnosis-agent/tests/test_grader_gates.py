@@ -438,6 +438,119 @@ class LocateOffSoftTest(unittest.TestCase):
         self.assertLess(r["cite_rate"], 0.6)
 
 
+class IndexRefTrendTest(unittest.TestCase):
+    """下标是位置、内容才是身份（D-60 批 1）。
+
+    这一批不改判死口径，改的是**判据说得出"该写成什么"**，以及把
+    "身份按位置写"从不可见变成一个可比的数。三条边界：
+      1. index_ref 绝不否决 pass（它是趋势线，不是罚单）
+      2. ref_dup_key 判硬（判据核不了指的是哪一条，不能取第一个了事）
+      3. 唯一命中时，note 必须给出可复制的 `{key=...}` 写法
+    """
+
+    TRAJ = {"id": "I", "type": "硬件", "expect_tools": [], "forbid_tools": [],
+            "expect_group_by": [], "final_keywords": ["x"],
+            "expect_ask": False, "steps_range": (0, 8)}
+
+    def _state(self, cite_fail, cite_stats=None):
+        return {
+            "tool_names": [], "final_text": "x",
+            "final": {"conclusion": "x", "claims": [], "advice": []},
+            "steps": 0, "blocked": [], "misquoted": [], "cite_stats": cite_stats or {},
+            "cite_fail": cite_fail, "evidence": [], "intent": "diagnose",
+            "intent_conf": 0.9, "route_by": "model", "model_intent": "diagnose",
+            "stop_reason": "enough", "check_retry": 0, "fact_refs": [],
+        }
+
+    def test_index_ref_does_not_flip_pass(self):
+        r = run_eval.judge(dict(self.TRAJ),
+                           self._state([{"code": "cite_index_ref", "note": "x"}],
+                                       {"qty": 10, "cited_ok": 10, "index_ref": 10}))
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["verdict"], "pass")
+        self.assertEqual(r["cite_index_ref_n"], 10)
+        self.assertEqual(r["hard_fail"], [], "趋势线不能变成否决项")
+
+    def test_dup_key_is_hard(self):
+        """ref_dup_key 的"判死"由 claims 层保证（_fail 默认 hard、进 misquoted，
+        再经 cite_wrong 否决）。judge 这一层只钉两件事：它进 failure、且标 hard——
+        否则报告上读成"软失"，代码按硬失处理，又是一次标注与判定不同源。"""
+        r = run_eval.judge(dict(self.TRAJ),
+                           self._state([{"code": "ref_dup_key", "note": "x"}]))
+        self.assertIn("ref_dup_key", [f["code"] for f in r["failure"]])
+        self.assertIn("ref_dup_key", r["hard_fail"])
+
+    def test_dup_key_flips_when_it_reaches_misquoted(self):
+        """生产链路上 _fail 会把 note 同时写进 misquoted；有它才是否决。
+        这里补上那一跳，确认不是"只在 details 里标了 hard、谁都没读"。"""
+        st = self._state([{"code": "ref_dup_key", "note": "x"}])
+        st["misquoted"] = ["x"]
+        r = run_eval.judge(dict(self.TRAJ), st)
+        self.assertFalse(r["semantic_ok"])
+
+    # ---- claims 层：note 文案 ----
+
+    GROUPS = [{"key": "1号工位", "count": 81, "false_positive": 41, "rate": 0.5062},
+              {"key": "2号工位", "count": 100, "false_positive": 22, "rate": 0.22},
+              {"key": "3号工位", "count": 100, "false_positive": 16, "rate": 0.16}]
+
+    def _run(self, ref, value, groups=None):
+        from app.graph import claims
+        body = json.dumps({"groups": groups or self.GROUPS}, ensure_ascii=False)
+        ev = [{"tool": "query_defect_log", "sig": "group_by=station",
+               "result": "[query_defect_log{group_by=station}] " + body}]
+        doc = {"conclusion": "x",
+               "claims": [{"text": "1号工位误判率", "value": value, "unit": "%",
+                           "ref": ref}]}
+        stats = claims._new_stats()
+        blocked, mis, fails = [], [], []
+        claims._verify_claims(doc, ev, stats, blocked, mis, fails)
+        return stats, mis, fails
+
+    def test_unique_value_note_carries_the_right_ref(self):
+        """值唯一命中 1号工位 → 软，note 要直接给 {key=1号工位}。
+
+        只报"不在所指那一行"的话，模型下一轮只会换一个下标再赌一次；
+        给出可复制的写法，这一档才是有出口的。
+        """
+        stats, mis, fails = self._run(
+            "query_defect_log{group_by=station}#groups[2].rate", 50.62)
+        self.assertEqual(stats["path_bad"], 1)
+        self.assertEqual(mis, [], "唯一命中是软失，不进否决栏")
+        note = [f["note"] for f in fails if f["code"] == "cite_locate_off"]
+        self.assertEqual(len(note), 1)
+        self.assertIn("{key=1号工位}", note[0])
+        self.assertIn("groups{key=1号工位}.rate", note[0])
+
+    def test_two_records_same_value_is_hard(self):
+        groups = [{"key": "1号工位", "count": 100, "false_positive": 50, "rate": 0.5},
+                  {"key": "2号工位", "count": 100, "false_positive": 50, "rate": 0.5},
+                  {"key": "3号工位", "count": 100, "false_positive": 22, "rate": 0.22}]
+        stats, mis, _fails = self._run(
+            "query_defect_log{group_by=station}#groups[2].rate", 50, groups)
+        self.assertEqual(stats["path_bad"], 1)
+        self.assertEqual(len(mis), 1)
+        self.assertIn("无法唯一定位", mis[0])
+
+    def test_dup_selector_is_hard_and_counted(self):
+        groups = [{"key": "1号工位", "count": 100, "false_positive": 50, "rate": 0.5},
+                  {"key": "1号工位", "count": 100, "false_positive": 30, "rate": 0.3}]
+        stats, mis, _fails = self._run(
+            "query_defect_log{group_by=station}#groups{key=1号工位}.rate", 30, groups)
+        self.assertEqual(stats["ref_dup_key"], 1)
+        self.assertEqual(len(mis), 1)
+        self.assertIn("唯一指认", mis[0])
+
+    def test_index_ref_counts_only_when_value_lands(self):
+        """A6 那种「下标指错行」不该计进趋势线：取到字段不等于身份用对了。"""
+        stats, _mis, _fails = self._run(
+            "query_defect_log{group_by=station}#groups[2].rate", 50.62)
+        self.assertEqual(stats["index_ref"], 0)
+        stats2, _m2, _f2 = self._run(
+            "query_defect_log{group_by=station}#groups[0].rate", 50.62)
+        self.assertEqual(stats2["index_ref"], 1)
+
+
 class ShapeOffSoftTest(unittest.TestCase):
     """ref 指向数组、单值 claim 核不了，不等于模型写错（D-59）。
 

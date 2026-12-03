@@ -220,5 +220,59 @@ class RealBankBindingTest(unittest.TestCase):
         self.assertAlmostEqual(got[at], 0.42)
 
 
+
+class StaticBaselineTest(unittest.TestCase):
+    """2026-12-03：基线从"种子源"换成"仓里那份静态 SQL"。
+
+    换的理由要能被测住，否则下一个人只看到一行 `sql_calibrations()`，不知道
+    原来那个写法每天都会红。
+    """
+
+    def test_baseline_comes_from_committed_sql(self):
+        got, why = ccb.sql_calibrations()
+        self.assertEqual(why, "")
+        self.assertEqual(len(got), 4, got)
+        self.assertEqual(sorted(got)[0], "2026-08-29 10:00")
+        self.assertAlmostEqual(got["2026-11-24 08:30"], 0.42)
+
+    def test_source_and_baseline_agree_today(self):
+        """今天它们必须同代——但**只比编排**，不比绝对日期。"""
+        sql_map, _ = ccb.sql_calibrations()
+        src_map = {ts.strftime("%Y-%m-%d %H:%M"): d for ts, d in CX104_CALIBRATIONS}
+        self.assertEqual(ccb.shape_problems(src_map, sql_map), [])
+
+    def test_shape_is_shift_invariant(self):
+        """整天平移不算差异：`T()` 每天前移，红不该跟着日历走。"""
+        base = {"2026-08-29 10:00": 0.05, "2026-10-07 14:00": 0.08,
+                "2026-11-12 09:30": 0.11, "2026-11-24 08:30": 0.42}
+        moved = {"2026-12-30 10:00": 0.05, "2027-02-07 14:00": 0.08,
+                 "2027-03-15 09:30": 0.11, "2027-03-27 08:30": 0.42}
+        self.assertEqual(ccb.shape_problems(moved, base), [])
+
+    def test_shape_catches_drift_edit(self):
+        base = {"2026-08-29 10:00": 0.05, "2026-10-07 14:00": 0.08,
+                "2026-11-12 09:30": 0.11, "2026-11-24 08:30": 0.42}
+        src = dict(base)
+        src["2026-11-24 08:30"] = 0.43
+        p = ccb.shape_problems(src, base)
+        self.assertTrue(any("漂移量" in x for x in p), p)
+
+    def test_shape_catches_spacing_edit(self):
+        base = {"2026-08-29 10:00": 0.05, "2026-10-07 14:00": 0.08,
+                "2026-11-12 09:30": 0.11, "2026-11-24 08:30": 0.42}
+        src = {"2026-08-29 10:00": 0.05, "2026-10-07 15:00": 0.08,
+               "2026-11-12 09:30": 0.11, "2026-11-24 08:30": 0.42}
+        p = ccb.shape_problems(src, base)
+        self.assertTrue(any("间隔序列" in x for x in p), p)
+
+    def test_shape_catches_missing_point(self):
+        base = {"2026-08-29 10:00": 0.05, "2026-10-07 14:00": 0.08,
+                "2026-11-12 09:30": 0.11, "2026-11-24 08:30": 0.42}
+        src = {"2026-08-29 10:00": 0.05, "2026-10-07 14:00": 0.08,
+               "2026-11-24 08:30": 0.42}
+        p = ccb.shape_problems(src, base)
+        self.assertTrue(any("没重生成" in x for x in p), p)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -247,7 +247,9 @@
 - `prove_gates` 19 → **20 条**：`gate_coverage` 用 `--only docs.docs_index` + `mut_docs_index_drop_one`，期望 `stdout` 含「有违反」。实跑控制组 0 / 变异后 1 / 红在预期那处。只挑一节是因为副本没有库也没有 `.git`，整入口在副本里会有一堆"跑不了"，控制组先就不绿了——那是副本缺环境，不是闸坏。
 - 新增 `tests/test_gate_coverage.py` 11 条（矩阵完整性 3 / 六桶 2 / 同判 5 / 登记表 1）。其中一条钉住 `SECTIONS` 有**两种形状**：`check_schema` / `check_eval` / `check_sync` 是节名字符串列表，`check_docs` 是 `(名字, 函数)` 元组——按"元组解包"写，`docs` 门当场炸。
 - 代价：跑一次覆盖面约 30 节串行；`check_schema.py` 跑完会**重写** `data/sandbox/from_csv/defect_logs.csv` 1000 行（每次 `git checkout --` 还原，**根因未查**），"每节都跑"把这个既有副作用变成常规成本。仍**零重跑**（`scripts/**` 与 `eval/*.json` 不在任一指纹）。
-- **没做的事，写在这里免得被读成做了**：① `coverage` job **一次都没在 runner 跑过**，`psql` 建表 + 播种在 runner 上是否成立、`status_policy` 在 CI 空库/新种子上是否红，全未知；② 登记表 `entries` 仍空，同判**没有过一次真实对照**；③ 七红只登记不修；④ 两个环境归属的 `inferred` 条目还没被 `measured` 替换。
+- **第一次在 runner 上真跑（同日，两轮）**：`753383e` 挂建表——`postgres:16` 官方镜像不带 pgvector，而 `data/schema.sql:11` 就是 `CREATE EXTENSION IF NOT EXISTS vector`；换 `pgvector/pgvector:pg16`（`0eeb658`）后建表播种成功，逐节判给出 **绿 15 / 红 1 / 跑不了 13 / 按设计不跑 1**，13 个"跑不了"全是 `pg:fde_client` / `pg:fde_sandbox` 并各带原因。同判第一次真实对照：「一致 16 节 / 已登记 0 / 没人认领 0 / 一侧跑不了 14」。
+- **真跑抓出一条判据自己的错（本批最值钱的一条）**：那唯一的红是 `criterion_bindings`，四项齐整差一天。根源不在库——`data/seed_generate.py:37` 的 `_ANCHOR = date.today() - 1` 让 `T()` 把编排每天前移一天，而基线取的就是平移后的源，对账对象却是**某天生成的静态 SQL** 重放出来的库：**今天差一天，明天差两天，这条闸每天会自己红一次**。批 D 当时记成"库没重放"，是误判。修法：基线换成仓里那份 `002_data.sql`（新增 `sql_calibrations()`，读不到退 3），另加 `shape_problems()` 只比**间隔序列 + 漂移量**（平移不敏感，但"改了生成器忘重生成"仍会红）。修后本地 **绿 22 / 红 6**，6 条新单测钉住上面每一条，全量单测 **1167 → 1173**。仍零重跑。
+- **没做的事，写在这里免得被读成做了**：① 登记表 `entries` 仍空（空是因为第一次对照没有差异，不是因为没对照）；② 六红只登记不修——`db_floor` / `station_contract` 是判据语义问题，`data_contract` / `ref_integrity` / `defect_fields` / `alarm_ack` 是数据脏；③ 两个环境归属的 `inferred` 条目还没被 `measured` 替换；④ `criterion_bindings` 现在只守住"库↔静态基线"与"源↔基线编排"，**没有**守住"源与基线的绝对日期同代"——那是 `T()` 的职责，不是闸能管的。
 
 ---
 

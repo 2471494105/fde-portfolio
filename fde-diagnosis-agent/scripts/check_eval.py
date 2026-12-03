@@ -1564,8 +1564,21 @@ def main_summary():
 # 与 tests/test_criterion_bindings.py 的分工：
 #
 # - 单测对账的是**种子源**（`data/seed_generate.py`），CI 没有数据库也能跑；
-# - 这个脚本对账的是**库里实际的行**。两者不一致只有一种可能：有人手改了库
-#   而没重放种子——这正好是"种子里有、库里没有"的那类假绿，单测看不见。
+# - 这个脚本对账的是**库里实际的行**，基线是**提交进仓的那份静态
+#   `data/seed/002_data.sql`**。两者不一致只有一种可能：有人手改了库而没重放
+#   种子，或者生成了新 SQL 却没重放——这正好是"种子里有、库里没有"的那类假绿，
+#   单测看不见。
+#
+# 2026-12-03 更正（批 E 第一次在 CI 上真跑抓出来的）：
+#
+#   基线原来取 `CX104_CALIBRATIONS`（种子源），而那份是 `T()` 平移过的，
+#   锚点 `_ANCHOR = date.today() - 1`（`data/seed_generate.py:37`）——**每天自动
+#   前移一天**。于是这条闸拿"今天的锚点"去比"某天生成的静态 SQL 重放出来的库"，
+#   四项整体差一天，明天差两天：**它会每天自己红一次**。批 D 当时记成"库里标定
+#   比种子早一天、属库没重放"，那是误判——库是对的，基线是动的。
+#   对账要回答的事实是"库有没有按**仓里这份**种子重放"，只有静态文件答得了。
+#   源与静态文件是否同代，改由 `shape_problems()` 看（只比间隔与漂移量，
+#   对整体平移不敏感），这样"改了生成器忘重生成"仍然会红。
 #
 # 退出码（关键：连不上库不算通过）
 #
@@ -1593,7 +1606,7 @@ def compare(seed_cal, db_map, has_batch, db_stations, registry):
 
     # 1) CX-104 的标定历史：时点数、每个时点的漂移量
     if set(seed_cal) != set(db_map):
-        problems.append(f"标定时点不一致：种子里 {sorted(seed_cal)}，库里 {sorted(db_map)}")
+        problems.append(f"标定时点不一致：基线 002_data.sql 里 {sorted(seed_cal)}，库里 {sorted(db_map)}")
     for at, drift in seed_cal.items():
         if at in db_map and abs(float(db_map[at]) - float(drift)) > 1e-9:
             problems.append(f"{at} 漂移量：种子 {_fmt(drift)}，库里 {_fmt(db_map[at])}")
@@ -1617,6 +1630,64 @@ def compare(seed_cal, db_map, has_batch, db_stations, registry):
                 f"判据字面量已失效，或库没按种子重放")
     return problems
 
+def sql_calibrations():
+    """从提交进仓的 `data/seed/002_data.sql` 读出 CX-104 的标定历史，当对账基线。
+
+    基线为什么必须是这个静态文件而不是 `CX104_CALIBRATIONS`：后者被 `T()` 按
+    `_ANCHOR = date.today() - 1` 平移（`data/seed_generate.py:37`），**每天前移**。
+    拿它当基线，闸会跟着日历每天红一次，红与不红跟库的健康无关。
+
+    返回 `(map, why)`：读不出时 map 为 None、why 说明原因——调用方按"未看守"退 3，
+    不许把读不到当通过。
+    """
+    p = ROOT / "data" / "seed" / "002_data.sql"
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as e:
+        return None, f"读不到 {p.name}（{type(e).__name__}: {e}）"
+    block = re.search(r"INSERT INTO calibrations[^;]*;", text, re.S)
+    if not block:
+        return None, f"{p.name} 里找不到 INSERT INTO calibrations"
+    rows = re.findall(r"\('CX-104',\s*'([^']+)',\s*([0-9.]+)\s*,\s*([0-9.]+)", block.group(0))
+    if not rows:
+        return None, f"{p.name} 里找不到 CX-104 的标定行"
+    return {ts[:16]: float(drift_mm) for ts, _px, drift_mm in rows}, ""
+
+
+def shape_problems(source_map, base_map):
+    """源（平移后的 `CX104_CALIBRATIONS`）与静态基线的**编排**是否同代。
+
+    只比两件平移不敏感的东西：相邻时点的**间隔序列**、每个时点的**漂移量**。
+    绝对日期不比——那正是 `T()` 每天在动的东西。
+
+    抓的情形：改了 `data/seed_generate.py` 的编排（加一个标定点、改一个漂移量）
+    却忘了重跑生成器，`002_data.sql` 还是旧编排。那时库里按旧 SQL 重放是对的，
+    可"判据绑着的数"和"仓里的种子"已经不是一代——这种脱节一天不修，越攒越难认。
+    """
+    from datetime import datetime
+
+    def offsets(m):
+        keys = sorted(m)
+        if not keys:
+            return []
+        t0 = datetime.strptime(keys[0], "%Y-%m-%d %H:%M")
+        return [((datetime.strptime(k, "%Y-%m-%d %H:%M") - t0).days * 1440
+                 + (datetime.strptime(k, "%Y-%m-%d %H:%M") - t0).seconds // 60, m[k])
+                for k in keys]
+
+    src, base = offsets(source_map), offsets(base_map)
+    if len(src) != len(base):
+        return [f"种子源有 {len(src)} 个标定点，002_data.sql 有 {len(base)} 个——"
+                f"生成器改过却没重生成基线"]
+    if [o for o, _ in src] != [o for o, _ in base]:
+        return [f"标定间隔序列不一致：源 {[o for o, _ in src]}，基线 {[o for o, _ in base]}（分钟）"]
+    bad = [(o, s, b) for (o, s), (_, b) in zip(src, base) if abs(float(s) - float(b)) > 1e-9]
+    if bad:
+        return [f"第 {i + 1} 个标定点漂移量：源 {_fmt(s)}，基线 {_fmt(b)}（首点后 {o} 分钟）"
+                for i, (o, s, b) in enumerate(bad)]
+    return []
+
+
 def main_criterion_bindings(argv):
     as_json = "--json" in argv
     try:
@@ -1639,10 +1710,21 @@ def main_criterion_bindings(argv):
             print(f"!! {msg}")
         return 3
 
-    seed_map = {ts.strftime("%Y-%m-%d %H:%M"): drift for ts, drift in CX104_CALIBRATIONS}
+    base_map, why = sql_calibrations()
+    if not base_map:
+        msg = f"未看守：{why}——这不等于通过"
+        if as_json:
+            print(json.dumps({"status": "unguarded", "detail": msg},
+                             ensure_ascii=False, indent=2))
+        else:
+            print(f"!! {msg}")
+        return 3
+
+    source_map = {ts.strftime("%Y-%m-%d %H:%M"): drift for ts, drift in CX104_CALIBRATIONS}
     db_map = {r["ts"].strftime("%Y-%m-%d %H:%M"): r["drift_mm"] for r in rows}
-    problems = compare(seed_map, db_map, has_batch, db_stations, CRITERION_LITERALS)
-    checked = 1 + len(CRITERION_LITERALS)
+    problems = compare(base_map, db_map, has_batch, db_stations, CRITERION_LITERALS)
+    problems += shape_problems(source_map, base_map)
+    checked = 2 + len(CRITERION_LITERALS)
 
     status = "ok" if not problems else "fail"
     if as_json:

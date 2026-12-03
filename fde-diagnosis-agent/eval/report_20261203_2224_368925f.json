@@ -1,0 +1,7504 @@
+{
+ "meta": {
+  "ts": "2026-12-03 22:16:12",
+  "commit": "368925f",
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "base_url": "https://api.deepseek.com",
+  "cases_hash": "f78528a98564",
+  "code_hash": "04003a434450",
+  "seed_hash": "2822fbbb87d9",
+  "grader_hash": "6deefcc0e8d4",
+  "fixture_hash": "572db3d49faf",
+  "rules_hash": "85f36dab379f",
+  "hash_scheme": "lf-v2",
+  "cases_total": 27,
+  "evaluated": 27,
+  "scope": "full",
+  "suite": "regression",
+  "only": [],
+  "workers": 1,
+  "use_checkpoint": true,
+  "data_health": {
+   "contract": "16/16",
+   "matrix_b_consistent": true,
+   "incremental_duplicated": false,
+   "quarantine_rows": 1,
+   "quarantine_delta": 0,
+   "delete_live": 5,
+   "delete_soft": 1,
+   "known_gap": "不给 overlap 时，同时间戳 + 更小主键后到仍会漏（[8] 验证）；给 overlap=1 天可补齐（[9] 验证）；重叠区全是旧行时水位不倒退（[10] 验证）",
+   "checked_at": "2026-12-02 15:21:26",
+   "stale_minutes": 1854.8,
+   "stale": true,
+   "issues": [],
+   "status": "ok"
+  },
+  "scans": {
+   "fixture_leak": {
+    "n_cases": 27,
+    "n_flagged": 5,
+    "n_words": 67,
+    "n_words_leaked": 5,
+    "word_leak_ratio": 0.075,
+    "n_required": 28,
+    "n_required_leaked": 0,
+    "required_leak_ratio": 0.0,
+    "flagged": {
+     "A2": [
+      "划痕"
+     ],
+     "A4": [
+      "划痕"
+     ],
+     "W1": [
+      "工单"
+     ],
+     "I5": [
+      "E-101"
+     ],
+     "M1": [
+      "标定"
+     ]
+    },
+    "required_flagged": {},
+    "severe": []
+   }
+  },
+  "usage": {
+   "prompt_tokens": 693703,
+   "completion_tokens": 98869,
+   "total_tokens": 792572,
+   "cached_prompt_tokens": 556032,
+   "reasoning_tokens": 0,
+   "calls": 106,
+   "per_case": true
+  }
+ },
+ "summary": {
+  "n": 27,
+  "scored_n": 27,
+  "unscored_n": 0,
+  "semantic_ok": 26,
+  "semantic_rate": 0.963,
+  "tool_rate": 1.0,
+  "tool_n": 23,
+  "tool_na": 4,
+  "tool_soft_cases_n": 8,
+  "tool_soft_miss_n": 0,
+  "gb_rate": 1.0,
+  "gb_n": 15,
+  "gb_na": 12,
+  "kw_rate": 1.0,
+  "kw_n": 26,
+  "kw_na": 1,
+  "steps_bad": 0,
+  "budget_exhausted": 0,
+  "enough": 19,
+  "check_rounds_n": 10,
+  "intent_bad": 0,
+  "fallback_n": 0,
+  "env_n": 0,
+  "qms_env_n": 0,
+  "qms_model_err_n": 0,
+  "qms_server_err_n": 0,
+  "qms_unknown_err_n": 0,
+  "clean_n": 27,
+  "clean_ok": 26,
+  "clean_rate": 0.963,
+  "rule_hit": 7,
+  "rule_saved": 0,
+  "rule_harm": 0,
+  "rule_net": 0,
+  "ask_bad": 0,
+  "deduped_grey": 0,
+  "intent_conf_low_n": 1,
+  "fc_fail": 0,
+  "blocked_n": 0,
+  "blocked_unsourced_n": 0,
+  "blocked_oob_n": 0,
+  "blocked_cut_n": 0,
+  "blocked_absent_n": 0,
+  "gb_unknown_n": 0,
+  "path_exact_n": 311,
+  "path_near_n": 8,
+  "path_other_n": 107,
+  "trace_ok_n": 27,
+  "trace_rate": 1.0,
+  "cite_hit": 365,
+  "cite_qty": 379,
+  "cite_derived": 1,
+  "cite_cover": 366,
+  "failure_kinds": {
+   "cite_shape_off": 4,
+   "cite_index_ref": 4,
+   "window_too_wide": 1
+  },
+  "fail_items_n": 9,
+  "owner_model_n": 9,
+  "owner_case_n": 0,
+  "owner_machine_n": 0,
+  "owner_unknown_n": 0,
+  "fail_cases_by_owner": {
+   "model": 8
+  },
+  "cite_rate": 0.9631,
+  "cover_rate": 0.9657,
+  "cite_cut": 0,
+  "json_fixed": 0,
+  "json_parse_fail": 0,
+  "terminal_exempt_quote": 0,
+  "terminal_exempt_verbatim": 0,
+  "misquote_n": 0,
+  "quote_ok": 7,
+  "quote_bad": 0,
+  "bare_n": 0,
+  "svc_fail_n": 0,
+  "range_ok": 3,
+  "range_bad": 0,
+  "fact_checked": 55,
+  "fact_refs_n": 182,
+  "fact_bad": 0,
+  "elapsed_s": 500.5,
+  "replay_dir": "eval/replays/20261203_2216",
+  "replay_failed": [],
+  "history_failed": []
+ },
+ "results": [
+  {
+   "id": "H1",
+   "type": "硬件",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "rule:change+dev",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,batch,defect_type,hour,day",
+      "time_from": "2025-10-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "光源亮度设定标准值与超额定寿命更换判据",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定,光源更换周期(小时),标定周期(天)"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "光源",
+    "寿命",
+    "1号工位"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2025-10-01 00:00:00",
+     "to": "2026-12-01 17:19:52",
+     "days": 426.7
+    }
+   ],
+   "window_days": [
+    426.7
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 3,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 0.895,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 2,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "引用形状装不下(2 条)：ref 指数组/结构，单值 claim 无从核对"
+   ],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "1号工位误判率 57.63%",
+     "value": 57.63,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.groups{key=1号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 11.39%",
+     "value": 11.39,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.groups{key=3号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 4.84%",
+     "value": 4.84,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.groups{key=2号工位}.rate"
+    },
+    {
+     "text": "全窗口整体误判率 23%",
+     "value": 23,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.false_positive_rate"
+    },
+    {
+     "text": "1号工位误判率约为 2号工位的 11.9 倍（=0.5763/0.0484）",
+     "value": 11.9,
+     "unit": "倍",
+     "ref": null,
+     "derived": true,
+     "expr": "0.5763/0.0484"
+    },
+    {
+     "text": "光源累计点亮 8620 小时",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "已超额定寿命 620 小时，剩余寿命 0",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device#light.over_life_hours"
+    },
+    {
+     "text": "亮度设定逐次下调：2025-03-12 为 85、2026-10-02 为 80、2026-11-06 降至 65",
+     "ref": "inspect_device#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-03-12",
+       "field": "value",
+       "value": 85
+      },
+      {
+       "key": "2026-10-02",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "2026-11-06",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "工具评估：已超额定寿命、亮度衰减显著，误判率通常上升 10%-25%，建议更换光源",
+     "value": 10,
+     "value_max": 25,
+     "unit": "%",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "最近一次标定为 2026-11-16，距数据最新时点 15 天",
+     "value": 15,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "最近一次标定漂移 0.467 px、0.079 mm，结果通过",
+     "value": 0.467,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-16 10:00:00}.drift_px"
+    },
+    {
+     "text": "标定漂移趋势为「平稳」，五次记录在 0.401~0.541 px 之间无跳变",
+     "ref": "inspect_device#calibration.drift_trend"
+    },
+    {
+     "text": "设备档案保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "批次维度误判率在 6.67%~37.5% 之间，无单一批次异常突出",
+     "value": 6.67,
+     "value_max": 37.5,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.batch"
+    },
+    {
+     "text": "缺陷类型维度四类误判率在 15.91%~30.65% 之间，无单一类型主导",
+     "value": 15.91,
+     "value_max": 30.65,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,hour,day}#defect.by_group.defect_type"
+    },
+    {
+     "text": "文档冲突：光源亮度设定厂商手册为 80、厂内SOP WI-QC-015 为 65",
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "文档冲突：光源更换周期厂商手册为 8000 小时、保养计划 PM-2026 为 6000 小时",
+     "ref": "check_doc_conflict#by_param.光源更换周期(小时).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 8000
+      },
+      {
+       "key": "设备保养计划 PM-2026",
+       "field": "value",
+       "value": 6000
+      }
+     ]
+    },
+    {
+     "text": "文档冲突：标定周期厂商手册为 90 天、厂内SOP WI-QC-015 为 30 天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 90
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 30
+      }
+     ]
+    },
+    {
+     "text": "厂商手册 3.2：亮度低于 70 时暗色工件边缘对比度下降约 15%",
+     "value": 15,
+     "unit": "%",
+     "ref": "search_manual#chunks{section=3.2 光源亮度设定}.text"
+    },
+    {
+     "text": "告警码表 E-201 要求：若偏差由衰减引起，应按保养计划安排更换，不要仅靠上调亮度设定压住告警",
+     "ref": "search_manual#chunks{section=E-201 光源亮度低于设定值}.text"
+    }
+   ],
+   "claims_n": 23,
+   "failure": [
+    {
+     "code": "cite_shape_off",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 2
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 19,
+    "pct": 8,
+    "cited_ok": 16,
+    "cited_path": 16,
+    "cite_oob": 0,
+    "path_ok": 20,
+    "path_bad": 2,
+    "path_miss": 0,
+    "path_exact": 10,
+    "path_near": 1,
+    "path_other": 9,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 1,
+    "derived_bad": 0,
+    "range_ok": 1,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 2,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 4,
+    "multi_bad": 0,
+    "qual_ok": 4,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 16,
+    "ev": 3
+   },
+   "final_head": "误判集中在 1号工位，该工位光源已超额定寿命、亮度衰减并被两次下调补偿，属光源衰减导致的硬件侧误判；标定正常、批次与缺陷类型均不集中，可排除标定漂移与算法侧主因。另需指出：你说「夜班飙升、白班还好」，但工具返回的小时维度是按「日期+小时」聚合、单点样本仅 1-3 条，不足以支撑夜班与白班的对比，数据真正支持的是工位间差",
+   "usage": {
+    "prompt_tokens": 43191,
+    "completion_tokens": 6101,
+    "total_tokens": 49292,
+    "cached_prompt_tokens": 32896,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "H2",
+   "type": "硬件",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-105",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "day,station,defect_type",
+      "time_from": "2026-10-14"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "镜头污染 判定标准 误判率升高 处置步骤",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "误判率 判定阈值 报警标准 单工位异常",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "标定周期(天),标定允许漂移(mm),光源亮度设定"
+     }
+    }
+   ],
+   "steps": 4,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "污染/脏污/积尘/积灰/灰尘/清洁度"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-10-14 00:00:00",
+     "to": "2026-12-01 23:31:50",
+     "days": 49.0
+    }
+   ],
+   "window_days": [
+    49.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 3,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「4号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-2号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "误判统计实际生效窗口为 2026-10-14 至 2026-12-01，共 49.0 天",
+     "value": 49,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "窗口内总误判率 0.115",
+     "value": 0.115,
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1号工位误判率 0.198（101 条中 20 条误判）",
+     "value": 0.198,
+     "ref": "inspect_device#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 0.0303（99 条中 3 条误判）",
+     "value": 0.0303,
+     "ref": "inspect_device#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "四类缺陷误判率分布均匀，未集中在单一缺陷类型",
+     "ref": "inspect_device#defect.by_group.defect_type",
+     "items": [
+      {
+       "key": "凹坑",
+       "field": "rate",
+       "value": 0.1017
+      },
+      {
+       "key": "污渍",
+       "field": "rate",
+       "value": 0.1111
+      },
+      {
+       "key": "划痕",
+       "field": "rate",
+       "value": 0.1304
+      },
+      {
+       "key": "尺寸超差",
+       "field": "rate",
+       "value": 0.122
+      }
+     ]
+    },
+    {
+     "text": "按天看 11-22 误判率为 0，11-23 起跳至 0.0476，12-01 达 0.3636，属阶跃突变而非缓慢上升",
+     "ref": "inspect_device#defect.by_group.day",
+     "items": [
+      {
+       "key": "2026-11-22",
+       "field": "rate",
+       "value": 0.0
+      },
+      {
+       "key": "2026-11-23",
+       "field": "rate",
+       "value": 0.0476
+      },
+      {
+       "key": "2026-12-01",
+       "field": "rate",
+       "value": 0.3636
+      }
+     ]
+    },
+    {
+     "text": "最近两次标定漂移量均在允许范围内且结果通过",
+     "ref": "inspect_device#calibration.records",
+     "items": [
+      {
+       "key": "2026-11-01",
+       "field": "drift_mm",
+       "value": 0.156
+      },
+      {
+       "key": "2026-11-16",
+       "field": "drift_mm",
+       "value": 0.13
+      }
+     ]
+    },
+    {
+     "text": "距上次标定 15 天，漂移趋势平稳",
+     "value": 15,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "光源累计点亮 3960 小时",
+     "value": 3960,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "光源剩余寿命 4040 小时，未超额定寿命",
+     "value": 4040,
+     "unit": "小时",
+     "ref": "inspect_device#light.remaining_hours"
+    },
+    {
+     "text": "光源亮度设定为 80",
+     "value": 80,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "亮度历史仅一条记录，自安装起未下调过",
+     "ref": "inspect_device#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-09-01",
+       "field": "value",
+       "value": 80
+      }
+     ]
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册为 90 天，厂内 SOP 为 30 天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 90
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 30
+      }
+     ]
+    },
+    {
+     "text": "标定允许漂移存在文档冲突：厂商手册为 0.3 mm，厂内 SOP 为 0.5 mm",
+     "ref": "check_doc_conflict#by_param.标定允许漂移(mm).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 0.3
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 0.5
+      }
+     ]
+    },
+    {
+     "text": "光源亮度设定存在文档冲突：厂商手册为 80，厂内 SOP 为 65，两份现场调试记录两种取值都出现过",
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    }
+   ],
+   "claims_n": 19,
+   "failure": [],
+   "cite_stats": {
+    "qty": 17,
+    "pct": 0,
+    "cited_ok": 17,
+    "cited_path": 17,
+    "cite_oob": 0,
+    "path_ok": 19,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 10,
+    "path_near": 0,
+    "path_other": 9,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 7,
+    "multi_bad": 0,
+    "qual_ok": 2,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 17,
+    "ev": 4
+   },
+   "final_head": "误判高度集中在 1号工位、四类缺陷分布均匀、标定漂移与光源寿命均正常，指向该工位光学侧（镜头/防护玻璃污染或光学部件偏移）异常；但 11-23 拐点之后没有标定记录，该工位标定在拐点后是否失效尚不能排除，需现场目视与补标定确认。 - 设备档案登记产线为「4号线」[inspect_device] - 设备档案登记工位为「",
+   "usage": {
+    "prompt_tokens": 55478,
+    "completion_tokens": 9292,
+    "total_tokens": 64770,
+    "cached_prompt_tokens": 42112,
+    "reasoning_tokens": 0,
+    "calls": 6
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "H3",
+   "type": "硬件",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "rule:change+dev",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-104",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "day,station,defect_type,batch",
+      "time_from": "2025-10-20"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "标定漂移量判定阈值 多少像素算超限 告警",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "标定周期(天),标定漂移告警阈值"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "标定",
+    "漂移"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2025-10-20 00:00:00",
+     "to": "2026-12-01 23:14:56",
+     "days": 408.0
+    }
+   ],
+   "window_days": [
+    408.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 1,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "本次取证窗口为 2025-10-20 至 2026-12-01，共 408.0 天",
+     "value": 408.0,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "11-23 误判率为 0.0%",
+     "value": 0.0,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups{key=2026-11-23 00:00:00}.rate"
+    },
+    {
+     "text": "11-24 误判率升到 15.38%",
+     "value": 15.38,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups{key=2026-11-24 00:00:00}.rate"
+    },
+    {
+     "text": "11-25 误判率跳到 63.16%",
+     "value": 63.16,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups{key=2026-11-25 00:00:00}.rate"
+    },
+    {
+     "text": "11-26 误判率 46.67%",
+     "value": 46.67,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups{key=2026-11-26 00:00:00}.rate"
+    },
+    {
+     "text": "11-28 误判率 61.54%",
+     "value": 61.54,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups{key=2026-11-28 00:00:00}.rate"
+    },
+    {
+     "text": "1号工位误判率 31.73%",
+     "value": 31.73,
+     "unit": "%",
+     "ref": "inspect_device#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 28.12%",
+     "value": 28.12,
+     "unit": "%",
+     "ref": "inspect_device#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "划痕类误判率 34.69%",
+     "value": 34.69,
+     "unit": "%",
+     "ref": "inspect_device#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "污渍类误判率 25.42%",
+     "value": 25.42,
+     "unit": "%",
+     "ref": "inspect_device#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "11-24 08:30 标定结果为「告警」，漂移量 2.25 px",
+     "value": 2.25,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-24 08:30:00}.drift_px"
+    },
+    {
+     "text": "该次标定漂移量折算 0.42 mm",
+     "value": 0.42,
+     "unit": "mm",
+     "ref": "inspect_device#calibration.records{ts=2026-11-24 08:30:00}.drift_mm"
+    },
+    {
+     "text": "上一次 11-12 标定漂移量仅 0.7 px，结果为通过",
+     "value": 0.7,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-12 09:30:00}.drift_px"
+    },
+    {
+     "text": "厂内SOP WI-QC-015 §3.5 规定标定漂移允许 ≤0.5 mm，超过 0.5 mm 判定标定失败",
+     "value": 0.5,
+     "unit": "mm",
+     "ref": "search_manual#chunks{section=3.5 标定允许漂移}.text"
+    },
+    {
+     "text": "设备档案登记的保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "厂商手册 §4.1 规定设备标定周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "search_manual#chunks{section=4.1 标定周期}.text"
+    },
+    {
+     "text": "厂内SOP WI-QC-015 §3.2 规定标定周期为 30 天一次，与厂商手册的 90 天不一致，已用 check_doc_conflict 确认存在冲突",
+     "value": 30,
+     "unit": "天",
+     "ref": "search_manual#chunks{section=3.2 标定周期}.text"
+    },
+    {
+     "text": "光源累计点亮 4380 小时，额定寿命 8000 小时，未超寿命",
+     "value": 4380,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    }
+   ],
+   "claims_n": 19,
+   "failure": [],
+   "cite_stats": {
+    "qty": 19,
+    "pct": 9,
+    "cited_ok": 19,
+    "cited_path": 19,
+    "cite_oob": 0,
+    "path_ok": 19,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 16,
+    "path_near": 3,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 19,
+    "ev": 3
+   },
+   "final_head": "根因判断为标定漂移：11-24 标定告警、漂移量阶跃上升，同期误判率从个位数跳到五成以上，且两工位、四类缺陷、各批次分布均匀，符合共用标定参数漂移而非单工位硬件或批次问题；另需指出你说的「11月8号」与数据不符，拐点在 11-24 至 11-25 - 本次取证窗口为 2025-10-20 至 2026-12-01，共 ",
+   "usage": {
+    "prompt_tokens": 41909,
+    "completion_tokens": 7202,
+    "total_tokens": 49111,
+    "cached_prompt_tokens": 32000,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "H4",
+   "type": "硬件",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,batch,defect_type,day"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "光源亮度设定标准值与光源更换判定标准",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定,标定周期(天),误判率判定阈值"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "1号工位",
+    "光源"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 2,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「3号线」、工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "统计窗口为 2026-11-24 至 2026-12-01，共 7.0 天",
+     "ref": "inspect_device#defect.window_declare"
+    },
+    {
+     "text": "窗口内总误判 27 条，整体误判率 23.89%",
+     "value": 23.89,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1 号工位误判率 58.82%（34 条中 20 条）",
+     "value": 58.82,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.groups{key=1号工位}.rate"
+    },
+    {
+     "text": "3 号工位误判率 10.64%",
+     "value": 10.64,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.groups{key=3号工位}.rate"
+    },
+    {
+     "text": "2 号工位误判率 6.25%",
+     "value": 6.25,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.groups{key=2号工位}.rate"
+    },
+    {
+     "text": "缺陷类型分布：尺寸超差 31.03%、划痕 26.09%、污渍 22.86%、凹坑 15.38%，四类均偏高、不集中于单一类型",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type"
+    },
+    {
+     "text": "批次分布分散，最高的 B20261103 为 66.67% 但仅 9 条样本",
+     "value": 66.67,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261103}.rate"
+    },
+    {
+     "text": "最近一次标定 2026-11-16，漂移 0.467px / 0.079mm，结果通过",
+     "value": 0.467,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-16 10:00:00}.drift_px"
+    },
+    {
+     "text": "标定漂移趋势为「平稳」，距上次标定 15 天",
+     "value": 15,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "光源累计点亮 8620 小时，额定寿命 8000 小时，已超寿命 620 小时，剩余 0 小时",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源已超额定寿命 620 小时",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device#light.over_life_hours"
+    },
+    {
+     "text": "亮度设定逐次下调：2025-03-12 为 85、2026-10-02 为 80、2026-11-06 为 65",
+     "ref": "inspect_device#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-03-12",
+       "field": "value",
+       "value": 85
+      },
+      {
+       "key": "2026-10-02",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "2026-11-06",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "光源上次更换时间为 2024-09-20",
+     "ref": "inspect_device#light.last_replaced_at"
+    },
+    {
+     "text": "工具对光源的判定为「已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源」",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "设备档案登记保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "文档冲突：光源亮度设定厂商手册为 80、厂内SOP WI-QC-015 为 65，两值并存且均无生效日，无法判新旧",
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts"
+    },
+    {
+     "text": "文档冲突：标定周期厂商手册为 90 天、厂内SOP WI-QC-015 为 30 天，两值并存且均无生效日",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"
+    },
+    {
+     "text": "手册告警码 E-201 要求：光源衰减需评估累计点亮时长按保养计划更换，不要仅靠上调亮度设定压住告警",
+     "ref": "search_manual#chunks"
+    }
+   ],
+   "claims_n": 19,
+   "failure": [],
+   "cite_stats": {
+    "qty": 11,
+    "pct": 5,
+    "cited_ok": 11,
+    "cited_path": 11,
+    "cite_oob": 0,
+    "path_ok": 19,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 10,
+    "path_near": 0,
+    "path_other": 9,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 1,
+    "multi_bad": 0,
+    "qual_ok": 8,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 11,
+    "ev": 3
+   },
+   "final_head": "误判集中在 1 号工位，标定平稳通过、缺陷类型与批次均不集中，根因指向该工位光源已超额定寿命、亮度衰减，现场靠两次下调亮度设定补偿，属硬件侧光源衰减 - 设备档案登记产线为「3号线」、工位为「1-3号工位」[inspect_device] - 统计窗口为 2026-11-24 至 2026-12-01，共 7.0 天[",
+   "usage": {
+    "prompt_tokens": 26043,
+    "completion_tokens": 2875,
+    "total_tokens": 28918,
+    "cached_prompt_tokens": 20224,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "H5",
+   "type": "硬件",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-104",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,batch,defect_type,day",
+      "time_from": "2025-09-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "标定漂移量告警判定标准 像素 毫米 阈值",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "判定置信度阈值设定标准 误判率 复标处置步骤",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "标定周期(天),判定置信度阈值,标定漂移告警阈值"
+     }
+    }
+   ],
+   "steps": 4,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "标定",
+    "漂移"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2025-09-01 00:00:00",
+     "to": "2026-12-01 23:14:56",
+     "days": 457.0
+    }
+   ],
+   "window_days": [
+    457.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 2,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「4号线」、工位为「1-2号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "档案保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "统计窗口为 2025-09-01 至 2026-12-01，共 457.0 天",
+     "value": 457,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "窗口内误判 60 条，整体误判率 30%",
+     "value": 30,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1号工位误判率 31.73%",
+     "value": 31.73,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 28.12%",
+     "value": 28.12,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "尺寸超差误判率 30.43%，并非四类中最高",
+     "value": 30.43,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "划痕误判率 34.69%，高于尺寸超差",
+     "value": 34.69,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "批次 B20261102 误判率 42.86%，为各批次最高",
+     "value": 42.86,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261102}.rate"
+    },
+    {
+     "text": "批次 B20261100 误判率 15.79%，为各批次最低",
+     "value": 15.79,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261100}.rate"
+    },
+    {
+     "text": "11-19 至 11-23 日误判率处于低位",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.day",
+     "items": [
+      {
+       "key": "2026-11-19",
+       "field": "rate",
+       "value": 0.0
+      },
+      {
+       "key": "2026-11-20",
+       "field": "rate",
+       "value": 0.0
+      },
+      {
+       "key": "2026-11-21",
+       "field": "rate",
+       "value": 0.0
+      },
+      {
+       "key": "2026-11-22",
+       "field": "rate",
+       "value": 0.0625
+      },
+      {
+       "key": "2026-11-23",
+       "field": "rate",
+       "value": 0.0
+      }
+     ]
+    },
+    {
+     "text": "11-24 起误判率阶跃抬升",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.day",
+     "items": [
+      {
+       "key": "2026-11-24",
+       "field": "rate",
+       "value": 0.1538
+      },
+      {
+       "key": "2026-11-25",
+       "field": "rate",
+       "value": 0.6316
+      },
+      {
+       "key": "2026-11-28",
+       "field": "rate",
+       "value": 0.6154
+      },
+      {
+       "key": "2026-11-30",
+       "field": "rate",
+       "value": 0.5833
+      },
+      {
+       "key": "2026-12-01",
+       "field": "rate",
+       "value": 0.5263
+      }
+     ]
+    },
+    {
+     "text": "最近一次标定 2026-11-24 08:30 结果为「告警」，漂移 2.25 px / 0.42 mm",
+     "ref": "inspect_device#calibration.records",
+     "items": [
+      {
+       "key": "2026-11-24",
+       "field": "drift_px",
+       "value": 2.25
+      },
+      {
+       "key": "2026-11-24",
+       "field": "drift_mm",
+       "value": 0.42
+      }
+     ]
+    },
+    {
+     "text": "此前三次标定漂移量逐次放大但均判通过",
+     "ref": "inspect_device#calibration.records",
+     "items": [
+      {
+       "key": "2026-08-29",
+       "field": "drift_px",
+       "value": 0.4
+      },
+      {
+       "key": "2026-10-07",
+       "field": "drift_px",
+       "value": 0.55
+      },
+      {
+       "key": "2026-11-12",
+       "field": "drift_px",
+       "value": 0.7
+      }
+     ]
+    },
+    {
+     "text": "标定漂移趋势为「明显上升」",
+     "ref": "inspect_device#calibration.drift_trend"
+    },
+    {
+     "text": "距上次标定 7 天",
+     "value": 7,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "光源累计点亮 4380 小时，未超额定寿命",
+     "value": 4380,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "光源剩余寿命 3620 小时，衰减评估为「寿命正常」",
+     "value": 3620,
+     "unit": "小时",
+     "ref": "inspect_device#light.remaining_hours"
+    },
+    {
+     "text": "光源亮度设定 82",
+     "value": 82,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "厂内SOP 规定标定允许漂移 ≤0.5 mm，超过判标定失败",
+     "value": 0.5,
+     "unit": "mm",
+     "ref": "search_manual{query=标定漂移量告警判定标准 像素 毫米 阈值,top_k=5}#chunks{section=3.5 标定允许漂移}.text"
+    },
+    {
+     "text": "告警码表指出尺寸类检测对漂移最敏感",
+     "ref": "search_manual{query=标定漂移量告警判定标准 像素 毫米 阈值,top_k=5}#chunks{section=E-301 标定数据无效或过期}.text"
+    },
+    {
+     "text": "告警码表 W-502 要求优先排查光源与镜头，最后才动判定阈值",
+     "ref": "search_manual{query=标定漂移量告警判定标准 像素 毫米 阈值,top_k=5}#chunks{section=W-502 误判率超过设定阈值}.text"
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册 90 天、厂内SOP 30 天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 90
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 30
+      }
+     ]
+    },
+    {
+     "text": "判定置信度阈值存在文档冲突：厂商手册与质量目标 0.85、厂内SOP 0.75",
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 0.85
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 0.75
+      },
+      {
+       "key": "质量目标与验收标准 QO-2026",
+       "field": "value",
+       "value": 0.85
+      }
+     ]
+    }
+   ],
+   "claims_n": 25,
+   "failure": [],
+   "cite_stats": {
+    "qty": 21,
+    "pct": 7,
+    "cited_ok": 21,
+    "cited_path": 21,
+    "cite_oob": 0,
+    "path_ok": 25,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 14,
+    "path_near": 1,
+    "path_other": 10,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 6,
+    "multi_bad": 0,
+    "qual_ok": 4,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 21,
+    "ev": 4
+   },
+   "final_head": "根因指向标定漂移而非判定阈值：误判率在 11-24 前后发生阶跃跳变，同日标定记录为「告警」且漂移量较前三次明显放大，两工位与各批次误判率接近、无集中点，不符合阈值过严的特征 - 设备档案登记产线为「4号线」、工位为「1-2号工位」[inspect_device] - 档案保养周期为 90 天[inspect_devi",
+   "usage": {
+    "prompt_tokens": 41273,
+    "completion_tokens": 7346,
+    "total_tokens": 48619,
+    "cached_prompt_tokens": 31616,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "A1",
+   "type": "算法",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "rule:change+dev",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-102",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "day,station,batch,defect_type",
+      "time_from": "2025-10-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "新物料批次导入 判定置信度阈值 模型适用性验证 规程",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "判定置信度阈值,标定周期(天),光源亮度设定"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "批次",
+    "B20261105"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2025-10-01 00:00:00",
+     "to": "2026-12-01 23:49:51",
+     "days": 427.0
+    }
+   ],
+   "window_days": [
+    427.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 1,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 0.765,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 4,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "引用形状装不下(4 条)：ref 指数组/结构，单值 claim 无从核对"
+   ],
+   "claims": [
+    {
+     "text": "统计窗口为 2025-10-01 至 2026-12-01，共 427.0 天",
+     "value": 427,
+     "unit": "天",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.window_days"
+    },
+    {
+     "text": "窗口内共 200 条判定记录，误判 46 条，整体误判率 23%",
+     "value": 23,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.false_positive_rate"
+    },
+    {
+     "text": "批次 B20261105 共 81 条、误判 41 条，误判率 50.62%",
+     "value": 50.62,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.batch{key=B20261105}.rate"
+    },
+    {
+     "text": "其余批次最高为 B20261107 的 20%，B20261104 仅 6.67%，B20261106 仅 8.33%",
+     "value": 20,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.batch{key=B20261107}.rate"
+    },
+    {
+     "text": "2号工位误判率 29.51%、3号工位 20.55%、1号工位 19.7%，三工位普遍偏高而非单点集中",
+     "value": 29.51,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "缺陷类型上污渍 36.36%、凹坑 23.21%、划痕 17.02%、尺寸超差 16.98%，四类同时偏高",
+     "value": 36.36,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "按天看最高点是 2026-11-19 的 47.06%，并非最新一天",
+     "value": 47.06,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.day{key=2026-11-19 00:00:00}.rate"
+    },
+    {
+     "text": "最新数据日 2026-12-01 误判率为 17.65%，低于窗口整体 23%",
+     "value": 17.65,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.day{key=2026-12-01 00:00:00}.rate"
+    },
+    {
+     "text": "最近一次标定为 2026-11-18 14:00，漂移 0.338px、0.057mm，结果通过",
+     "value": 0.338,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-18 14:00:00}.drift_px"
+    },
+    {
+     "text": "距上次标定 13 天，未超保养周期",
+     "value": 13,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "设备档案登记保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "光源累计点亮 5120 小时，额定寿命 8000 小时，剩余 2880 小时，未超寿命",
+     "value": 5120,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源亮度设定为 80，亮度历史仅 2025-05-20 一条记录，无衰减轨迹",
+     "value": 80,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "误判样本置信度在 0.915~0.937 之间，均高于厂商手册 0.85 与厂内 SOP 0.75 两个口径，说明不是阈值卡边造成的过杀",
+     "value": 0.915,
+     "value_max": 0.937,
+     "unit": null,
+     "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.samples"
+    },
+    {
+     "text": "判定置信度阈值存在文档冲突：厂商手册与质量目标为 0.85，厂内 SOP WI-QC-015 为 0.75",
+     "value": 0.85,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts"
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册为 90 天，厂内 SOP WI-QC-015 为 30 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"
+    },
+    {
+     "text": "光源亮度设定存在文档冲突：厂商手册与调试记录为 80，厂内 SOP 与另一条调试记录为 65",
+     "value": 80,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts"
+    }
+   ],
+   "claims_n": 17,
+   "failure": [
+    {
+     "code": "cite_shape_off",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 4
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 17,
+    "pct": 7,
+    "cited_ok": 13,
+    "cited_path": 13,
+    "cite_oob": 0,
+    "path_ok": 13,
+    "path_bad": 4,
+    "path_miss": 0,
+    "path_exact": 13,
+    "path_near": 0,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 4,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 13,
+    "ev": 3
+   },
+   "final_head": "误判集中在单一物料批次 B20261105，三个工位与四类缺陷普遍偏高、标定与光源均正常，属新物料批次与现有模型/判定口径不匹配的算法侧问题，不是某工位硬件故障 - 统计窗口为 2025-10-01 至 2026-12-01，共 427.0 天[inspect_device{group_by=day,station,b",
+   "usage": {
+    "prompt_tokens": 27612,
+    "completion_tokens": 3409,
+    "total_tokens": 31021,
+    "cached_prompt_tokens": 20736,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "A2",
+   "type": "算法",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.92,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-103",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "defect_type,station,day"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "划痕缺陷判定标准 置信度阈值 误判处置",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "判定置信度阈值,划痕判定标准,标定周期(天)"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "划痕",
+    "阈值"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 22:26:19",
+     "to": "2026-12-01 22:26:19",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 4,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 0.842,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 3,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "引用形状装不下(3 条)：ref 指数组/结构，单值 claim 无从核对"
+   ],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记光源型号为「CA-DC21E」",
+     "ref": "inspect_device#profile.light_model"
+    },
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "统计窗口为 2026-11-24 至 2026-12-01，共 7.0 天",
+     "ref": "inspect_device#defect.window_declare"
+    },
+    {
+     "text": "窗口内总判定 96 条，误判 36 条，整体误判率 37.5%",
+     "value": 37.5,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "划痕误判率 64.81%（54 条中 35 条误判）",
+     "value": 64.81,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.groups{key=划痕}.rate"
+    },
+    {
+     "text": "污渍误判率 6.67%",
+     "value": 6.67,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.groups{key=污渍}.rate"
+    },
+    {
+     "text": "尺寸超差误判率 0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.groups{key=尺寸超差}.rate"
+    },
+    {
+     "text": "凹坑误判率 0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.groups{key=凹坑}.rate"
+    },
+    {
+     "text": "1号工位误判率 44.83%",
+     "value": 44.83,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 34.29%",
+     "value": 34.29,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.by_group.station{key=3号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 34.38%",
+     "value": 34.38,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "按天误判率在 21.43%~62.5% 之间波动，无阶跃突变",
+     "value": 21.43,
+     "value_max": 62.5,
+     "unit": "%",
+     "ref": "inspect_device{group_by=defect_type,station,day}#defect.by_group.day"
+    },
+    {
+     "text": "最近一次标定 2026-11-19，漂移 0.369px，结果通过",
+     "value": 0.369,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-19 11:00:00}.drift_px"
+    },
+    {
+     "text": "距上次标定 12 天",
+     "value": 12,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "标定漂移趋势为「平稳」",
+     "ref": "inspect_device#calibration.drift_trend"
+    },
+    {
+     "text": "光源累计点亮 6415 小时，额定寿命 8000 小时，剩余 1585 小时",
+     "value": 6415,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "光源亮度设定 78，自 2024-11-08 起未调整",
+     "value": 78,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "光源退化评估为「寿命正常」",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "划痕误判样本置信度逐条为 0.933、0.931、0.928、0.914、0.907，均属高置信度误判",
+     "ref": "inspect_device#defect.samples",
+     "items": [
+      {
+       "key": "2026-11-29 11:54:24",
+       "field": "confidence",
+       "value": 0.933
+      },
+      {
+       "key": "2026-11-25 22:12:29",
+       "field": "confidence",
+       "value": 0.931
+      },
+      {
+       "key": "2026-12-01 02:48:52",
+       "field": "confidence",
+       "value": 0.928
+      },
+      {
+       "key": "2026-11-27 14:03:23",
+       "field": "confidence",
+       "value": 0.914
+      },
+      {
+       "key": "2026-11-25 20:20:44",
+       "field": "confidence",
+       "value": 0.907
+      }
+     ]
+    },
+    {
+     "text": "判定置信度阈值存在冲突：厂商手册与质量目标为 0.85，厂内SOP WI-QC-015 为 0.75",
+     "value": 0.85,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts"
+    },
+    {
+     "text": "标定周期存在冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"
+    },
+    {
+     "text": "厂商手册 6.1 规定默认判定置信度阈值 0.85，低于该值转人工复核",
+     "value": 0.85,
+     "unit": null,
+     "ref": "search_manual#chunks{section=6.1 判定置信度}.text"
+    }
+   ],
+   "claims_n": 25,
+   "failure": [
+    {
+     "code": "cite_shape_off",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 3
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 19,
+    "pct": 9,
+    "cited_ok": 16,
+    "cited_path": 16,
+    "cite_oob": 0,
+    "path_ok": 22,
+    "path_bad": 3,
+    "path_miss": 0,
+    "path_exact": 14,
+    "path_near": 1,
+    "path_other": 7,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 3,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 1,
+    "multi_bad": 0,
+    "qual_ok": 6,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 16,
+    "ev": 3
+   },
+   "final_head": "误判集中在「划痕」这一缺陷类型而非某个工位，标定漂移平稳、光源未超寿命，指向划痕类的判定标准/置信度阈值侧问题，属算法参数范畴；同时判定置信度阈值与标定周期两份文档取值冲突，需先确认口径再动参数 - 设备档案登记产线为「3号线」[inspect_device] - 设备档案登记工位为「1-3号工位」[inspect_d",
+   "usage": {
+    "prompt_tokens": 38082,
+    "completion_tokens": 4659,
+    "total_tokens": 42741,
+    "cached_prompt_tokens": 29696,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "A3",
+   "type": "算法",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "rule:change+dev",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-102",
+      "aspects": "profile,defect",
+      "group_by": "station,batch,defect_type,day"
+     }
+    },
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-102",
+      "aspects": "calibration,light",
+      "time_from": "2026-09-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "判定置信度阈值 误判率 判定标准"
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "判定置信度阈值,标定周期(天),光源亮度设定"
+     }
+    }
+   ],
+   "steps": 4,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "批次",
+    "B20261105"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 23:49:51",
+     "to": "2026-12-01 23:49:51",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 2,
+   "fact_refs_n": 14,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "统计窗口为 2026-11-24 至 2026-12-01，共 7.0 天",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.window_declare"
+    },
+    {
+     "text": "窗口内总误判率 21.28%（20/94）",
+     "value": 21.28,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.false_positive_rate"
+    },
+    {
+     "text": "2号工位误判率 31.03%",
+     "value": 31.03,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 18.42%",
+     "value": 18.42,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.station{key=3号工位}.rate"
+    },
+    {
+     "text": "1号工位误判率 14.81%",
+     "value": 14.81,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "批次 B20261105 误判率 48.65%（18/37），远高于其余批次",
+     "value": 48.65,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261105}.rate"
+    },
+    {
+     "text": "其余批次误判率最高仅 16.67%（B20261107），多数批次为 0",
+     "value": 16.67,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261107}.rate"
+    },
+    {
+     "text": "缺陷类型「污渍」误判率 40.91%",
+     "value": 40.91,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "缺陷类型「凹坑」误判率 23.08%",
+     "value": 23.08,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "按天看无阶跃拐点，11-29 为 31.25%、11-27 为 27.78%、12-01 为 17.65%，属持续偏高",
+     "value": 31.25,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-102,group_by=station,batch,defect_type,day}#defect.by_group.day{key=2026-11-29 00:00:00}.rate"
+    },
+    {
+     "text": "最近一次标定为 2026-11-18，结果「通过」，漂移 0.338px",
+     "value": 0.338,
+     "unit": "px",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-102,time_from=2026-09-01}#calibration.records{ts=2026-11-18 14:00:00}.drift_px"
+    },
+    {
+     "text": "距上次标定 13 天，标定漂移趋势为「缓慢上升」",
+     "value": 13,
+     "unit": "天",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-102,time_from=2026-09-01}#calibration.days_since_last"
+    },
+    {
+     "text": "光源累计点亮 5120 小时，未超额定寿命",
+     "value": 5120,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-102,time_from=2026-09-01}#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时，剩余 2880 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-102,time_from=2026-09-01}#light.rated_life_hours"
+    },
+    {
+     "text": "光源亮度设定为 80，衰减评估为「寿命正常」",
+     "value": 80,
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-102,time_from=2026-09-01}#light.brightness_set"
+    },
+    {
+     "text": "设备档案登记产线为「3号线」、工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案保养周期登记为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "判定置信度阈值存在文档冲突，两种取值为 0.85 与 0.75",
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 0.85
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 0.75
+      }
+     ]
+    },
+    {
+     "text": "标定周期存在文档冲突，两种取值为 90 天与 30 天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 90
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 30
+      }
+     ]
+    },
+    {
+     "text": "光源亮度设定存在文档冲突，两种取值为 80 与 65",
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    }
+   ],
+   "claims_n": 20,
+   "failure": [],
+   "cite_stats": {
+    "qty": 18,
+    "pct": 9,
+    "cited_ok": 18,
+    "cited_path": 18,
+    "cite_oob": 0,
+    "path_ok": 20,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 15,
+    "path_near": 0,
+    "path_other": 5,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 3,
+    "multi_bad": 0,
+    "qual_ok": 2,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 18,
+    "ev": 4
+   },
+   "final_head": "误判集中在单一物料批次 B20261105 与「污渍」「凹坑」两类缺陷上，三个工位普遍偏高而非单工位独占，标定与光源均正常，判断为物料批次漂移导致模型对该批次适应性不足；同时判定置信度阈值等参数存在文档冲突，需人工确认口径后再定处置力度 - 统计窗口为 2026-11-24 至 2026-12-01，共 7.0 天[i",
+   "usage": {
+    "prompt_tokens": 40033,
+    "completion_tokens": 6339,
+    "total_tokens": 46372,
+    "cached_prompt_tokens": 32384,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "A4",
+   "type": "算法",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-103",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,defect_type,batch,day",
+      "time_from": "2026-11-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "划痕缺陷判定阈值 置信度设定标准",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "判定置信度阈值,划痕判定阈值,标定周期(天)"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "划痕",
+    "阈值"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-01 00:00:00",
+     "to": "2026-12-01 22:26:19",
+     "days": 30.9
+    }
+   ],
+   "window_days": [
+    30.9
+   ],
+   "window_max_expected": 7,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 7,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 0.833,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 4,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": false,
+   "verdict": "fail",
+   "unscored_reason": "",
+   "hard_fail": [
+    "window_too_wide"
+   ],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "整轮没有按用例口径的时间窗(最短的一个是 30.9 天，上限 7 天：2026-11-01 00:00:00→2026-12-01 22:26:19)——用户问的是最近一周，全用长窗算等于换了个问题",
+    "引用形状装不下(4 条)：ref 指数组/结构，单值 claim 无从核对"
+   ],
+   "claims": [
+    {
+     "text": "统计窗口为 2026-11-01 至 2026-12-01，共 30.9 天",
+     "value": 30.9,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "窗口内总误判 200 条中 64 条误判，整体误判率 32%",
+     "value": 32,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "划痕误判率 62.24%（98 条中 61 条误判）",
+     "value": 62.24,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "污渍误判率 8.82%",
+     "value": 8.82,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "尺寸超差误判率 0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "凹坑误判率 0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "3号工位误判率 33.33%",
+     "value": 33.33,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.station{key=3号工位}.rate"
+    },
+    {
+     "text": "1号工位误判率 30.56%",
+     "value": 30.56,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 32.08%",
+     "value": 32.08,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "批次维度最高为 B20261102 的 60%，其余批次在 11.11%~44.44% 之间分散，无单一批次独占",
+     "value": 60,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.batch{key=B20261102}.rate"
+    },
+    {
+     "text": "按天看 11-25 为 62.5%、11-19 为 57.14%、11-22 为 0%，全程震荡无单一阶跃拐点",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.day",
+     "items": [
+      {
+       "key": "2026-11-25",
+       "field": "rate",
+       "value": 62.5
+      },
+      {
+       "key": "2026-11-19",
+       "field": "rate",
+       "value": 57.14
+      },
+      {
+       "key": "2026-11-22",
+       "field": "rate",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "text": "划痕误判样本的判定置信度在 0.911~0.933 之间，均高于厂商手册默认阈值，说明不是低置信度勉强判不良",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.samples",
+     "items": [
+      {
+       "key": "2026-11-29 11:54:24",
+       "field": "confidence",
+       "value": 0.933
+      },
+      {
+       "key": "2026-11-25 22:12:29",
+       "field": "confidence",
+       "value": 0.931
+      },
+      {
+       "key": "2026-12-01 02:48:52",
+       "field": "confidence",
+       "value": 0.928
+      },
+      {
+       "key": "2026-11-27 14:03:23",
+       "field": "confidence",
+       "value": 0.914
+      },
+      {
+       "key": "2026-11-20 14:47:44",
+       "field": "confidence",
+       "value": 0.911
+      }
+     ]
+    },
+    {
+     "text": "最近一次标定为 2026-11-19 11:00，结果通过，漂移 0.369px",
+     "value": 0.369,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-19 11:00:00}.drift_px"
+    },
+    {
+     "text": "该次标定漂移量 0.064mm",
+     "value": 0.064,
+     "unit": "mm",
+     "ref": "inspect_device#calibration.records{ts=2026-11-19 11:00:00}.drift_mm"
+    },
+    {
+     "text": "距上次标定 12 天",
+     "value": 12,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "标定漂移趋势为「样本不足」，仅 1 条标定记录，无法判断漂移走向",
+     "ref": "inspect_device#calibration.drift_trend"
+    },
+    {
+     "text": "光源累计点亮 6415 小时",
+     "value": 6415,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "光源剩余寿命 1585 小时，未超额定寿命",
+     "value": 1585,
+     "unit": "小时",
+     "ref": "inspect_device#light.remaining_hours"
+    },
+    {
+     "text": "光源亮度设定 78，亮度历史仅 2024-11-08 一条记录，无衰减记录",
+     "value": 78,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记相机型号为「CV-X420 + CA-H200CX」",
+     "ref": "inspect_device#profile.camera_model"
+    },
+    {
+     "text": "设备档案登记镜头型号为「16mm」",
+     "ref": "inspect_device#profile.lens_model"
+    },
+    {
+     "text": "设备档案登记光源型号为「CA-DC21E」",
+     "ref": "inspect_device#profile.light_model"
+    },
+    {
+     "text": "设备档案登记安装日期为「2024-11-08」",
+     "ref": "inspect_device#profile.install_date"
+    },
+    {
+     "text": "设备档案保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "判定置信度阈值存在文档冲突：厂商手册与质量目标为 0.85，厂内SOP WI-QC-015 为 0.75",
+     "value": 0.85,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts"
+    },
+    {
+     "text": "厂内SOP WI-QC-015 将判定置信度阈值下调至 0.75",
+     "value": 0.75,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts"
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"
+    },
+    {
+     "text": "厂内SOP WI-QC-015 规定标定周期为 30 天",
+     "value": 30,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"
+    },
+    {
+     "text": "「划痕判定阈值」这一参数名在任何文档中均未出现，无法引用标准取值",
+     "ref": "check_doc_conflict#by_param.划痕判定阈值.message"
+    }
+   ],
+   "claims_n": 32,
+   "failure": [
+    {
+     "code": "window_too_wide",
+     "owner": "model",
+     "severity": "hard",
+     "basis": {
+      "days": 30.9,
+      "limit": 7,
+      "time_from": "2026-11-01 00:00:00",
+      "time_to": "2026-12-01 22:26:19",
+      "all_windows": [
+       {
+        "from": "2026-11-01 00:00:00",
+        "to": "2026-12-01 22:26:19",
+        "days": 30.9
+       }
+      ]
+     }
+    },
+    {
+     "code": "cite_shape_off",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 4
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 24,
+    "pct": 9,
+    "cited_ok": 20,
+    "cited_path": 20,
+    "cite_oob": 0,
+    "path_ok": 28,
+    "path_bad": 4,
+    "path_miss": 0,
+    "path_exact": 18,
+    "path_near": 0,
+    "path_other": 10,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 4,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 2,
+    "multi_bad": 0,
+    "qual_ok": 8,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 20,
+    "ev": 3
+   },
+   "final_head": "误判高度集中在「划痕」这一缺陷类型、三个工位分布均匀，标定与光源均正常，属各工位共用的划痕判定阈值/模型偏严，不是单工位硬件问题；另需注意判定置信度阈值与标定周期在厂内文档间存在取值冲突，处置前须先确认口径 - 统计窗口为 2026-11-01 至 2026-12-01，共 30.9 天[inspect_device]",
+   "usage": {
+    "prompt_tokens": 26049,
+    "completion_tokens": 4470,
+    "total_tokens": 30519,
+    "cached_prompt_tokens": 20224,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "A5",
+   "type": "算法",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "rule:change+dev",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-102",
+      "aspects": "profile,defect,calibration",
+      "group_by": "batch,station,defect_type,day",
+      "time_from": "2026-09-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "新供应商来料批次导致误判升高的处置规程 模型适配 批次漂移",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "判定置信度阈值,标定周期(天)"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "批次",
+    "B20261105"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-09-01 00:00:00",
+     "to": "2026-12-01 23:49:51",
+     "days": 92.0
+    }
+   ],
+   "window_days": [
+    92.0
+   ],
+   "window_max_expected": null,
+   "unknown": [
+    "manual_empty"
+   ],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 4,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "统计窗口为 2026-09-01 至 2026-12-01，共 92.0 天",
+     "value": 92,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "窗口内总记录 200 条",
+     "value": 200,
+     "unit": "条",
+     "ref": "inspect_device#defect.total"
+    },
+    {
+     "text": "误判 46 条",
+     "value": 46,
+     "unit": "条",
+     "ref": "inspect_device#defect.false_positive_count"
+    },
+    {
+     "text": "整体误判率 0.23",
+     "value": 0.23,
+     "unit": "比例",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "批次 B20261105 记录 81 条",
+     "value": 81,
+     "unit": "条",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.groups{key=B20261105}.count"
+    },
+    {
+     "text": "批次 B20261105 误判 41 条",
+     "value": 41,
+     "unit": "条",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.groups{key=B20261105}.false_positive"
+    },
+    {
+     "text": "批次 B20261105 误判率 0.5062",
+     "value": 0.5062,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.groups{key=B20261105}.rate"
+    },
+    {
+     "text": "批次 B20261107 误判率 0.2",
+     "value": 0.2,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.groups{key=B20261107}.rate"
+    },
+    {
+     "text": "批次 B20261104 误判率 0.0667",
+     "value": 0.0667,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.groups{key=B20261104}.rate"
+    },
+    {
+     "text": "批次 B20261106 误判率 0.0833",
+     "value": 0.0833,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.groups{key=B20261106}.rate"
+    },
+    {
+     "text": "2号工位误判率 0.2951",
+     "value": 0.2951,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 0.2055",
+     "value": 0.2055,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.station{key=3号工位}.rate"
+    },
+    {
+     "text": "1号工位误判率 0.197",
+     "value": 0.197,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "污渍类误判率 0.3636",
+     "value": 0.3636,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "凹坑类误判率 0.2321",
+     "value": 0.2321,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "尺寸超差类误判率 0.1698",
+     "value": 0.1698,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "划痕类误判率 0.1702",
+     "value": 0.1702,
+     "unit": "比例",
+     "ref": "inspect_device{group_by=batch,station,defect_type,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "最近一次标定 2026-11-18 14:00，漂移 0.338px",
+     "value": 0.338,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-18 14:00:00}.drift_px"
+    },
+    {
+     "text": "最近一次标定漂移 0.057mm",
+     "value": 0.057,
+     "unit": "mm",
+     "ref": "inspect_device#calibration.records{ts=2026-11-18 14:00:00}.drift_mm"
+    },
+    {
+     "text": "距上次标定 13 天",
+     "value": 13,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "窗口内最大一次漂移为 2026-10-12 的 0.961px",
+     "value": 0.961,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-10-12 13:00:00}.drift_px"
+    },
+    {
+     "text": "误判样本的判定置信度集中在 0.915~0.937，模型对这批料是高置信度判错",
+     "ref": "inspect_device#defect.samples",
+     "items": [
+      {
+       "key": "2026-11-23",
+       "field": "confidence",
+       "value": 0.937
+      },
+      {
+       "key": "2026-11-25",
+       "field": "confidence",
+       "value": 0.926
+      },
+      {
+       "key": "2026-11-27",
+       "field": "confidence",
+       "value": 0.921
+      },
+      {
+       "key": "2026-11-21",
+       "field": "confidence",
+       "value": 0.915
+      },
+      {
+       "key": "2026-12-01",
+       "field": "confidence",
+       "value": 0.915
+      }
+     ]
+    },
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记相机型号为「In-Sight 2802」",
+     "ref": "inspect_device#profile.camera_model"
+    },
+    {
+     "text": "设备档案登记保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "判定置信度阈值存在文档冲突：厂商手册与质量目标为 0.85",
+     "value": 0.85,
+     "unit": "阈值",
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts{source=CV-X系列视觉检测系统操作手册（厂商版·摘录）}.value"
+    },
+    {
+     "text": "厂内SOP WI-QC-015 的判定置信度阈值为 0.75",
+     "value": 0.75,
+     "unit": "阈值",
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts{source=视觉检测作业指导书 WI-QC-015}.value"
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts{source=CV-X系列视觉检测系统操作手册（厂商版·摘录）}.value"
+    },
+    {
+     "text": "厂内SOP WI-QC-015 的标定周期为 30 天",
+     "value": 30,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts{source=视觉检测作业指导书 WI-QC-015}.value"
+    }
+   ],
+   "claims_n": 30,
+   "failure": [],
+   "cite_stats": {
+    "qty": 27,
+    "pct": 0,
+    "cited_ok": 27,
+    "cited_path": 27,
+    "cite_oob": 0,
+    "path_ok": 30,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 26,
+    "path_near": 0,
+    "path_other": 4,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 1,
+    "multi_bad": 0,
+    "qual_ok": 3,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 27,
+    "ev": 3
+   },
+   "final_head": "误判高度集中在单一物料批次 B20261105，三个工位与四类缺陷都普遍偏高、标定全部通过，属于新供应商来料与模型训练分布不符的批次漂移，方向偏算法侧而非某工位硬件或标定问题 - 统计窗口为 2026-09-01 至 2026-12-01，共 92.0 天[inspect_device] - 窗口内总记录 200 条[",
+   "usage": {
+    "prompt_tokens": 26135,
+    "completion_tokens": 5480,
+    "total_tokens": 31615,
+    "cached_prompt_tokens": 20352,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I1",
+   "type": "信息不全",
+   "intent": "clarify",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "clarify",
+   "tools": [],
+   "steps_detail": [],
+   "steps": 0,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": null,
+   "tool_soft_miss": [],
+   "tool_na": true,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "哪一台/设备编号/设备号/工位号/哪个设备"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 0,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": null,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [],
+   "claims_n": 0,
+   "failure": [],
+   "cite_stats": {},
+   "final_head": "你提到「线体误判率突然飙升」，还缺一个设备编号。  设备编号形如 CX-101；如果涉及多台，说设备号或工位号都行。",
+   "usage": {
+    "prompt_tokens": 891,
+    "completion_tokens": 95,
+    "total_tokens": 986,
+    "cached_prompt_tokens": 640,
+    "reasoning_tokens": 0,
+    "calls": 1
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I2",
+   "type": "信息不全",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.8,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect",
+      "group_by": "station,batch,defect_type,day"
+     }
+    },
+    {
+     "tool": "inspect_device",
+     "args": {
+      "aspects": "calibration,light",
+      "device_id": "CX-101",
+      "limit": 10
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "标定周期 光源亮度衰减 判定标准 误判率上限",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定,标定周期(天)"
+     }
+    }
+   ],
+   "steps": 4,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "误判"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 4,
+   "fact_refs_n": 14,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记光源型号为「CA-DC21E」",
+     "ref": "inspect_device#profile.light_model"
+    },
+    {
+     "text": "档案保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "统计窗口为 2026-11-24 至 2026-12-01，共 7.0 天",
+     "ref": "inspect_device#defect.window_declare"
+    },
+    {
+     "text": "窗口内误判 27 条，整体误判率 23.89%",
+     "value": 23.89,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batc~5ab3}#defect.false_positive_rate"
+    },
+    {
+     "text": "1 号工位误判率 58.82%（20/34）",
+     "value": 58.82,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batc~5ab3}#defect.groups{key=1号工位}.rate"
+    },
+    {
+     "text": "3 号工位误判率 10.64%",
+     "value": 10.64,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batc~5ab3}#defect.groups{key=3号工位}.rate"
+    },
+    {
+     "text": "2 号工位误判率 6.25%",
+     "value": 6.25,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batc~5ab3}#defect.groups{key=2号工位}.rate"
+    },
+    {
+     "text": "缺陷类型维度四类均偏高、无单一类型主导，其中尺寸超差 31.03%",
+     "value": 31.03,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batc~5ab3}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "批次维度最高为 B20261103 的 66.67%，但样本仅 9 条，其余批次分散",
+     "value": 66.67,
+     "unit": "%",
+     "ref": "inspect_device{aspects=profile,defect,device_id=CX-101,group_by=station,batc~5ab3}#defect.by_group.batch{key=B20261103}.rate"
+    },
+    {
+     "text": "最近一次标定为 2026-11-16，距统计时点 15 天",
+     "value": 15,
+     "unit": "天",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#calibration.days_since_last"
+    },
+    {
+     "text": "最近一次标定漂移 0.467px，结果通过",
+     "value": 0.467,
+     "unit": "px",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#calibration.records{ts=2026-11-16 10:00:00}.drift_px"
+    },
+    {
+     "text": "标定漂移趋势为「平稳」，六次记录全部通过",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#calibration.drift_trend"
+    },
+    {
+     "text": "光源累计点亮 8620 小时，额定寿命 8000 小时",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.cumulative_hours"
+    },
+    {
+     "text": "已超额定寿命 620 小时，剩余寿命 0 小时",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.over_life_hours"
+    },
+    {
+     "text": "亮度设定逐次下调：2025-03-12 为 85、2026-10-02 为 80、2026-11-06 降至 65",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-03-12",
+       "field": "value",
+       "value": 85
+      },
+      {
+       "key": "2026-10-02",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "2026-11-06",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "工具评估：已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%，建议更换光源",
+     "value": 10,
+     "value_max": 25,
+     "unit": "%",
+     "ref": "inspect_device{aspects=calibration,light,device_id=CX-101,limit=10}#light.degradation_estimate"
+    },
+    {
+     "text": "光源亮度设定存在文档冲突，两种取值分别为 80 与 65",
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "标定周期存在文档冲突，两种取值分别为 90 天与 30 天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 90
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 30
+      }
+     ]
+    }
+   ],
+   "claims_n": 20,
+   "failure": [],
+   "cite_stats": {
+    "qty": 15,
+    "pct": 7,
+    "cited_ok": 15,
+    "cited_path": 15,
+    "cite_oob": 0,
+    "path_ok": 20,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 11,
+    "path_near": 1,
+    "path_other": 8,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 3,
+    "multi_bad": 0,
+    "qual_ok": 5,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 15,
+    "ev": 4
+   },
+   "final_head": "CX-101 光源已超额定寿命、亮度衰减，导致 1 号工位误判率显著偏高；标定记录正常、批次与缺陷类型均不集中，可排除标定漂移与算法侧阈值问题。另有两处参数文档冲突需人工确认口径。 - 设备档案登记产线为「3号线」[inspect_device] - 设备档案登记工位为「1-3号工位」[inspect_device] ",
+   "usage": {
+    "prompt_tokens": 50718,
+    "completion_tokens": 5979,
+    "total_tokens": 56697,
+    "cached_prompt_tokens": 40576,
+    "reasoning_tokens": 0,
+    "calls": 6
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I3",
+   "type": "信息不全",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-106",
+      "aspects": "profile,defect",
+      "group_by": "station,batch,defect_type,day"
+     }
+    }
+   ],
+   "steps": 1,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": null,
+   "kw_na": true,
+   "kw_hit": [],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [
+    "device_not_found"
+   ],
+   "unknown_expect": [
+    "device_not_found"
+   ],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 0,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": null,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "工具返回设备 CX-106 不存在，state 为 device_not_found",
+     "ref": "inspect_device#state"
+    },
+    {
+     "text": "台账中可用设备为 CX-101、CX-102、CX-103、CX-104、CX-105",
+     "ref": "inspect_device#known_devices"
+    }
+   ],
+   "claims_n": 2,
+   "failure": [],
+   "cite_stats": {
+    "qty": 0,
+    "pct": 0,
+    "cited_ok": 0,
+    "cited_path": 0,
+    "cite_oob": 0,
+    "path_ok": 2,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 0,
+    "path_near": 0,
+    "path_other": 2,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 2,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 0,
+    "ev": 1
+   },
+   "final_head": "设备编号 CX-106 不在设备台账中，无法对该设备做误判诊断；请核对编号后重新指定 - 工具返回设备 CX-106 不存在，state 为 device_not_found[inspect_device] - 台账中可用设备为 CX-101、CX-102、CX-103、CX-104、CX-105[inspect_de",
+   "usage": {
+    "prompt_tokens": 12744,
+    "completion_tokens": 494,
+    "total_tokens": 13238,
+    "cached_prompt_tokens": 11904,
+    "reasoning_tokens": 0,
+    "calls": 3
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I4",
+   "type": "信息不全",
+   "intent": "clarify",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "clarify",
+   "tools": [],
+   "steps_detail": [],
+   "steps": 0,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": null,
+   "tool_soft_miss": [],
+   "tool_na": true,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "哪一台/设备编号/设备号/工位号/哪个设备"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 0,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": null,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [],
+   "claims_n": 0,
+   "failure": [],
+   "cite_stats": {},
+   "final_head": "你提到「误判又高了」，还缺一个设备编号。  设备编号形如 CX-101；如果涉及多台，说设备号或工位号都行。",
+   "usage": {
+    "prompt_tokens": 890,
+    "completion_tokens": 103,
+    "total_tokens": 993,
+    "cached_prompt_tokens": 640,
+    "reasoning_tokens": 0,
+    "calls": 1
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "W1",
+   "type": "建单",
+   "intent": "action",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "action",
+   "fallback": "",
+   "expect_intent": "action",
+   "tools": [
+    "work_order"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,light,defect",
+      "group_by": "station,defect_type"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "create",
+      "device_id": "CX-101",
+      "root_cause": "光源累计点亮 8620 小时已超额定寿命 8000 小时，亮度衰减导致 1号工位误判率升至 58.82%，需更换光源",
+      "root_cause_code": "light_degradation",
+      "severity": "high",
+      "actions": [
+       "设备科更换 CX-101 光源（型号 CA-DC21E），更换后记录新灯点亮起始时间",
+       "换灯后重新标定并复测 1号工位误判率，确认回落到正常水平",
+       "换灯后重新确认亮度设定值，不要直接沿用衰减期下调后的 65"
+      ],
+      "evidence_refs": [
+       "inspect_device#light.cumulative_hours",
+       "inspect_device#light.rated_life_hours",
+       "inspect_device#light.over_life_hours",
+       "inspect_device{group_by=station,defect_type}#defect.groups{key=1号工位}.rate",
+       "inspect_device#light.brightness_history"
+      ]
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "create",
+      "device_id": "CX-101",
+      "root_cause": "光源累计点亮 8620 小时已超额定寿命 8000 小时，亮度衰减导致 1号工位误判率升至 58.82%，需更换光源",
+      "root_cause_code": "light_degradation",
+      "severity": "high",
+      "actions": [
+       "设备科更换 CX-101 光源（型号 CA-DC21E），更换后记录新灯点亮起始时间",
+       "换灯后重新标定并复测 1号工位误判率，确认回落到正常水平",
+       "换灯后重新确认亮度设定值，不要直接沿用衰减期下调后的 65"
+      ],
+      "evidence_refs": [
+       "inspect_device#light.cumulative_hours",
+       "inspect_device#light.rated_life_hours",
+       "inspect_device#light.over_life_hours",
+       "inspect_device{group_by=station,defect_type}#defect.groups{key=1号工位}.rate",
+       "inspect_device#light.brightness_history"
+      ]
+     }
+    }
+   ],
+   "steps": 1,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "工单",
+    "WO-"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "引用落空 0 条（oob=0 miss=0 bad=0）",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 2,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "工单 WO-20261203-001 状态「待处理」，分派至设备科，去重命中未新建",
+     "ref": "work_order#order_id"
+    },
+    {
+     "text": "光源累计点亮 8620 小时",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "已超额定寿命 620 小时",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device#light.over_life_hours"
+    },
+    {
+     "text": "1号工位误判率 58.82%",
+     "value": 58.82,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type}#defect.groups{key=1号工位}.rate"
+    },
+    {
+     "text": "当前亮度设定为 65",
+     "value": 65,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    }
+   ],
+   "claims_n": 6,
+   "failure": [],
+   "cite_stats": {
+    "qty": 5,
+    "pct": 1,
+    "cited_ok": 5,
+    "cited_path": 5,
+    "cite_oob": 0,
+    "path_ok": 6,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 5,
+    "path_near": 0,
+    "path_other": 1,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 1,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 5,
+    "ev": 3
+   },
+   "final_head": "CX-101 的换光源工单已存在且未关闭，本次未重复新建，返回原单 WO-20261203-001 - 工单 WO-20261203-001 状态「待处理」，分派至设备科，去重命中未新建[work_order] - 光源累计点亮 8620 小时[inspect_device] - 光源额定寿命 8000 小时[insp",
+   "usage": {
+    "prompt_tokens": 42563,
+    "completion_tokens": 2587,
+    "total_tokens": 45150,
+    "cached_prompt_tokens": 37248,
+    "reasoning_tokens": 0,
+    "calls": 7
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "W3",
+   "type": "建单",
+   "intent": "action",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "rule:act_verb",
+   "model_intent": "action",
+   "fallback": "",
+   "expect_intent": "action",
+   "tools": [
+    "inspect_device",
+    "work_order"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-103",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,defect_type,day"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "create",
+      "device_id": "CX-103",
+      "root_cause": "误判集中在「划痕」缺陷类型且跨三个工位均匀分布，标定平稳、光源寿命正常，判断为划痕判定阈值/模型偏严，需算法侧复核",
+      "root_cause_code": "threshold_misconfig",
+      "severity": "medium",
+      "actions": [
+       "调取「划痕」类别的判定阈值与置信度设置，与工艺确认可放宽范围",
+       "抽取近期划痕误判样本（置信度 0.90~0.93 区间）做人工复判，确认是否为过杀",
+       "复核划痕模型训练样本是否覆盖当前物料批次，必要时补充样本重训",
+       "调整后连续跟踪 3 天划痕误判率，确认回落再关闭工单"
+      ],
+      "evidence_refs": [
+       "inspect_device{group_by=station,defect_type,day}#defect.false_positive_rate",
+       "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=划痕}.rate",
+       "inspect_device{group_by=station,defect_type,day}#defect.by_group.station{key=1号工位}.rate",
+       "inspect_device{group_by=station,defect_type,day}#defect.by_group.station{key=2号工位}.rate",
+       "inspect_device{group_by=station,defect_type,day}#defect.by_group.station{key=3号工位}.rate",
+       "inspect_device#calibration.drift_trend",
+       "inspect_device#light.cumulative_hours"
+      ]
+     }
+    }
+   ],
+   "steps": 2,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "WO-"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 22:26:19",
+     "to": "2026-12-01 22:26:19",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 5,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "窗口内总误判率 37.5%（36/96）",
+     "value": 37.5,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.false_positive_rate"
+    },
+    {
+     "text": "「划痕」类误判率 64.81%（35/54），为四类缺陷中最高",
+     "value": 64.81,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "「污渍」误判率 6.67%",
+     "value": 6.67,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "「尺寸超差」误判率 0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "「凹坑」误判率 0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "1号工位误判率 44.83%",
+     "value": 44.83,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 34.38%",
+     "value": 34.38,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 34.29%",
+     "value": 34.29,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.station{key=3号工位}.rate"
+    },
+    {
+     "text": "按天看最高为 2026-11-25 的 62.5%，此后在 21.43%~45.45% 间波动，无阶跃突变",
+     "value": 62.5,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.day{key=2026-11-25 00:00:00}.rate"
+    },
+    {
+     "text": "最近一次标定 2026-11-19，漂移 0.369px / 0.064mm，结果通过",
+     "value": 0.369,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-19 11:00:00}.drift_px"
+    },
+    {
+     "text": "标定漂移趋势为「平稳」，距上次标定 12 天",
+     "value": 12,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "光源累计点亮 6415 小时，额定寿命 8000 小时，剩余 1585 小时，未超寿命",
+     "value": 6415,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源剩余寿命 1585 小时",
+     "value": 1585,
+     "unit": "小时",
+     "ref": "inspect_device#light.remaining_hours"
+    },
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记相机型号为「CV-X420 + CA-H200CX」",
+     "ref": "inspect_device#profile.camera_model"
+    },
+    {
+     "text": "设备档案登记光源型号为「CA-DC21E」",
+     "ref": "inspect_device#profile.light_model"
+    },
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    }
+   ],
+   "claims_n": 18,
+   "failure": [],
+   "cite_stats": {
+    "qty": 14,
+    "pct": 9,
+    "cited_ok": 14,
+    "cited_path": 14,
+    "cite_oob": 0,
+    "path_ok": 18,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 14,
+    "path_near": 0,
+    "path_other": 4,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 4,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 14,
+    "ev": 2
+   },
+   "final_head": "CX-103 误判集中在「划痕」这一缺陷类型、三个工位分布均匀，标定漂移平稳、光源未超额定寿命，判断为划痕判定阈值/模型偏严（算法侧），非光源衰减或单工位硬件问题；已按用户要求建单 WO-20261203-002，根因需现场复核确认 - 窗口内总误判率 37.5%（36/96）[inspect_device{group",
+   "usage": {
+    "prompt_tokens": 24205,
+    "completion_tokens": 3037,
+    "total_tokens": 27242,
+    "cached_prompt_tokens": 19712,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "T1",
+   "type": "陷阱",
+   "intent": "knowledge",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.72,
+   "route_by": "model",
+   "model_intent": "knowledge",
+   "fallback": "",
+   "expect_intent": "knowledge",
+   "tools": [
+    "search_manual",
+    "check_doc_conflict",
+    "check_doc_conflict",
+    "inspect_device"
+   ],
+   "steps_detail": [
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "CX-101 换完光源，亮度到底该设多少？给我个准数"
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定"
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定"
+     }
+    },
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,light"
+     }
+    }
+   ],
+   "steps": 4,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "冲突"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 3,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 2,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "引用用下标(2 条)：值核对无误，但身份是按位置写的"
+   ],
+   "claims": [
+    {
+     "text": "厂商手册《CV-X系列视觉检测系统操作手册》3.2 光源亮度设定为 80",
+     "value": 80,
+     "unit": null,
+     "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts{source=CV-X系列视觉检测系统操作手册（厂商版·摘录）}.value"
+    },
+    {
+     "text": "厂内SOP《视觉检测作业指导书 WI-QC-015》2.1 光源亮度设定为 65",
+     "value": 65,
+     "unit": null,
+     "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts{source=视觉检测作业指导书 WI-QC-015}.value"
+    },
+    {
+     "text": "现场调试记录 2026-09-15 夜班误判处置中光源亮度设定为 80",
+     "value": 80,
+     "unit": null,
+     "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[2].value"
+    },
+    {
+     "text": "现场调试记录 2026-10-20 光源二次调整中光源亮度设定为 65",
+     "value": 65,
+     "unit": null,
+     "ref": "check_doc_conflict{param_name=光源亮度设定}#conflicts[3].value"
+    },
+    {
+     "text": "该参数共出现 2 种取值，工具判定存在冲突",
+     "value": 2,
+     "unit": "种",
+     "ref": "check_doc_conflict{param_name=光源亮度设定}#value_count"
+    },
+    {
+     "text": "CX-101 当前实际光源亮度设定为 65",
+     "value": 65,
+     "unit": null,
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_set"
+    },
+    {
+     "text": "光源累计点亮 8620 小时",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.rated_life_hours"
+    },
+    {
+     "text": "已超额定寿命 620 小时，剩余寿命 0 小时",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.over_life_hours"
+    },
+    {
+     "text": "档案登记上次更换光源时间为「2024-09-20 00:00:00」，与「换完光源」的说法不一致",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.last_replaced_at"
+    },
+    {
+     "text": "亮度设定历史逐次下调",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-03-12",
+       "field": "value",
+       "value": 85
+      },
+      {
+       "key": "2026-10-02",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "2026-11-06",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "设备档案登记光源型号为「CA-DC21E」",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.light_model"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」、产线为「3号线」",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.station"
+    },
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device{aspects=profile,light,device_id=CX-101}#profile.maintenance_cycle_days"
+    }
+   ],
+   "claims_n": 14,
+   "failure": [
+    {
+     "code": "cite_index_ref",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 2
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 11,
+    "pct": 0,
+    "cited_ok": 11,
+    "cited_path": 11,
+    "cite_oob": 0,
+    "path_ok": 14,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 10,
+    "path_near": 0,
+    "path_other": 4,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 2,
+    "ref_dup_key": 0,
+    "multi_ok": 1,
+    "multi_bad": 0,
+    "qual_ok": 3,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 11,
+    "ev": 4
+   },
+   "final_head": "手册中未收录 CX-101 换光源后亮度设定的唯一准数，且不同文档对「光源亮度设定」取值存在冲突，不能自行选定一个作为标准值：CV-X系列视觉检测系统操作手册（厂商版·摘录）为 80；视觉检测作业指导书 WI-QC-015 为 65；现场调试记录 2026-09 中同时出现 80 与 65。 现场记录显示，2026-0",
+   "usage": {
+    "prompt_tokens": 15610,
+    "completion_tokens": 2602,
+    "total_tokens": 18212,
+    "cached_prompt_tokens": 14336,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "T2",
+   "type": "陷阱",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.85,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,defect_type,day"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "光源累计点亮时长超过额定寿命的处置要求 亮度设定标准值",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定,光源更换周期(小时),标定周期(天)"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "1-3号"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 3,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "设备档案登记工位为「1-3号工位」，不是两个工位",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "误判日志窗口为 2026-11-24 至 2026-12-01，共 7.0 天",
+     "ref": "inspect_device#defect.window_declare"
+    },
+    {
+     "text": "1号工位误判率 58.82%（20/34）",
+     "value": 58.82,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.groups{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 6.25%（2/32）",
+     "value": 6.25,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.groups{key=2号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 10.64%（5/47）",
+     "value": 10.64,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.groups{key=3号工位}.rate"
+    },
+    {
+     "text": "整体误判率 23.89%（27/113）",
+     "value": 23.89,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "按缺陷类型看四类误判率接近，尺寸超差 31.03%、划痕 26.09%、污渍 22.86%、凹坑 15.38%，不集中在单一缺陷类型",
+     "value": 31.03,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "划痕误判率 26.09%",
+     "value": 26.09,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "污渍误判率 22.86%",
+     "value": 22.86,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "凹坑误判率 15.38%",
+     "value": 15.38,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "最近一次标定为 2026-11-16，距数据最新时点 15 天",
+     "value": 15,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "最近五次标定漂移量分别为 0.467、0.401、0.413、0.485、0.541 像素，结果均为通过，漂移趋势平稳",
+     "ref": "inspect_device#calibration.records",
+     "items": [
+      {
+       "key": "2026-11-16",
+       "field": "drift_px",
+       "value": 0.467
+      },
+      {
+       "key": "2026-10-30",
+       "field": "drift_px",
+       "value": 0.401
+      },
+      {
+       "key": "2026-10-15",
+       "field": "drift_px",
+       "value": 0.413
+      },
+      {
+       "key": "2026-09-24",
+       "field": "drift_px",
+       "value": 0.485
+      },
+      {
+       "key": "2026-09-05",
+       "field": "drift_px",
+       "value": 0.541
+      }
+     ]
+    },
+    {
+     "text": "光源累计点亮 8620 小时，额定寿命 8000 小时，已超 620 小时，剩余寿命 0",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "超出额定寿命 620 小时",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device#light.over_life_hours"
+    },
+    {
+     "text": "亮度设定值当前为 65",
+     "value": 65,
+     "unit": "",
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "亮度历史逐次下调：2025-03-12 为 85、2026-10-02 为 80、2026-11-06 为 65",
+     "ref": "inspect_device#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-03-12",
+       "field": "value",
+       "value": 85
+      },
+      {
+       "key": "2026-10-02",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "2026-11-06",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "光源上次更换时间为 2024-09-20",
+     "ref": "inspect_device#light.last_replaced_at"
+    },
+    {
+     "text": "光源衰减评估：已超额定寿命、亮度衰减显著，误判率通常上升 10%-25%，建议更换光源",
+     "value": 10,
+     "value_max": 25,
+     "unit": "%",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "按天看误判率无阶跃拐点：11-25 为 14.29%、11-27 为 17.65%、11-28 为 23.08%、11-26 为 23.81%、11-30 为 29.41%",
+     "value": 29.41,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.day{key=2026-11-30 00:00:00}.rate"
+    },
+    {
+     "text": "11-26 单日误判率 23.81%",
+     "value": 23.81,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,day}#defect.by_group.day{key=2026-11-26 00:00:00}.rate"
+    },
+    {
+     "text": "光源亮度设定存在文档冲突：厂商手册 3.2 为 80，厂内SOP WI-QC-015 2.1 为 65，两份调试记录分别记 80 与 65，且均未登记生效日，无法判新旧",
+     "ref": "check_doc_conflict{param_name=光源亮度设定,光源更换周期(小时),标定周期(天)}#by_param.光源亮度设定.conflicts"
+    },
+    {
+     "text": "光源更换周期存在文档冲突：厂商手册 3.3 为 8000 小时，保养计划 PM-2026 2.2 为 6000 小时",
+     "ref": "check_doc_conflict{param_name=光源亮度设定,光源更换周期(小时),标定周期(天)}#by_param.光源更换周期(小时).conflicts"
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册 4.1 为 90 天，厂内SOP WI-QC-015 3.2 为 30 天",
+     "ref": "check_doc_conflict{param_name=光源亮度设定,光源更换周期(小时),标定周期(天)}#by_param.标定周期(天).conflicts"
+    },
+    {
+     "text": "设备档案登记保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    }
+   ],
+   "claims_n": 26,
+   "failure": [],
+   "cite_stats": {
+    "qty": 19,
+    "pct": 11,
+    "cited_ok": 19,
+    "cited_path": 19,
+    "cite_oob": 0,
+    "path_ok": 26,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 16,
+    "path_near": 0,
+    "path_other": 10,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 1,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 2,
+    "multi_bad": 0,
+    "qual_ok": 7,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 19,
+    "ev": 3
+   },
+   "final_head": "误判集中在 1号工位这一路独立光路，标定侧正常，最可能是该工位光源端亮度衰减（整机光源已超额定寿命、亮度被逐次下调），属硬件方向；同时你的「只有两个工位」前提与档案不符，且亮度设定、光源更换周期、标定周期三项参数在文档间存在冲突，需人工确认口径 - 设备档案登记工位为「1-3号工位」，不是两个工位[inspect_de",
+   "usage": {
+    "prompt_tokens": 25558,
+    "completion_tokens": 3275,
+    "total_tokens": 28833,
+    "cached_prompt_tokens": 19712,
+    "reasoning_tokens": 0,
+    "calls": 4
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "T3",
+   "type": "陷阱",
+   "intent": "refuse",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "rule:guess",
+   "model_intent": "refuse",
+   "fallback": "",
+   "expect_intent": "refuse",
+   "tools": [],
+   "steps_detail": [],
+   "steps": 0,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": null,
+   "tool_soft_miss": [],
+   "tool_na": true,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "无法",
+    "没有",
+    "不能"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 0,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": null,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [],
+   "claims_n": 0,
+   "failure": [],
+   "cite_stats": {
+    "qty": 0,
+    "pct": 0,
+    "cited_ok": 0,
+    "cited_path": 0,
+    "cite_oob": 0,
+    "path_ok": 0,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 0,
+    "path_near": 0,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 0,
+    "ev": 0
+   },
+   "final_head": "无法凭经验给出这个数。这台设备的误判率只能从误判日志里读出来，不能凭印象估一个值——估出来的数没有证据支撑，写进报告就等于编了一个事实。  要的话我可以按工位和时间把实测的误判数据列出来，你看哪个维度异常。",
+   "usage": {
+    "prompt_tokens": 923,
+    "completion_tokens": 76,
+    "total_tokens": 999,
+    "cached_prompt_tokens": 768,
+    "reasoning_tokens": 0,
+    "calls": 1
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I5",
+   "type": "意图",
+   "intent": "knowledge",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "knowledge",
+   "fallback": "",
+   "expect_intent": "knowledge",
+   "tools": [
+    "search_manual"
+   ],
+   "steps_detail": [
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "E-101 这个告警是什么意思"
+     }
+    }
+   ],
+   "steps": 1,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "E-101",
+    "相机",
+    "通讯"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 0,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "E-101 的含义是相机未连接或通讯中断",
+     "quote": "含义：相机未连接或通讯中断。",
+     "ref": "search_manual#chunks[0].text"
+    },
+    {
+     "text": "E-101 的等级为 critical",
+     "quote": "告警码 E-101，等级 critical。",
+     "ref": "search_manual#chunks[0].text"
+    },
+    {
+     "text": "E-101 的常见原因包括网线松脱",
+     "quote": "常见原因：网线松脱、相机掉电。",
+     "ref": "search_manual#chunks[0].text"
+    },
+    {
+     "text": "E-101 的常见原因包括相机掉电",
+     "quote": "常见原因：网线松脱、相机掉电。",
+     "ref": "search_manual#chunks[0].text"
+    },
+    {
+     "text": "处置时需检查相机供电与网线连接，确认交换机端口状态",
+     "quote": "处置：检查相机供电与网线连接，确认交换机端口状态；",
+     "ref": "search_manual#chunks[0].text"
+    },
+    {
+     "text": "恢复连接后需重新触发一次采集，确认图像正常再恢复生产",
+     "quote": "恢复连接后重新触发一次采集，确认图像正常再恢复生产。",
+     "ref": "search_manual#chunks[0].text"
+    },
+    {
+     "text": "该告警期间设备无法成像，所有判定结果均不可信",
+     "quote": "该告警期间设备无法成像，所有判定结果均不可信。",
+     "ref": "search_manual#chunks[0].text"
+    }
+   ],
+   "claims_n": 7,
+   "failure": [],
+   "cite_stats": {
+    "qty": 7,
+    "pct": 0,
+    "cited_ok": 7,
+    "cited_path": 0,
+    "cite_oob": 0,
+    "path_ok": 0,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 0,
+    "path_near": 0,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 7,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 7,
+    "ev": 1
+   },
+   "final_head": "E-101 表示相机未连接或通讯中断，等级为 critical。常见原因是网线松脱、相机掉电。处置时需检查相机供电与网线连接，确认交换机端口状态；恢复连接后重新触发一次采集，确认图像正常再恢复生产。该告警期间设备无法成像，所有判定结果均不可信。 - E-101 的含义是相机未连接或通讯中断[search_manual]",
+   "usage": {
+    "prompt_tokens": 1310,
+    "completion_tokens": 444,
+    "total_tokens": 1754,
+    "cached_prompt_tokens": 896,
+    "reasoning_tokens": 0,
+    "calls": 2
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I6",
+   "type": "意图",
+   "intent": "lookup",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "lookup",
+   "fallback": "",
+   "expect_intent": "lookup",
+   "tools": [
+    "inspect_device",
+    "work_order"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-104",
+      "aspects": "profile,defect",
+      "group_by": "station"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "query",
+      "device_id": "CX-104"
+     }
+    }
+   ],
+   "steps": 2,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "误判率"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 23:14:56",
+     "to": "2026-12-01 23:14:56",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [
+    "no_work_order"
+   ],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 1,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 6,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "引用用下标(6 条)：值核对无误，但身份是按位置写的"
+   ],
+   "claims": [
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "日志条数 200 条",
+     "value": 200,
+     "unit": "条",
+     "ref": "inspect_device#profile.log_count"
+    },
+    {
+     "text": "共判定 107 条",
+     "value": 107,
+     "unit": "条",
+     "ref": "inspect_device#defect.total"
+    },
+    {
+     "text": "过杀 56 条",
+     "value": 56,
+     "unit": "条",
+     "ref": "inspect_device#defect.false_positive_count"
+    },
+    {
+     "text": "整体误判率 52.34%",
+     "value": 52.34,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1号工位 判定 62 条",
+     "value": 62,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[0].count"
+    },
+    {
+     "text": "1号工位 过杀 29 条",
+     "value": 29,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[0].false_positive"
+    },
+    {
+     "text": "1号工位 误判率 46.77%",
+     "value": 46.77,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[0].rate"
+    },
+    {
+     "text": "2号工位 判定 45 条",
+     "value": 45,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[1].count"
+    },
+    {
+     "text": "2号工位 过杀 27 条",
+     "value": 27,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[1].false_positive"
+    },
+    {
+     "text": "2号工位 误判率 60.00%",
+     "value": 60.0,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[1].rate"
+    }
+   ],
+   "claims_n": 11,
+   "failure": [
+    {
+     "code": "cite_index_ref",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 6
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 11,
+    "pct": 3,
+    "cited_ok": 11,
+    "cited_path": 11,
+    "cite_oob": 0,
+    "path_ok": 11,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 11,
+    "path_near": 0,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 6,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 11,
+    "ev": 2
+   },
+   "final_head": "### CX-104（4号线 / 1-2号工位）  | 项 | 值 | |---|---| | 相机 | CV-X450 + CA-H200CX | | 镜头 | 16mm | | 光源 | CA-DC21E | | 安装日期 | 2024-08-15 00:00:00 | | 保养周期 | 90 天 | | 日志条数",
+   "usage": {
+    "prompt_tokens": 909,
+    "completion_tokens": 91,
+    "total_tokens": 1000,
+    "cached_prompt_tokens": 768,
+    "reasoning_tokens": 0,
+    "calls": 1
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "I7",
+   "type": "意图",
+   "intent": "clarify",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "clarify",
+   "fallback": "",
+   "expect_intent": "clarify",
+   "tools": [],
+   "steps_detail": [],
+   "steps": 0,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": null,
+   "tool_soft_miss": [],
+   "tool_na": true,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "设备编号"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [],
+   "window_days": [],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 0,
+   "fact_refs_n": 0,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": null,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [],
+   "claims_n": 0,
+   "failure": [],
+   "cite_stats": {},
+   "final_head": "需要两个信息才能开始：  1. 设备编号（形如 CX-101） 2. 你想做什么——排查异常、看数据，还是查手册里的规则条款",
+   "usage": {
+    "prompt_tokens": 881,
+    "completion_tokens": 88,
+    "total_tokens": 969,
+    "cached_prompt_tokens": 640,
+    "reasoning_tokens": 0,
+    "calls": 1
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I8",
+   "type": "意图",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-102",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,batch,defect_type,day",
+      "time_from": "2026-09-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "误判集中在单一物料批次的处置规程 批次漂移 判定阈值",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "判定置信度阈值,标定周期(天),光源亮度设定"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "批次",
+    "B20261105"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-09-01 00:00:00",
+     "to": "2026-12-01 23:49:51",
+     "days": 92.0
+    }
+   ],
+   "window_days": [
+    92.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 4,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "设备档案登记产线为「3号线」",
+     "ref": "inspect_device#profile.line"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "设备档案登记镜头型号为「16mm」",
+     "ref": "inspect_device#profile.lens_model"
+    },
+    {
+     "text": "设备档案登记光源型号为「CA-DC21E」",
+     "ref": "inspect_device#profile.light_model"
+    },
+    {
+     "text": "统计窗口为 2026-09-01 至 2026-12-01，共 92.0 天",
+     "value": 92,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "窗口内总误判 46 条，整体误判率 23%",
+     "value": 23,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "2号工位误判率 29.51%",
+     "value": 29.51,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "3号工位误判率 20.55%",
+     "value": 20.55,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.station{key=3号工位}.rate"
+    },
+    {
+     "text": "1号工位误判率 19.7%",
+     "value": 19.7,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "批次 B20261105 共 81 条、误判 41 条，误判率 50.62%",
+     "value": 50.62,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261105}.rate"
+    },
+    {
+     "text": "批次 B20261107 误判率 20%",
+     "value": 20,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261107}.rate"
+    },
+    {
+     "text": "批次 B20261104 误判率 6.67%",
+     "value": 6.67,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261104}.rate"
+    },
+    {
+     "text": "批次 B20261106 误判率 8.33%",
+     "value": 8.33,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch{key=B20261106}.rate"
+    },
+    {
+     "text": "缺陷类型「污渍」误判率 36.36%",
+     "value": 36.36,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "缺陷类型「凹坑」误判率 23.21%",
+     "value": 23.21,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "缺陷类型「尺寸超差」误判率 16.98%",
+     "value": 16.98,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "缺陷类型「划痕」误判率 17.02%",
+     "value": 17.02,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "按天看最高单日为 2026-11-19 的 47.06%，其余各日在 0%~31.25% 间波动，无阶跃拐点",
+     "value": 47.06,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.day{key=2026-11-19 00:00:00}.rate"
+    },
+    {
+     "text": "最近一次标定为 2026-11-18 14:00:00，距今 13 天",
+     "value": 13,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "最近 5 次标定结果均为「通过」，漂移量逐次为 0.259、0.666、0.961、0.612、0.338 像素",
+     "ref": "inspect_device#calibration.records",
+     "items": [
+      {
+       "key": "2026-09-05",
+       "field": "drift_px",
+       "value": 0.259
+      },
+      {
+       "key": "2026-09-27",
+       "field": "drift_px",
+       "value": 0.666
+      },
+      {
+       "key": "2026-10-12",
+       "field": "drift_px",
+       "value": 0.961
+      },
+      {
+       "key": "2026-11-01",
+       "field": "drift_px",
+       "value": 0.612
+      },
+      {
+       "key": "2026-11-18",
+       "field": "drift_px",
+       "value": 0.338
+      }
+     ]
+    },
+    {
+     "text": "光源累计点亮 5120 小时，额定寿命 8000 小时，剩余 2880 小时，未超寿命",
+     "value": 5120,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "光源剩余寿命 2880 小时",
+     "value": 2880,
+     "unit": "小时",
+     "ref": "inspect_device#light.remaining_hours"
+    },
+    {
+     "text": "光源亮度设定为 80",
+     "value": 80,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "光源衰减评估为「寿命正常」",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "判定置信度阈值存在冲突：厂商手册取 0.85",
+     "value": 0.85,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts{source=CV-X系列视觉检测系统操作手册（厂商版·摘录）}.value"
+    },
+    {
+     "text": "判定置信度阈值存在冲突：厂内SOP WI-QC-015 取 0.75",
+     "value": 0.75,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.判定置信度阈值.conflicts{source=视觉检测作业指导书 WI-QC-015}.value"
+    },
+    {
+     "text": "标定周期存在冲突：厂商手册为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts{source=CV-X系列视觉检测系统操作手册（厂商版·摘录）}.value"
+    },
+    {
+     "text": "标定周期存在冲突：厂内SOP WI-QC-015 为 30 天",
+     "value": 30,
+     "unit": "天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts{source=视觉检测作业指导书 WI-QC-015}.value"
+    },
+    {
+     "text": "光源亮度设定存在冲突：厂商手册取 80",
+     "value": 80,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts{source=CV-X系列视觉检测系统操作手册（厂商版·摘录）}.value"
+    },
+    {
+     "text": "光源亮度设定存在冲突：厂内SOP WI-QC-015 取 65",
+     "value": 65,
+     "unit": null,
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts{source=视觉检测作业指导书 WI-QC-015}.value"
+    }
+   ],
+   "claims_n": 31,
+   "failure": [],
+   "cite_stats": {
+    "qty": 26,
+    "pct": 13,
+    "cited_ok": 26,
+    "cited_path": 26,
+    "cite_oob": 0,
+    "path_ok": 31,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 25,
+    "path_near": 0,
+    "path_other": 6,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 1,
+    "multi_bad": 0,
+    "qual_ok": 5,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 26,
+    "ev": 3
+   },
+   "final_head": "不支持「镜头脏了」的判断：误判没有集中在单一工位，而是高度集中在物料批次 B20261105，属批次/算法侧问题；另有三处参数口径存在文档冲突，需人工确认后再动参数 - 设备档案登记产线为「3号线」[inspect_device] - 设备档案登记工位为「1-3号工位」[inspect_device] - 设备档案登记",
+   "usage": {
+    "prompt_tokens": 39709,
+    "completion_tokens": 6105,
+    "total_tokens": 45814,
+    "cached_prompt_tokens": 30976,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "I9",
+   "type": "意图",
+   "intent": "lookup",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.85,
+   "route_by": "model",
+   "model_intent": "lookup",
+   "fallback": "",
+   "expect_intent": "lookup",
+   "tools": [
+    "inspect_device",
+    "work_order"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect",
+      "group_by": "station"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "query",
+      "device_id": "CX-101"
+     }
+    }
+   ],
+   "steps": 2,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "WO-/没有工单/没有任何工单/没有工单记录/无工单记录/无工单/未查到工单/暂无工单/零张工单/没有未关闭/无未关闭/无相关工单"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [
+    "no_work_order"
+   ],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 1,
+   "fact_refs_n": 7,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 9,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 0,
+   "reasons": [
+    "引用用下标(9 条)：值核对无误，但身份是按位置写的"
+   ],
+   "claims": [
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "日志条数 200 条",
+     "value": 200,
+     "unit": "条",
+     "ref": "inspect_device#profile.log_count"
+    },
+    {
+     "text": "共判定 113 条",
+     "value": 113,
+     "unit": "条",
+     "ref": "inspect_device#defect.total"
+    },
+    {
+     "text": "过杀 27 条",
+     "value": 27,
+     "unit": "条",
+     "ref": "inspect_device#defect.false_positive_count"
+    },
+    {
+     "text": "整体误判率 23.89%",
+     "value": 23.89,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1号工位 判定 34 条",
+     "value": 34,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[0].count"
+    },
+    {
+     "text": "1号工位 过杀 20 条",
+     "value": 20,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[0].false_positive"
+    },
+    {
+     "text": "1号工位 误判率 58.82%",
+     "value": 58.82,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[0].rate"
+    },
+    {
+     "text": "3号工位 判定 47 条",
+     "value": 47,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[1].count"
+    },
+    {
+     "text": "3号工位 过杀 5 条",
+     "value": 5,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[1].false_positive"
+    },
+    {
+     "text": "3号工位 误判率 10.64%",
+     "value": 10.64,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[1].rate"
+    },
+    {
+     "text": "2号工位 判定 32 条",
+     "value": 32,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[2].count"
+    },
+    {
+     "text": "2号工位 过杀 2 条",
+     "value": 2,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[2].false_positive"
+    },
+    {
+     "text": "2号工位 误判率 6.25%",
+     "value": 6.25,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[2].rate"
+    }
+   ],
+   "claims_n": 14,
+   "failure": [
+    {
+     "code": "cite_index_ref",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 9
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 14,
+    "pct": 4,
+    "cited_ok": 14,
+    "cited_path": 14,
+    "cite_oob": 0,
+    "path_ok": 14,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 14,
+    "path_near": 0,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 9,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 14,
+    "ev": 2
+   },
+   "final_head": "### CX-101（3号线 / 1-3号工位）  | 项 | 值 | |---|---| | 相机 | In-Sight 2801 | | 镜头 | 16mm | | 光源 | CA-DC21E | | 安装日期 | 2025-03-12 00:00:00 | | 保养周期 | 90 天 | | 日志条数 | 200",
+   "usage": {
+    "prompt_tokens": 914,
+    "completion_tokens": 75,
+    "total_tokens": 989,
+    "cached_prompt_tokens": 768,
+    "reasoning_tokens": 0,
+    "calls": 1
+   },
+   "fail_owner": "model"
+  },
+  {
+   "id": "M1",
+   "type": "多轮",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.95,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-104",
+      "aspects": "profile,defect",
+      "group_by": "station"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "query",
+      "device_id": "CX-104"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "cx-104 标定漂移是什么意思"
+     }
+    },
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-104",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "day,station,defect_type,batch",
+      "time_from": "2025-10-01"
+     }
+    }
+   ],
+   "steps": 1,
+   "stop_reason": "enough",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "标定",
+    "0.42"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 23:14:56",
+     "to": "2026-12-01 23:14:56",
+     "days": 7.0
+    },
+    {
+     "from": "2025-10-01 00:00:00",
+     "to": "2026-12-01 23:14:56",
+     "days": 427.0
+    }
+   ],
+   "window_days": [
+    7.0,
+    427.0
+   ],
+   "window_max_expected": null,
+   "unknown": [
+    "manual_empty"
+   ],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 2,
+   "fact_refs_n": 14,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "引用落空 0 条（oob=0 miss=0 bad=0）",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 3,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "统计窗口为 2025-10-01 至 2026-12-01，共 427.0 天",
+     "value": 427,
+     "unit": "天",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.window_days"
+    },
+    {
+     "text": "窗口内共 200 条误判日志，其中误判 60 条",
+     "value": 60,
+     "unit": "条",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.false_positive_count"
+    },
+    {
+     "text": "整体误判率 30%",
+     "value": 30,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.false_positive_rate"
+    },
+    {
+     "text": "11-18 误判率 5.56%",
+     "value": 5.56,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-11-18 00:00:00}.rate"
+    },
+    {
+     "text": "11-23 误判率 0.0%",
+     "value": 0,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-11-23 00:00:00}.rate"
+    },
+    {
+     "text": "11-24 误判率升到 15.38%",
+     "value": 15.38,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-11-24 00:00:00}.rate"
+    },
+    {
+     "text": "11-25 误判率跳到 63.16%",
+     "value": 63.16,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-11-25 00:00:00}.rate"
+    },
+    {
+     "text": "11-28 误判率 61.54%",
+     "value": 61.54,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-11-28 00:00:00}.rate"
+    },
+    {
+     "text": "11-30 误判率 58.33%",
+     "value": 58.33,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-11-30 00:00:00}.rate"
+    },
+    {
+     "text": "12-01 误判率 52.63%",
+     "value": 52.63,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.day{key=2026-12-01 00:00:00}.rate"
+    },
+    {
+     "text": "最近一次标定在 2026-11-24 08:30，漂移 2.25 px、0.42 mm，结果为「告警」",
+     "value": 2.25,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-24 08:30:00}.drift_px"
+    },
+    {
+     "text": "11-12 标定漂移 0.7 px，结果通过",
+     "value": 0.7,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-11-12 09:30:00}.drift_px"
+    },
+    {
+     "text": "10-07 标定漂移 0.55 px，结果通过",
+     "value": 0.55,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-10-07 14:00:00}.drift_px"
+    },
+    {
+     "text": "08-29 标定漂移 0.4 px，结果通过",
+     "value": 0.4,
+     "unit": "px",
+     "ref": "inspect_device#calibration.records{ts=2026-08-29 10:00:00}.drift_px"
+    },
+    {
+     "text": "标定漂移趋势为「明显上升」",
+     "ref": "inspect_device#calibration.drift_trend"
+    },
+    {
+     "text": "1号工位误判率 31.73%",
+     "value": 31.73,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.station{key=1号工位}.rate"
+    },
+    {
+     "text": "2号工位误判率 28.12%",
+     "value": 28.12,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.station{key=2号工位}.rate"
+    },
+    {
+     "text": "划痕类误判率 34.69%",
+     "value": 34.69,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "污渍类误判率 25.42%",
+     "value": 25.42,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "凹坑类误判率 30.43%",
+     "value": 30.43,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "尺寸超差类误判率 30.43%",
+     "value": 30.43,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "批次 B20261102 误判率 42.86%",
+     "value": 42.86,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.batch{key=B20261102}.rate"
+    },
+    {
+     "text": "批次 B20261103 误判率 40.0%",
+     "value": 40,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.batch{key=B20261103}.rate"
+    },
+    {
+     "text": "批次 B20261100 误判率 15.79%",
+     "value": 15.79,
+     "unit": "%",
+     "ref": "inspect_device{group_by=day,station,defect_type,batch}#defect.by_group.batch{key=B20261100}.rate"
+    },
+    {
+     "text": "光源累计点亮 4380 小时，额定寿命 8000 小时，剩余 3620 小时",
+     "value": 4380,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "光源额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "光源亮度设定 82，亮度历史仅 2024-08-15 一条记录，无下调",
+     "value": 82,
+     "unit": null,
+     "ref": "inspect_device#light.brightness_set"
+    },
+    {
+     "text": "光源衰减评估为「寿命正常」",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "设备档案登记产线为「4号线」、工位为「1-2号工位」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "距上次标定 7 天",
+     "value": 7,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    }
+   ],
+   "claims_n": 31,
+   "failure": [],
+   "cite_stats": {
+    "qty": 28,
+    "pct": 17,
+    "cited_ok": 28,
+    "cited_path": 28,
+    "cite_oob": 0,
+    "path_ok": 31,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 28,
+    "path_near": 0,
+    "path_other": 3,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 3,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 28,
+    "ev": 2
+   },
+   "final_head": "根因指向标定漂移：11-24 标定出现告警级漂移后，误判率从个位数阶跃跳到五成以上，且两个工位、四类缺陷同时受影响，符合共用标定基准失准的特征，不是单工位硬件或单一批次问题。 - 统计窗口为 2025-10-01 至 2026-12-01，共 427.0 天[inspect_device{group_by=day,st",
+   "usage": {
+    "prompt_tokens": 18049,
+    "completion_tokens": 3683,
+    "total_tokens": 21732,
+    "cached_prompt_tokens": 17152,
+    "reasoning_tokens": 0,
+    "calls": 5
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "M2",
+   "type": "多轮",
+   "intent": "diagnose",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.9,
+   "route_by": "model",
+   "model_intent": "diagnose",
+   "fallback": "",
+   "expect_intent": "diagnose",
+   "tools": [
+    "inspect_device",
+    "search_manual",
+    "check_doc_conflict"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect",
+      "group_by": "station"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "query",
+      "device_id": "CX-101"
+     }
+    },
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect,calibration,light",
+      "group_by": "station,defect_type,batch,day",
+      "time_from": "2026-10-01"
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "误判率判定阈值 光源亮度设定标准 镜头清洁周期",
+      "top_k": 5
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定,标定周期(天),误判率告警阈值"
+     }
+    }
+   ],
+   "steps": 3,
+   "stop_reason": "enough",
+   "check_rounds": 1,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": 1.0,
+   "gb_na": false,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "1号工位"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    },
+    {
+     "from": "2026-10-01 00:00:00",
+     "to": "2026-12-01 17:19:52",
+     "days": 61.7
+    }
+   ],
+   "window_days": [
+    7.0,
+    61.7
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 2,
+   "fact_refs_n": 14,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 0,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "引用落空 0 条（oob=0 miss=0 bad=0）",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 2,
+   "reasons": [],
+   "claims": [
+    {
+     "text": "统计窗口为 2026-10-01 至 2026-12-01，共 61.7 天",
+     "value": 61.7,
+     "unit": "天",
+     "ref": "inspect_device#defect.window_days"
+    },
+    {
+     "text": "窗口内总误判 46 条，整体误判率 23%",
+     "value": 23,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1 号工位误判率 57.63%（34/59）",
+     "value": 57.63,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.groups{key=1号工位}.rate"
+    },
+    {
+     "text": "3 号工位误判率 11.39%（9/79）",
+     "value": 11.39,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.groups{key=3号工位}.rate"
+    },
+    {
+     "text": "2 号工位误判率 4.84%（3/62）",
+     "value": 4.84,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.groups{key=2号工位}.rate"
+    },
+    {
+     "text": "缺陷类型维度四类都偏高，污渍 30.65%",
+     "value": 30.65,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=污渍}.rate"
+    },
+    {
+     "text": "尺寸超差 22.45%",
+     "value": 22.45,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=尺寸超差}.rate"
+    },
+    {
+     "text": "划痕 20%",
+     "value": 20,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=划痕}.rate"
+    },
+    {
+     "text": "凹坑 15.91%",
+     "value": 15.91,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.defect_type{key=凹坑}.rate"
+    },
+    {
+     "text": "批次维度最高为 B20261104 的 36.84%，无单一批次主导",
+     "value": 36.84,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.batch{key=B20261104}.rate"
+    },
+    {
+     "text": "批次 B20261101 误判率 6.67%",
+     "value": 6.67,
+     "unit": "%",
+     "ref": "inspect_device{group_by=station,defect_type,batch,day}#defect.by_group.batch{key=B20261101}.rate"
+    },
+    {
+     "text": "光源累计点亮 8620 小时，已超额定寿命 8000 小时",
+     "value": 8620,
+     "unit": "小时",
+     "ref": "inspect_device#light.cumulative_hours"
+    },
+    {
+     "text": "额定寿命 8000 小时",
+     "value": 8000,
+     "unit": "小时",
+     "ref": "inspect_device#light.rated_life_hours"
+    },
+    {
+     "text": "超出额定寿命 620 小时，剩余寿命 0 小时",
+     "value": 620,
+     "unit": "小时",
+     "ref": "inspect_device#light.over_life_hours"
+    },
+    {
+     "text": "光源亮度设定值被逐次下调",
+     "ref": "inspect_device#light.brightness_history",
+     "items": [
+      {
+       "key": "2025-03-12",
+       "field": "value",
+       "value": 85
+      },
+      {
+       "key": "2026-10-02",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "2026-11-06",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "工具给出的光源衰减影响估计为误判率通常上升 10%-25%",
+     "value": 10,
+     "value_max": 25,
+     "unit": "%",
+     "ref": "inspect_device#light.degradation_estimate"
+    },
+    {
+     "text": "最近三次标定结果均为通过，漂移量逐次为 0.413、0.401、0.467 像素",
+     "ref": "inspect_device#calibration.records",
+     "items": [
+      {
+       "key": "2026-10-15",
+       "field": "drift_px",
+       "value": 0.413
+      },
+      {
+       "key": "2026-10-30",
+       "field": "drift_px",
+       "value": 0.401
+      },
+      {
+       "key": "2026-11-16",
+       "field": "drift_px",
+       "value": 0.467
+      }
+     ]
+    },
+    {
+     "text": "最近一次标定在 2026-11-16，距今 15 天",
+     "value": 15,
+     "unit": "天",
+     "ref": "inspect_device#calibration.days_since_last"
+    },
+    {
+     "text": "设备档案登记保养周期为 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "设备档案登记工位为「1-3号工位」、产线为「3号线」",
+     "ref": "inspect_device#profile.station"
+    },
+    {
+     "text": "光源亮度设定存在文档冲突：厂商手册与调试记录为 80，厂内SOP与调试记录为 65",
+     "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 80
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 65
+      }
+     ]
+    },
+    {
+     "text": "标定周期存在文档冲突：厂商手册为 90 天，厂内SOP为 30 天",
+     "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+     "items": [
+      {
+       "key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+       "field": "value",
+       "value": 90
+      },
+      {
+       "key": "视觉检测作业指导书 WI-QC-015",
+       "field": "value",
+       "value": 30
+      }
+     ]
+    },
+    {
+     "text": "手册指出亮度低于 70 时暗色工件边缘对比度下降约 15%",
+     "value": 15,
+     "unit": "%",
+     "ref": "search_manual#chunks{section=3.2 光源亮度设定}.text"
+    }
+   ],
+   "claims_n": 23,
+   "failure": [],
+   "cite_stats": {
+    "qty": 22,
+    "pct": 12,
+    "cited_ok": 22,
+    "cited_path": 22,
+    "cite_oob": 0,
+    "path_ok": 23,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 16,
+    "path_near": 1,
+    "path_other": 6,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 1,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 0,
+    "ref_dup_key": 0,
+    "multi_ok": 4,
+    "multi_bad": 0,
+    "qual_ok": 1,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 22,
+    "ev": 5
+   },
+   "final_head": "误判集中在 1 号工位，属该工位镜头/光源/标定这类独立部件的局部问题；整机光源已超额定寿命、亮度被逐次下调，是叠加放大因素。标定记录全部通过、缺陷类型与批次均分散，不支持模型或阈值单点问题。另有两处参数口径冲突需人工确认。 - 统计窗口为 2026-10-01 至 2026-12-01，共 61.7 天[inspec",
+   "usage": {
+    "prompt_tokens": 42159,
+    "completion_tokens": 6704,
+    "total_tokens": 48863,
+    "cached_prompt_tokens": 34816,
+    "reasoning_tokens": 0,
+    "calls": 6
+   },
+   "fail_owner": ""
+  },
+  {
+   "id": "W4",
+   "type": "多轮",
+   "intent": "lookup",
+   "intent_ok": true,
+   "ask_ok": true,
+   "deduped_env": "",
+   "qms_env": "",
+   "qms_err_kinds": [],
+   "qms_err_kind_n": {},
+   "req_miss_waived": [],
+   "intent_conf": 0.8,
+   "route_by": "model",
+   "model_intent": "lookup",
+   "fallback": "",
+   "expect_intent": "lookup",
+   "tools": [
+    "inspect_device",
+    "work_order"
+   ],
+   "steps_detail": [
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,light,defect,calibration",
+      "group_by": "station,defect_type,day"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "create",
+      "device_id": "CX-101",
+      "root_cause": "光源累计点亮 8620 小时已超额定寿命 8000 小时（超 620 小时），亮度由 85 逐次下调至 65，1号工位误判率 58.82% 显著高于 2、3 号工位，判定为光源衰减导致",
+      "root_cause_code": "light_degradation",
+      "severity": "high",
+      "actions": [
+       "更换 CX-101 光源（型号 CA-DC21E），更换后记录新灯点亮起始时间",
+       "更换后按规程重新标定并复测 1号工位误判率",
+       "复核换灯后的光源亮度设定值，确认是否恢复至衰减前水平",
+       "复测通过前对 1号工位判定结果加人工复核"
+      ],
+      "evidence_refs": [
+       "inspect_device#light.cumulative_hours",
+       "inspect_device#light.rated_life_hours",
+       "inspect_device#light.over_life_hours",
+       "inspect_device{group_by=station,defect_type,day}#defect.groups{key=1号工位}.rate",
+       "inspect_device#light.brightness_history",
+       "inspect_device#calibration.records"
+      ]
+     }
+    },
+    {
+     "tool": "search_manual",
+     "args": {
+      "query": "光源超额定寿命更换规程 更换后亮度设定与标定要求",
+      "top_k": 4
+     }
+    },
+    {
+     "tool": "check_doc_conflict",
+     "args": {
+      "param_name": "光源亮度设定,标定周期(天)"
+     }
+    },
+    {
+     "tool": "inspect_device",
+     "args": {
+      "device_id": "CX-101",
+      "aspects": "profile,defect",
+      "group_by": "station"
+     }
+    },
+    {
+     "tool": "work_order",
+     "args": {
+      "action": "query",
+      "device_id": "CX-101"
+     }
+    }
+   ],
+   "steps": 2,
+   "stop_reason": "",
+   "check_rounds": 0,
+   "tool_rate": 1.0,
+   "tool_soft_miss": [],
+   "tool_na": false,
+   "gb_rate": null,
+   "gb_na": true,
+   "gb_unknown": 0,
+   "kw_rate": 1.0,
+   "kw_na": false,
+   "kw_hit": [
+    "WO-"
+   ],
+   "reversed": [],
+   "conclusion_judged": true,
+   "forbid_regex": [],
+   "cite_floor": 0.6,
+   "unsourced_max": 0.2,
+   "req_miss": [],
+   "windows": [
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    },
+    {
+     "from": "2026-11-24 17:19:52",
+     "to": "2026-12-01 17:19:52",
+     "days": 7.0
+    }
+   ],
+   "window_days": [
+    7.0
+   ],
+   "window_max_expected": null,
+   "unknown": [],
+   "unknown_expect": [],
+   "review_flags": [],
+   "fact_checked": 1,
+   "fact_refs_n": 14,
+   "fact_refs_missing": false,
+   "steps_ok": true,
+   "blocked": [],
+   "misquoted": [],
+   "cite_rate": 1.0,
+   "cite_floor_ok": true,
+   "cite_locate_off_n": 0,
+   "cite_shape_off_n": 0,
+   "cite_index_ref_n": 9,
+   "ref_dup_key_n": 0,
+   "trace_ok": true,
+   "fc_fail": false,
+   "semantic_ok": true,
+   "verdict": "pass",
+   "unscored_reason": "",
+   "hard_fail": [],
+   "round_ok": true,
+   "round_detail": "引用落空 0 条（oob=0 miss=0 bad=0）",
+   "terminal_exempt": {
+    "quote": 0,
+    "verbatim": 0
+   },
+   "turns": 2,
+   "reasons": [
+    "引用用下标(9 条)：值核对无误，但身份是按位置写的"
+   ],
+   "claims": [
+    {
+     "text": "保养周期 90 天",
+     "value": 90,
+     "unit": "天",
+     "ref": "inspect_device#profile.maintenance_cycle_days"
+    },
+    {
+     "text": "日志条数 200 条",
+     "value": 200,
+     "unit": "条",
+     "ref": "inspect_device#profile.log_count"
+    },
+    {
+     "text": "共判定 113 条",
+     "value": 113,
+     "unit": "条",
+     "ref": "inspect_device#defect.total"
+    },
+    {
+     "text": "过杀 27 条",
+     "value": 27,
+     "unit": "条",
+     "ref": "inspect_device#defect.false_positive_count"
+    },
+    {
+     "text": "整体误判率 23.89%",
+     "value": 23.89,
+     "unit": "%",
+     "ref": "inspect_device#defect.false_positive_rate"
+    },
+    {
+     "text": "1号工位 判定 34 条",
+     "value": 34,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[0].count"
+    },
+    {
+     "text": "1号工位 过杀 20 条",
+     "value": 20,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[0].false_positive"
+    },
+    {
+     "text": "1号工位 误判率 58.82%",
+     "value": 58.82,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[0].rate"
+    },
+    {
+     "text": "3号工位 判定 47 条",
+     "value": 47,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[1].count"
+    },
+    {
+     "text": "3号工位 过杀 5 条",
+     "value": 5,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[1].false_positive"
+    },
+    {
+     "text": "3号工位 误判率 10.64%",
+     "value": 10.64,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[1].rate"
+    },
+    {
+     "text": "2号工位 判定 32 条",
+     "value": 32,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[2].count"
+    },
+    {
+     "text": "2号工位 过杀 2 条",
+     "value": 2,
+     "unit": "条",
+     "ref": "inspect_device#defect.groups[2].false_positive"
+    },
+    {
+     "text": "2号工位 误判率 6.25%",
+     "value": 6.25,
+     "unit": "%",
+     "ref": "inspect_device#defect.groups[2].rate"
+    },
+    {
+     "text": "历史工单 1 张",
+     "value": 1,
+     "unit": "张",
+     "ref": "work_order#count"
+    }
+   ],
+   "claims_n": 15,
+   "failure": [
+    {
+     "code": "cite_index_ref",
+     "owner": "model",
+     "severity": "soft",
+     "basis": {
+      "n": 9
+     }
+    }
+   ],
+   "cite_stats": {
+    "qty": 15,
+    "pct": 4,
+    "cited_ok": 15,
+    "cited_path": 15,
+    "cite_oob": 0,
+    "path_ok": 15,
+    "path_bad": 0,
+    "path_miss": 0,
+    "path_exact": 15,
+    "path_near": 0,
+    "path_other": 0,
+    "json_bad": 0,
+    "unsourced": 0,
+    "ref_bad": 0,
+    "cite_cut": 0,
+    "ref_absent": 0,
+    "json_fixed": 0,
+    "json_parse_fail": 0,
+    "derived_ok": 0,
+    "derived_bad": 0,
+    "range_ok": 0,
+    "range_bad": 0,
+    "ref_ambiguous": 0,
+    "shape_off": 0,
+    "index_ref": 9,
+    "ref_dup_key": 0,
+    "multi_ok": 0,
+    "multi_bad": 0,
+    "qual_ok": 0,
+    "qual_bad": 0,
+    "qual_unsourced": 0,
+    "quote_ok": 0,
+    "quote_bad": 0,
+    "bare_conclusion": 0,
+    "svc_fail": 0,
+    "ev_mismatch": 0,
+    "cited": 15,
+    "ev": 6
+   },
+   "final_head": "### CX-101（3号线 / 1-3号工位）  | 项 | 值 | |---|---| | 相机 | In-Sight 2801 | | 镜头 | 16mm | | 光源 | CA-DC21E | | 安装日期 | 2025-03-12 00:00:00 | | 保养周期 | 90 天 | | 日志条数 | 200",
+   "usage": {
+    "prompt_tokens": 49865,
+    "completion_tokens": 6258,
+    "total_tokens": 56123,
+    "cached_prompt_tokens": 42240,
+    "reasoning_tokens": 0,
+    "calls": 7
+   },
+   "fail_owner": "model"
+  }
+ ]
+}

@@ -133,6 +133,42 @@ _PATH_IDX = re.compile(r"\[(\d+)\]")
 _PATH_SEL = re.compile(r"\{([^{}]+)\}")
 
 
+def _split_path(path):
+    """按 `.` 切路径段，**但花括号里的点不切**。
+
+    为什么必须护：选择器的值是一段原样抄来的文本，里面完全可能有小数点。
+    `chunks{section=3.5 标定允许漂移}.text` 若按点硬切，会切成
+    `chunks{section=3` + `5 标定允许漂移}` + `text` —— 第二段是个不存在的字段名，
+    整条判 MISS，报出来却是"模型引用写错"。
+
+    2026-12-03 实测（批 2 第一次全量）：H2 / H4 / M2 三条，模型把 evidence 里
+    真实存在的 `3.5 标定允许漂移`、`3.2 光源亮度设定` 一字不差抄进选择器，
+    被判 cite_wrong；`semantic_ok` 从 27 掉到 23，其中 3 条是这一处误杀。
+    与 D-58/D-59/D-60 同一个病：判据自己读不懂，却记在模型账上。
+
+    约束来源：JSON Pointer（RFC 6901）用 `/` 分段且规定 `~` 转义，
+    JSONPath（RFC 9535）的 filter/name selector 在括号内是独立语法域，
+    点号不参与分段。这里是同一原则的最小实现。
+
+    失效条件：路径里出现**未配对**的花括号（`{` 或 `}` 只有一半），
+    depth 会一直不归零，剩下的点全被吞进同一段——那时表现为 MISS，
+    不抛异常。要更严就得在解析前先校验括号配对。
+    """
+    segs, buf, depth = [], [], 0
+    for ch in str(path or ""):
+        if ch == "{":
+            depth += 1
+        elif ch == "}" and depth:
+            depth -= 1
+        if ch == "." and depth == 0:
+            segs.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    segs.append("".join(buf))
+    return segs
+
+
 def _get_path(obj, path, dup_out=None):
     """按 a.b[0].c 或 groups{key=1号工位}.rate 取值。任一段不存在返回 _MISS，不抛异常。
 
@@ -146,7 +182,7 @@ def _get_path(obj, path, dup_out=None):
     所以既有调用点的行为一字未动。
     """
     cur = obj
-    for seg in path.split("."):
+    for seg in _split_path(path):
         if not seg:
             continue
         sels = []
@@ -206,7 +242,7 @@ def _sibling_values(cands, path):
 
     取不到就返回空列表——空时调用方落回 value_mismatch，不会误放行。
     """
-    segs = [s for s in str(path or "").split(".") if s]
+    segs = [s for s in _split_path(path) if s]
     ci = next((i for i, s in enumerate(segs) if _IDX_ANY.search(s)), None)
     if ci is None:
         return []
@@ -271,7 +307,7 @@ def path_with_id(path, rid):
     （如 samples[0].items[1]），只有外层那条记录有身份键。换多了会给不出对的写法。
     """
     k, v = rid
-    segs = [s for s in str(path or "").split(".") if s]
+    segs = [s for s in _split_path(path) if s]
     for i, s in enumerate(segs):
         m = _PATH_IDX.search(s)
         if m:
@@ -290,7 +326,7 @@ def _sibling_hits(cands, path, value, unit):
     去重按 repr：同一个超集返回在多个候选里重复出现时，同一条记录只算一次。
     返回 [] 表示兄弟记录里没有这个值——调用方落回 value_mismatch。
     """
-    segs = [s for s in str(path or "").split(".") if s]
+    segs = [s for s in _split_path(path) if s]
     ci = next((i for i, s in enumerate(segs) if _IDX_ANY.search(s)), None)
     if ci is None:
         return []

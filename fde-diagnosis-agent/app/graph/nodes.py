@@ -106,7 +106,7 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
   "conclusion": "一句话根因，不要在这里写数字",
   "claims": [
     {"text": "含数字的原话", "value": 90, "unit": "天", "ref": "inspect_device#profile.maintenance_cycle_days"},
-    {"text": "误判率 58.82%", "value": 58.82, "unit": "%", "ref": "inspect_device#defect.groups[0].rate"},
+    {"text": "误判率 58.82%", "value": 58.82, "unit": "%", "ref": "inspect_device{group_by=defect_type}#defect.groups{key=污渍}.rate"},
     {"text": "复位后预计降到 6%~11%", "value": 6, "value_max": 11, "unit": "%", "ref": null}
   ],
   "advice": ["先重新标定再复测", "把 11-07 前后的标定记录调出来"]
@@ -133,15 +133,27 @@ SYSTEM_PROMPT = """你是产线上的视觉检测设备诊断助手（FDE）。
      工具名照你实际调用的那个工具写（inspect_device、search_manual、check_doc_conflict、
      work_order），一个字母都不要改。
      不要写"第几条"或数字编号——位置会随对话变，工具名不会。
-     字段路径照工具返回的 JSON 原样写：顶层 inspect_device#profile.maintenance_cycle_days、
-     数组下标 inspect_device#defect.groups[0].count、嵌套 inspect_device#calibration.records[0].drift_px。
+     字段路径照工具返回的 JSON 原样写：顶层是 inspect_device#profile.maintenance_cycle_days，
+     进数组要带数组名，如 inspect_device#calibration.records。
      合并工具的结果是分面的：档案在 profile、误判在 defect、标定在 calibration、光源在 light，
      路径前面一定要带这一层。
+   - **数组里的某一条记录，用它的内容指认，不要用位置。**
+     写法是 `数组名{字段=值}`，一个花括号里只有一个等号：
+       `inspect_device#defect.groups{key=1号工位}.rate`
+     字段名和值必须**逐字抄自那一次返回**——groups 里是 `key`、records 里是 `ts`、
+     orders 里是 `order_id`、samples 里是 `batch` / `station`。
+     为什么别用 `groups[0]`：groups 按 count 降序排，明天多一条数据，[0] 就换人了。
+     `[0]` 仍然合法、判据也照收，但它只记趋势线（index_ref），永远说不清你指的是谁。
+     没有能唯一定位的字段时（比如 samples 里批次重复），才退回下标。
+     字段名或值写错（那次返回里没有这一条）**整条引用判失败**，比用下标更糟：
+     拿不准就回看那次返回再抄，或者干脆退回下标。
+   - 两种花括号不是一回事，别写到一起：
+     `工具名{参数=值}#` 说的是"哪一次调用"，`数组名{记录字段=值}.` 说的是"数组里哪一条记录"。
    - 同一个工具你调了不止一次（比如先按工位查、再按缺陷类型查），
      工具返回的最前面会印 `[inspect_device{group_by=station}]` 这样的标签。
-     这时 ref 要**把花括号那一截照抄进去**：
-     `inspect_device{group_by=station}#defect.groups[0].rate`。
-     不抄也能过校验，但两条返回的字段路径长得一模一样（都有 groups[0].rate），
+     这时 ref 要**把调用标签那一截花括号照抄进去**：
+     `inspect_device{group_by=station}#defect.groups{key=1号工位}.rate`。
+     不抄也能过校验，但两条返回的字段路径长得一模一样，
      分不出你指的是哪一次——抄上去才是明确指认。
    - 一个数值要挂到数组里的某条记录上（比如"11-10 亮度 85、11-11 降到 80"，
      或者四次标定各自的漂移量），把这条 claim 写成 items 数组：

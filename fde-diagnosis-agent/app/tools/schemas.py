@@ -225,8 +225,10 @@ TOOL_SCHEMAS = [
                             "create：支撑该根因的证据引用。每条必须是一个可解析的指针，"
                             "格式「工具名#字段路径」；同一工具在一轮里调过多次时，"
                             "写成「工具名{参数名=值}#字段路径」以区分是哪一次调用。"
-                            "例如：inspect_device{group_by=station}#defect.groups[0].rate、"
-                            "inspect_device#defect.false_positive_rate。"
+                            "数组里某一条记录用内容指认，写「数组名{字段=值}」，不要用位置下标："
+                            "inspect_device{group_by=station}#defect.groups{key=1号工位}.rate；"
+                            "没有能唯一定位的字段时才退回 groups[0]。"
+                            "例如：inspect_device#defect.false_positive_rate。"
                             "不要写「1号工位误判率57.6%」这类自然语言复述——那样的引用"
                             "无法被程序核对，等于没有证据。"
                         ),

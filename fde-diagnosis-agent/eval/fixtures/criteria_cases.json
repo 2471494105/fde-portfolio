@@ -708,6 +708,50 @@
       ]
     },
     {
+      "id": "A9-sel",
+      "source": "合成（D-62 批 2）",
+      "covers": "同一份数据、同一个值，只把身份从位置换成内容：groups{key=1号工位}.rate=0.5062",
+      "why": "A5-index 的孪生样本：evidence、text、value 一字不改，只把 ref 的身份写法从 [0] 换成 {key=1号工位}。它必须判通过（path_ok=1、misquoted 空）**且 index_ref=0**——两条一起成立，才说明批 2 教模型换成内容键是有出路的：判据真能按内容定位，而不是只会在 note 里建议。与 A5 并列，是因为同一条夹具不能既 index_ref=1 又 =0；两条同时在，才钉住「两种写法都能过，但只有一种记趋势线」。",
+      "fixed_by": "D-62 批 2（2026-12-03，契约改教身份键）",
+      "final": "{\n  \"conclusion\": \"1号工位误判率偏高，先看这一列的样本构成\",\n  \"claims\": [\n    {\n      \"text\": \"1号工位误判率 50.62%\",\n      \"value\": 50.62,\n      \"unit\": \"%\",\n      \"ref\": \"query_defect_log{group_by=station}#groups{key=1号工位}.rate\"\n    }\n  ]\n}",
+      "evidence": [
+        "[query_defect_log{group_by=station}] {\"groups\": [{\"key\": \"1号工位\", \"count\": 81, \"false_positive\": 41, \"rate\": 0.5062}, {\"key\": \"2号工位\", \"count\": 100, \"false_positive\": 22, \"rate\": 0.22}, {\"key\": \"3号工位\", \"count\": 100, \"false_positive\": 16, \"rate\": 0.16}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 1,
+        "path_ok": 1,
+        "path_bad": 0,
+        "misquoted_count": 0,
+        "index_ref": 0
+      },
+      "branches": [
+        "path:ok"
+      ]
+    },
+    {
+      "id": "A10-punct",
+      "source": "合成（D-62 批 2 补刀）",
+      "covers": "选择器的值里带小数点：{section=3.5 标定允许漂移}，按点硬切会把 3.5 切成 3 + 5",
+      "why": "这不是假想形状，是 2026-12-03 批 2 第一次全量真撞出来的：H2 / H4 / M2 三条把 evidence 里真实存在的 `3.5 标定允许漂移`、`3.2 光源亮度设定` 一字不差抄进选择器，却被判 cite_wrong，semantic_ok 从 27 掉到 23。原因是 `_get_path` 先 split('.') 再解析花括号，选择器值里的点被当成路径分隔符。这条夹具必须判通过；它一旦红，说明括号保护被改掉了，所有「章节号带小数」的手册引用都会重新变成误杀。",
+      "fixed_by": "D-62（2026-12-03，_split_path 括号内不切点）",
+      "final": "{\"conclusion\": \"标定合格线是漂移 ≤0.5 mm，本次实测在限值内\", \"claims\": [{\"text\": \"该条手册的检索得分是 0.8012\", \"value\": 0.8012, \"unit\": null, \"ref\": \"search_manual{query=标定允许漂移,top_k=5}#chunks{section=3.5 标定允许漂移}.score\"}], \"advice\": [\"按 3.5 的限值核对本次漂移后再决定是否重新标定\"]}",
+      "evidence": [
+        "[search_manual{query=标定允许漂移,top_k=5}] {\"chunks\": [{\"text\": \"3.5 标定允许漂移\\n标定合格标准为漂移量 ≤0.5 mm；超过需重新标定。\", \"source_doc\": \"视觉检测作业指导书 WI-QC-015\", \"doc_type\": \"厂内SOP\", \"section\": \"3.5 标定允许漂移\", \"doc_version\": null, \"effective_from\": null, \"score\": 0.8012}, {\"text\": \"4.1 标定周期\\n设备标定周期为 90 天。\", \"source_doc\": \"CV-X系列视觉检测系统操作手册（厂商版·摘录）\", \"doc_type\": \"厂商手册\", \"section\": \"4.1 标定周期\", \"doc_version\": null, \"effective_from\": null, \"score\": 0.7401}]}"
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 1,
+        "path_ok": 1,
+        "path_bad": 0,
+        "misquoted_count": 0,
+        "index_ref": 0
+      },
+      "branches": [
+        "path:ok"
+      ]
+    },
+    {
       "id": "A6",
       "source": "合成（D-60 批 1）",
       "covers": "下标指错行：写 groups[2].rate 想指 1号工位；值 50.62% 在兄弟记录里唯一命中",

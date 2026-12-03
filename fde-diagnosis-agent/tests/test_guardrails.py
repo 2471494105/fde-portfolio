@@ -5303,5 +5303,184 @@ class SearchManualFloorTest(unittest.TestCase):
         self.assertLess(manual._MIN_SCORE, 0.7332)
 
 
+class ConflictPokaYokeTest(unittest.TestCase):
+    """D-65 防呆：冲突工具描述与契约示例必须明示，且示例必须能被判据接受。
+
+    依据（#66 归因，eval/报告状态.md）：11 条形状不符里 8 条是冲突配对被写成
+    单值指整个 conflicts 数组；H1 首稿把 {param_name=} 选择器用在键控 dict 上判硬错。
+    模型会写 items（13 条调本工具的用例 8 条零形状问题），只是不稳定——
+    防呆把写法从可选变明示，不给软失败加回环。
+    失效条件：check_doc_conflict 返回结构改变（by_param 不再是键控 dict）时，
+    描述与示例必须同步改，这几条会先红。
+    """
+
+    _EV = [{"tool": "check_doc_conflict",
+            "args": {"param_name": "标定周期(天)"},
+            "result": {"by_param": {"标定周期(天)": {"conflicts": [
+                {"source": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+                 "doc_type": "厂商手册", "section": "5.1", "value": 90},
+                {"source": "视觉检测作业指导书 WI-QC-015",
+                 "doc_type": "厂内SOP", "section": "3.2", "value": 30}]}}}}]
+
+    def _desc(self):
+        from app.tools.schemas import TOOL_SCHEMAS
+        return next(t["function"]["description"] for t in TOOL_SCHEMAS
+                    if t["function"]["name"] == "check_doc_conflict")
+
+    def test_description_states_keyed_dict_and_dot_path(self):
+        d = self._desc()
+        self.assertIn("by_param.标定周期(天).conflicts", d)
+        self.assertIn("{param_name=}", d, "必须明示禁止把数组选择器用在键控 dict 上")
+
+    def test_description_requires_items_pairing(self):
+        d = self._desc()
+        self.assertIn("items", d)
+        self.assertIn("来源文档名", d)
+
+    def test_prompt_has_conflict_items_example(self):
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("items 配对", p)
+        self.assertIn("check_doc_conflict#by_param.标定周期(天).conflicts", p)
+
+    def test_prompt_example_passes_verification(self):
+        """教给模型的示例必须是判据收的（同源保证，与 D-64 同一原则）。"""
+        from app.graph import claims
+        doc = {"conclusion": "标定周期存在文档冲突", "claims": [
+            {"text": "标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天",
+             "ref": "check_doc_conflict#by_param.标定周期(天).conflicts",
+             "items": [
+                 {"key": "CV-X系列视觉检测系统操作手册（厂商版·摘录）",
+                  "field": "value", "value": 90},
+                 {"key": "视觉检测作业指导书 WI-QC-015",
+                  "field": "value", "value": 30}]}]}
+        r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), self._EV)
+        self.assertEqual(r["cite_stats"]["shape_off"], 0)
+        self.assertGreaterEqual(r["cite_stats"]["multi_ok"], 1)
+        self.assertEqual(r["misquoted"], [])
+
+    def test_single_value_collection_ref_stays_shape_off(self):
+        """反面钉住：单值指整个 conflicts 仍是软失败形状不符，不是硬错——
+        这正是描述里要求 items 的原因；判据语义本批不动。"""
+        from app.graph import claims
+        doc = {"conclusion": "标定周期存在文档冲突", "claims": [
+            {"text": "标定周期厂商手册为 90 天", "value": 90, "unit": "天",
+             "ref": "check_doc_conflict#by_param.标定周期(天).conflicts"}]}
+        r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), self._EV)
+        self.assertEqual(r["cite_stats"]["shape_off"], 1)
+        self.assertEqual(r["misquoted"], [])
+
+    def test_prompt_bounds_items_to_numeric_arrays(self):
+        """D-65 第二轮：A2 把 items 泛化到手册文本 chunks（无数值字段）判硬错。
+        D-66 重构后边界落在 P1/P2③：chunks 是文本片段、没有数值字段可配对，
+        手册里的数写 value、ref 指片段 text。"""
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("没有数值字段可配对", p)
+        self.assertIn("search_manual#chunks{section=6.1 判定置信度}.text", p)
+
+    def test_items_on_text_chunks_fails_value_to_text_passes(self):
+        """边界的行为钉住：文本片段上 items 配不上对（硬），value 指 text 能过。"""
+        from app.graph import claims
+        ev = [{"tool": "search_manual", "args": {"query": "判定置信度"},
+               "result": {"chunks": [
+                   {"section": "6.1 判定置信度",
+                    "text": "6.1 判定置信度\n系统默认判定置信度阈值 0.85。低于该值的判定结果应转人工复核。",
+                    "score": 0.73}]} }]
+        bad = {"conclusion": "x", "claims": [
+            {"text": "手册条文：默认阈值 0.85", "ref": "search_manual#chunks",
+             "items": [{"key": "6.1 判定置信度", "value": 0.85}]}]}
+        r = claims.verify_final(bad, json.dumps(bad, ensure_ascii=False), ev)
+        self.assertEqual(r["cite_stats"]["multi_bad"], 1)
+        good = {"conclusion": "x", "claims": [
+            {"text": "厂商手册 6.1 规定默认判定置信度阈值 0.85", "value": 0.85,
+             "ref": "search_manual#chunks{section=6.1 判定置信度}.text"}]}
+        r2 = claims.verify_final(good, json.dumps(good, ensure_ascii=False), ev)
+        self.assertEqual(r2["misquoted"], [])
+        self.assertGreaterEqual(r2["cite_stats"]["path_exact"]
+                                + r2["cite_stats"]["path_near"], 1)
+
+
+class ContractRefactorTest(unittest.TestCase):
+    """D-66：claims 契约重构为「先认结构→再选写法」决策程序后的看守。
+    夹具形状照真实快照 20261204_0108 抄（groups 装 group_by 第一维、by_group 每维自有数组、
+    选择器值含时间部分、items key 日期部分可松）。"""
+
+    _EV_PROFILE = [{"tool": "inspect_device", "args": {"aspects": "profile"},
+                    "result": {"profile": {"maintenance_cycle_days": 90, "station": "1-3号工位"}}}]
+    _EV_STATION = [{"tool": "inspect_device", "args": {"group_by": "station"},
+                    "result": {"defect": {"groups": [
+                        {"key": "1号工位", "count": 34, "false_positive": 20, "rate": 0.5882}]}}}]
+    _EV_DAY = [{"tool": "inspect_device", "args": {"group_by": "day,station,batch,defect_type"},
+                "result": {"defect": {"by_group": {"day": [
+                    {"key": "2026-11-19 00:00:00", "count": 17, "false_positive": 8, "rate": 0.4706}]}}}}]
+    _EV_CONFLICT = [{"tool": "check_doc_conflict", "args": {"param_name": "标定周期(天)"},
+                     "result": {"by_param": {"标定周期(天)": {"conflicts": [
+                         {"source": "CV-X系列视觉检测系统操作手册（厂商版·摘录）", "value": 90},
+                         {"source": "视觉检测作业指导书 WI-QC-015", "value": 30}]}}}}]
+    _EV_LIGHT = [{"tool": "inspect_device", "args": {"aspects": "light"},
+                  "result": {"light": {"brightness_history": [
+                      {"ts": "2025-03-12 09:00:00", "value": 85},
+                      {"ts": "2026-10-02 14:20:00", "value": 80}]}}}]
+    _EV_MANUAL = [{"tool": "search_manual", "args": {"query": "判定置信度"},
+                   "result": {"chunks": [{"section": "6.1 判定置信度",
+                                          "text": "6.1 判定置信度\n系统默认判定置信度阈值 0.85。",
+                                          "score": 0.73}]}}]
+
+    def test_prompt_has_decision_procedure(self):
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("先认结构", p)
+        self.assertIn("再选写法", p)
+        self.assertIn("第一个维度", p)
+        self.assertIn("by_group.<维度名>", p)
+
+    def test_prompt_selector_verbatim_items_key_looser(self):
+        """P3 的实测真相：选择器精确匹配（含时间部分），items key 是标识提示可松。"""
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("含时间部分", p)
+        self.assertIn("日期部分就够", p)
+
+    def test_prompt_explicit_completeness(self):
+        """I8/M1 挂点：取证下钻与结论关键数字必须显式要求，不靠模型自悟。"""
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("下钻一层", p)
+        self.assertIn("关键数字", p)
+
+    def test_day_selector_datepart_fails_full_passes(self):
+        from app.graph import claims
+        bad = {"conclusion": "x", "claims": [
+            {"text": "2026-11-19 误判率 47.06%", "value": 47.06, "unit": "%",
+             "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.day{key=2026-11-19}.rate"}]}
+        r = claims.verify_final(bad, json.dumps(bad, ensure_ascii=False), self._EV_DAY)
+        self.assertTrue(r["misquoted"], "日期部分的选择器必须取不到（精确匹配）")
+        good = {"conclusion": "x", "claims": [
+            {"text": "2026-11-19 误判率 47.06%", "value": 47.06, "unit": "%",
+             "ref": "inspect_device{group_by=day,station,batch,defect_type}#defect.by_group.day{key=2026-11-19 00:00:00}.rate"}]}
+        r2 = claims.verify_final(good, json.dumps(good, ensure_ascii=False), self._EV_DAY)
+        self.assertEqual(r2["misquoted"], [])
+
+    def test_prompt_examples_pass_verification(self):
+        """教给模型的九个正例必须都过判据（同源保证）；示例原样从 prompt 抽。"""
+        import re
+        from app.graph import claims
+        p = nodes.SYSTEM_PROMPT
+        names = ("标量", "文本字段", "工位身份键", "按天分组", "冲突配对",
+                 "亮度历史", "手册文本数", "自算", "区间")
+        evs = (self._EV_PROFILE, self._EV_PROFILE, self._EV_STATION, self._EV_DAY,
+               self._EV_CONFLICT, self._EV_LIGHT, self._EV_MANUAL,
+               self._EV_PROFILE, self._EV_PROFILE)
+        got = {}
+        for line in p.splitlines():
+            m = re.match(r"^   (" + "|".join(names) + r")：(\{.*\})$", line)
+            if m:
+                got[m.group(1)] = json.loads(m.group(2))
+        self.assertEqual(set(got), set(names), "prompt 九例齐全且可解析")
+        for name, ev in zip(names, evs):
+            with self.subTest(example=name):
+                doc = {"conclusion": "x", "claims": [got[name]]}
+                r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), ev)
+                self.assertEqual(r["misquoted"], [])
+                self.assertEqual(r["cite_stats"]["shape_off"], 0)
+                self.assertEqual(r["cite_stats"]["multi_bad"], 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

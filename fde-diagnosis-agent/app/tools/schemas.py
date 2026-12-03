@@ -126,12 +126,21 @@ TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "check_doc_conflict",
+            # D-65（#66 归因）：11 条形状不符里 8 条是冲突配对被写成单值指整个
+            # conflicts 数组，H1 首稿还把 {param_name=} 选择器用在键控 dict 上判硬错。
+            # 模型会写 items（13 条调本工具的用例 8 条零形状问题），只是不稳定——
+            # 所以这里把结构与写法从"可选"变"明示"。依据与失效条件见 eval/报告状态.md。
             "description": (
                 "检测同一个参数在厂商手册、厂内SOP、保养计划、质量目标之间是否存在取值冲突。"
                 "规则：只要发现不同文档对同一参数给出不同数值，就说明存在冲突，"
                 "此时不要自行挑选一个值继续推理，必须把冲突上报给用户并请其确认口径。"
                 "一次可查多个参数（param_name 用英文逗号连接），结果按参数放在 by_param 里；"
                 "不要为每个参数单独调用一次，那会把同一个判断拆成多次噪声。"
+                "返回结构：单参数时 conflicts 数组在顶层；多参数时 by_param 是按参数名键控的"
+                "字典，引用路径用点连接，如 check_doc_conflict#by_param.标定周期(天).conflicts，"
+                "不要对 by_param 用 {param_name=} 选择器——那是数组记录语法，字典上取不到。"
+                "结论里引用冲突取值必须用 items 配对（key 写来源文档名、field 写 value），"
+                "不要写成一条 value 指整个 conflicts 数组——那样核对不了哪个值属于哪份文档。"
             ),
             "parameters": {
                 "type": "object",

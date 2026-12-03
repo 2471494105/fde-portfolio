@@ -1,0 +1,140 @@
+"""聚合入口自己的判据：十二节怎么合、四种退出码怎么定。
+
+为什么单独写这一份（2026-12-03，批 C）：
+`check_schema.py` 的十二节大多要连库（sandbox / client 两个库，还分 postgres 与
+ro_reader 两种角色），`prove_gates` 按自己的边界不收「需环境」的闸，所以这十二节
+红不红只能在有库的机器上看。但**入口本身**的判断不需要库：几节跑了、几节红、
+几节没测成、几节拒跑、退出码取哪个，全是纯逻辑。
+
+比批 B 多出的第四条码是 `3`：本节**明确拒绝给结论**（如 S5 的「量纲跳变，基准变了」）。
+把它并进 2 会把「我拒判」说成「我没跑成」，并进 1 会把「不确定」说成「违反了」——
+这两种错法在报告里长得一模一样，所以单独留一条码。
+"""
+
+import contextlib
+import io
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import check_schema  # noqa: E402
+
+
+def _quiet(fn, *a):
+    """入口会往 stdout / stderr 打运行日志；这里只关心退出码。"""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = fn(*a)
+    return code, out.getvalue()
+
+
+def _fake(code, calls=None):
+    def run(argv=None):
+        if calls is not None:
+            calls.append(list(argv or []))
+        return code
+    return run
+
+
+class EntryAggregation(unittest.TestCase):
+    """四条退出码语义：0 全过 / 1 有违反 / 2 未测成 / 3 拒跑。"""
+
+    def setUp(self):
+        self._saved = dict(check_schema.RUNNERS)
+
+    def tearDown(self):
+        check_schema.RUNNERS.clear()
+        check_schema.RUNNERS.update(self._saved)
+
+    def _all(self, code):
+        for name in check_schema.SECTIONS:
+            check_schema.RUNNERS[name] = _fake(code)
+
+    def test_twelve_sections(self):
+        self.assertEqual(len(check_schema.SECTIONS), 12)
+        self.assertEqual(set(check_schema.SECTIONS), set(check_schema.RUNNERS))
+
+    def test_all_green_is_zero(self):
+        self._all(0)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 0)
+
+    def test_none_counts_as_pass(self):
+        # 老脚本里有隐式 `return None`（source_values 曾经就是这样），别让它变成红。
+        self._all(0)
+        check_schema.RUNNERS["source_values"] = _fake(None)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 0)
+
+    def test_any_red_wins(self):
+        self._all(0)
+        check_schema.RUNNERS["facts"] = _fake(1)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 1)
+
+    def test_unrun_is_two_not_zero(self):
+        self._all(0)
+        check_schema.RUNNERS["db_floor"] = _fake(2)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 2)
+
+    def test_refused_is_three_not_one(self):
+        self._all(0)
+        check_schema.RUNNERS["source_values"] = _fake(3)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 3)
+
+    def test_red_beats_unrun_and_refused(self):
+        self._all(0)
+        check_schema.RUNNERS["data_contract"] = _fake(1)
+        check_schema.RUNNERS["db_floor"] = _fake(2)
+        check_schema.RUNNERS["source_values"] = _fake(3)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 1)
+
+    def test_unrun_beats_refused(self):
+        # 两个都不是结论，但「没跑成」比「拒判」更早暴露问题：先报它。
+        self._all(0)
+        check_schema.RUNNERS["db_floor"] = _fake(2)
+        check_schema.RUNNERS["source_values"] = _fake(3)
+        self.assertEqual(_quiet(check_schema.main, [])[0], 2)
+
+    def test_only_runs_exactly_one_section_and_passes_argv(self):
+        calls = []
+        self._all(0)
+        check_schema.RUNNERS["freshness"] = _fake(0, calls)
+        code, _ = _quiet(check_schema.main, ["--only", "freshness", "--dsn=x", "--no-record"])
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [["--dsn=x", "--no-record"]])
+
+    def test_only_equals_form(self):
+        calls = []
+        self._all(0)
+        check_schema.RUNNERS["alarm_ack"] = _fake(0, calls)
+        self.assertEqual(_quiet(check_schema.main, ["--only=alarm_ack"])[0], 0)
+        self.assertEqual(calls, [[]])
+
+    def test_unknown_section_is_two(self):
+        self._all(0)
+        self.assertEqual(_quiet(check_schema.main, ["--only", "no_such_gate"])[0], 2)
+
+    def test_exception_counts_as_unrun(self):
+        # 连不上库是真会发生的事：抛异常要落成 2，不许变成 0，也不许让进程带 traceback 退 1。
+        def boom(argv=None):
+            raise RuntimeError("connection refused")
+        self._all(0)
+        check_schema.RUNNERS["station_contract"] = boom
+        self.assertEqual(_quiet(check_schema.main, [])[0], 2)
+
+
+class DbFloorRefusalIsUnrun(unittest.TestCase):
+    """真跑一条不需要库的路径：db_floor 拒绝在 fde_rag 上插脏行。
+
+    这条不打库、不插数据，但会走完「聚合 → 本节 → 退出码」整条链，
+    顺手钉住 db_floor 的 argv 适配层（它的 `main()` 原来只读 `sys.argv`）。
+    """
+
+    def test_refuses_on_fde_rag(self):
+        dsn = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+        code, out = _quiet(check_schema.main, ["--only", "db_floor", f"--dsn={dsn}"])
+        self.assertEqual(code, 2)
+        self.assertIn("拒绝在 fde_rag 上跑", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

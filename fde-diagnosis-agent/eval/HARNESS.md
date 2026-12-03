@@ -131,7 +131,7 @@
 | 域 | 入口数 | 现有脚本 | 收成一个入口后 |
 |---|---|---|---|
 | D1 评测内核与轴 | 11 | `axis_boundary`、`axis_completeness`、`dual_rulers`、`criterion_bindings`、`criteria_mutants`、`state_fields`、`graph_topology`、`idempotency`、`ctx`、`summary`、`render_contract` | `check_eval.py`（11 个 section） |
-| D2 结构与字段契约 | 12 | `data_contract`、`db_floor`、`defect_fields`、`ref_integrity`、`seed_coverage`、`source_schema`、`source_values`、`station_contract`、`status_policy`、`freshness`、`facts`、`alarm_ack` | `check_schema.py`（12 个 section） |
+| D2 结构与字段契约 | 12 | `data_contract`、`db_floor`、`defect_fields`、`ref_integrity`、`seed_coverage`、`source_schema`、`source_values`、`station_contract`、`status_policy`、`freshness`、`facts`、`alarm_ack` | `check_schema.py`（12 个 section）——**已完成，2026-12-03** |
 | D3 数据同步 | 4 | `ds_delete`、`ds_incremental`、`ds_matrix`、`ds_parity` | `check_sync.py`（4 个 section）——**已完成，2026-12-03** |
 | D4 文档与账本 | 3 | `docs_index`、`doc_refs`、`ledger_status` | `check_docs.py`（3 个 section）——**已完成，2026-12-02** |
 | D5 首页数字 | 1 | `readme_numbers` | 保留独立（它绑 README 与报告，职责不可并） |
@@ -155,6 +155,7 @@
 | `check_ds_incremental.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/data_health.py`、`tests/test_ds_incremental.py`、`tests/test_data_health_gates.py` |
 | `check_ds_matrix.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/data_health.py` |
 | `check_ds_parity.py` | 2026-12-03（`6aea316`） | **2026-12-17** | `scripts/parity_selftest.py`（`PARITY` 子进程路径） |
+| D2 十二壳：`check_data_contract` / `check_db_floor` / `check_defect_fields` / `check_ref_integrity` / `check_seed_coverage` / `check_source_schema` / `check_source_values` / `check_station_contract` / `check_status_policy` / `check_freshness` / `check_facts` / `check_alarm_ack` | 2026-12-03（批 C） | **2026-12-17** | 库 import：`data_health`（data_contract / facts）、`raise_remediation` 与 `verify_station_governance`（station_contract）、`verify_unsupported`（status_policy）、`check_sync`（data_contract）、`eval/run_eval.py`（`from check_seed_coverage import check`）；子进程：`collect_issues`、`patrol`、`verify_switch`、`verify_defect_fields`、`verify_ref_integrity`、`probe_red`、`demo_closeout`、`verify_k5_fold`；单测：`test_guardrails` 与各判据模块自己的测试 |
 
 **退役清单（五步，缺一步不算退役）**
 
@@ -168,7 +169,7 @@
 
 **为什么值得做，与代价**
 
-- 收益：入口 32 → 6，样板代码与"这闸到底在管什么"的辨认成本下降；新断言进 section，不再新建脚本。
+- 收益：入口 32 → 6（途中新加过闸，峰值 51；批 A/B/C 之后是 37），样板代码与"这闸到底在管什么"的辨认成本下降；新断言进 section，不再新建脚本。
 - 代价：`prove_gates.py` 的 18 条变异行有些会改脚本名或行号，合并时必须同步；合并后必须重跑 18/18，否则等于把"闸会红"这件事弄丢一半。
 - **不动任何轴**：`scripts/**` 不在 `code/seed/grader/cases` 任何一根指纹里，所以收口**不需要重跑基线**。这是它值得先做的原因。
 
@@ -200,6 +201,18 @@
 - **没做的事，写在这里免得被读成做了**：四节仍未接进 `ci.yml`（`postgres` job 只建 `fde_rag`，三份脚本的 DSN 硬编码 `fde_sandbox`），所以它们依旧「手动跑」；四节各自的判据要「被弄红一次」仍需带库的变异，属 `audit_gates` 的「需环境，未证」清单。
 - 入口数：`scripts/check_*.py` 由 **32 个真入口 → 30 个**（3 个并成 1 个，3 个薄壳不计）。行数不因合并而下降——代码是搬家，不是删除；降的是每个入口的样板与辨认成本。
 - **没有重跑基线**：`scripts/**` 不在任何一根指纹里，四轴一格未动；这是批 A 先做的原因，也是它与其他三批的分界。
+
+**批 C 落地记录（2026-12-03）**
+
+- `scripts/check_schema.py` 新建：十二节，顺序 `seed_coverage → data_contract → source_schema → source_values → ref_integrity → defect_fields → station_contract → status_policy → freshness → alarm_ack → db_floor → facts`。先"只判不写"的，最后才是会写库的（`db_floor` 往沙箱插脏行探约束、`facts` 给事实层留版本）。
+- **每节保留自己的 argparse**，聚合层只认 `--only <节>` 并把其余参数原样透传。理由不是风格：这十二节被 8 个脚本按不同参数调用（`--dsn` / `--table` / `--client` / `--skip-db` / `--no-record` / `--today=` / `--prefix=` / `--expect=` / `--source=` / `--limit=` / `--now=`），统一成一张参数表等于重写判据。
+- 改名只动 6 个跨文件冲突的顶层名（`main` / `CLIENT_DSN` / `CHECK_ID` / `DEFAULT_DSN` / `judge` / `load_rows`）；`ROOT`（十二份完全一致）统一成一份；`db_floor` 的 `main()` 自带 `sys.argv` 读取，**判据不改**，只在外面加一层适配，把聚合参数塞回 `sys.argv`。
+- **这十二节不能逐行 IDENTICAL**：它们会写 `gov_check_run`（`run_id`）、打 `duration_ms`、读库内 `now()`、`facts` 会留下自增 id。所以证明方式改成「先测自噪声，再掩码比对」：同一份旧脚本连跑两遍，噪声只有 5 类（时间戳 / `run_id` / `ms` / 自增 `id` 与 `supersedes` / 台账行数与"几小时前"）；把这几类掩掉后，12 节的旧脚本、新壳、聚合入口**三方逐行一致**。**噪声是量出来的，不是声明出来的**——这正是"一次全量的绿是 pass@1"那条在闸上的同类。
+- **续表 B 加了一条退出码 `3`**：`source_values` 的 S5 会因"量纲跳变 / 日期格式整体改 / 全部不可解析"**拒跑**（基准变了，判不了）。并进 1 会把"不确定"说成"违反了"，并进 2 会把"我拒判"说成"我没跑成"，所以单列。优先级：红（1）> 没测成（2）> 拒跑（3）。已知不一致照实记：`db_floor` 拒绝在 `fde_rag` 上跑时用的是 2，判据未改，聚合层按 2 报。
+- 新增 `tests/test_check_schema_entry.py` 13 条：0 / 1 / 2 / 3 四条码、`None` 记 0、红压过没测成与拒跑、没测成压过拒跑、`--only` 只跑一节且透传、`--only=x` 形式、未知节 2、异常算没测成；另加一条真跑 `--only db_floor --dsn=<fde_rag>` 验拒绝路径（不打库、不插数据，顺手钉住适配层）。
+- **顺带修的真错（薄壳化的通用副作用）**：两份文档里 `check_facts.py:63`、`check_data_contract.py:257-260` 这种「文件:行号」指针，在文件被压成 32/34 行的壳之后全部越界，`doc_refs` 当场红。这不是文档错，是**改文件长度会打断所有指向它的行号引用**——合并的代价不只在被合并的文件里，还在引用它的文档里。修法：活指针改指 `check_schema.py` 的真实行号（facts 那条）；已经修掉的旧代码不再给行号，只留文件名与去向（data_contract 的 B11 段）。
+- 代价：仍然 **零重跑**（`scripts/**` 不在任一指纹，基线 `report_20261202_2333_45a3c8b.json` 与四轴未动）。行数：`check_schema.py` 3639 + 12 个壳 453 = 4092，原十二份 3345（+747，主要是壳的说明与分发层）。真入口 **48 → 37**（12 壳不计），薄壳 7 → 19。单测 1111 → **1124**，`prove_gates` 仍 **18/18**，`parity_selftest` 0→1→0，九道静态闸全 0，`check_criteria` 19/19、`check_verdict` 44/44、`criteria_mutants` 13/13 全杀。
+- **没做的事，写在这里免得被读成做了**：十二节**仍不在 `ci.yml` 里**（CI 只跑 `check_docs.py`；这十二节要 sandbox 与 client 两个库、还分 `postgres` 与 `ro_reader` 两种角色），所以它们仍是"手动跑"；十二节各自的判据仍没有一次"被弄红"的带库变异证据，属 `audit_gates` 的「需环境，未证」清单。
 
 ---
 

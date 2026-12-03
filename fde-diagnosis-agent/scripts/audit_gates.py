@@ -107,6 +107,33 @@ def has_inverse_sentence(src: str) -> bool:
     return ("反证" in doc) or ("反例" in doc)
 
 
+def is_shell(src: str) -> bool:
+    """这份文件是不是薄壳：模块级真的有 `__shell__ = True` 这条赋值。
+
+    不用 `"__shell__ = True" in src`。子串判的是「文里有没有这几个字」，
+    而标记是「代码里有没有这条赋值」——2026-12-03 批 B 实测踩过：
+    `check_sync.py` 的说明里提了一句这个标记，整份入口就从清点里消失了，
+    48 个真闸被数成 47，收口看起来比实际多合了一个。
+
+    解析不了就退回子串判定：语法坏掉的文件本来就该在下面那步报出来，
+    这里宁可多跳一个薄壳，也别把一个读不懂的文件算成真闸。
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return "__shell__ = True" in src
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+            continue
+        if node.targets[0].id != "__shell__":
+            continue
+        if isinstance(node.value, ast.Constant) and node.value.value is True:
+            return True
+    return False
+
+
 def gate_files() -> list[Path]:
     """还活着的闸入口。薄壳不算：判据已搬进 `check_docs.py` 等合集入口。
 
@@ -121,7 +148,7 @@ def gate_files() -> list[Path]:
                 src = p.read_text(encoding="utf-8")
             except OSError:                    # 读不到就当没这个文件，交给下面的语法检查
                 src = ""
-            if "__shell__ = True" in src:
+            if is_shell(src):
                 continue
             out.append(p)
     return out

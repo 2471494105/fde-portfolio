@@ -132,7 +132,7 @@
 |---|---|---|---|
 | D1 评测内核与轴 | 11 | `axis_boundary`、`axis_completeness`、`dual_rulers`、`criterion_bindings`、`criteria_mutants`、`state_fields`、`graph_topology`、`idempotency`、`ctx`、`summary`、`render_contract` | `check_eval.py`（11 个 section） |
 | D2 结构与字段契约 | 12 | `data_contract`、`db_floor`、`defect_fields`、`ref_integrity`、`seed_coverage`、`source_schema`、`source_values`、`station_contract`、`status_policy`、`freshness`、`facts`、`alarm_ack` | `check_schema.py`（12 个 section） |
-| D3 数据同步 | 4 | `ds_delete`、`ds_incremental`、`ds_matrix`、`ds_parity` | `check_sync.py`（4 个 section） |
+| D3 数据同步 | 4 | `ds_delete`、`ds_incremental`、`ds_matrix`、`ds_parity` | `check_sync.py`（4 个 section）——**已完成，2026-12-03** |
 | D4 文档与账本 | 3 | `docs_index`、`doc_refs`、`ledger_status` | `check_docs.py`（3 个 section）——**已完成，2026-12-02** |
 | D5 首页数字 | 1 | `readme_numbers` | 保留独立（它绑 README 与报告，职责不可并） |
 | D6 仓库卫生 | 1 | `repo_hygiene` | 保留独立（它守的是"仓库能不能交出去"） |
@@ -164,6 +164,18 @@
 - 旧三脚本改薄壳（`__shell__ = True`）：单测仍 import `find_refs` / `strip_fences` / `audit` / `read_commits` / `split_entries` / `status_text`，测试面不动；`audit_gates.py` 跳过带该标记的薄壳，入口数不会被薄壳虚增。
 - `prove_gates.py` 三条变异（`docs_index` / `doc_refs_out_of_range` / `ledger_self_contradiction`）gate 路径改指 `check_docs.py`，并用 `--only` 指定节；本地复跑 **18/18**，其中账本那条仍是「控制组 3（副本无 .git）→ 变异后 2」。
 - CI 的 `docs` job 三步并成一步 `docs gates (index / refs / ledger)`；旧步骤删除，旧脚本仍可单独跑。
+
+**批 B 落地记录（2026-12-03）**
+
+- `scripts/check_sync.py` 新建：四节 `ds_delete` / `ds_incremental` / `ds_matrix` / `ds_parity`，各带 `--only` 单独入口。判据**逐字搬移**，一行未改；改名只动了 6 个跨文件冲突的标识符（`main` / `reset` / `table_columns` / `DSN` / `BASE`），用 `tokenize` 只替换 NAME token，所以注释里的 `mock_qms/reset.py` 这类真实路径没被误改。
+- **退出码是这批唯一的新判断**：0 全过 / 1 有节判定失败 / 2 有节没测成。`2` 单列出来是因为「连不上库」与「测出错」是两件事——把前者报成 0 等于替它宣布「没有违反」，报成 1 又会被读成「数据坏了」。有红时取 1（红是最确定的事实），全绿但有节没跑成时取 2。
+- **聚合顺序沿用 `data_health.py`**：矩阵 → 删除 → 增量 → 对账。`data_health` 早就把矩阵排在删除之前（两者都动 `stg_devices`），合并时照抄这条相对次序，不引入「相邻两节互相踩」的新变量。
+- 旧四脚本改薄壳（`__shell__ = True`），`main` / `policy` / `row_hash` / `step_problems` / `overlap_policy` / `QUARANTINE_PROBE` 等全部 re-export：`data_health.py` 的三处 `import ... as` 与 `main(["--json=..."])` 调用一条没改，`parity_selftest.py` 仍按原路径跑子进程。
+- 合并前后在真库上逐行比对：四节输出（35 / 31 / 19 / 13 行）与 HEAD 版**逐行 IDENTICAL**，退出码同为 0。薄壳的 stdout 与旧脚本完全一致（聚合入口才打 `[ds_*]` 节名）。
+- **本批唯一新增的判据**在入口本身：`tests/test_check_sync_entry.py` 9 条，用假 section 钉住 0 / 1 / 2 / 未知节四种聚合语义，再用坏 DSN（`connect_timeout=2`）真跑一次「连不上库 → 2」一路。这段不碰库，所以每次 CI 的单测都会跑到。
+- `audit_gates.py` 修了一处真错：原来用 `"__shell__ = True" in src` 判薄壳，结果 `check_sync.py` 的说明里提了一句这个标记，整份入口从清点里消失（48 被数成 47）。改成 `is_shell()` 用 ast 判「模块级真有这条赋值」，解析不了才退回子串。
+- 代价：仍然 **零重跑**，`scripts/**` 不在任一指纹里，四轴与基线 `report_20261202_2333_45a3c8b.json` 不动。真入口 51 → 48（薄壳 7 个不计）。单测 1102 → 1111，`prove_gates` 仍 **18/18**（D3 四节按既定边界不收进变异表：它们要真库），`parity_selftest` 仍 0→1→0，九道静态闸与 `check_criteria` 19/19、`check_verdict` 44/44、`criteria_mutants` 全杀。
+- **没做的事，写在这里免得被读成做了**：四节仍未接进 `ci.yml`（`postgres` job 只建 `fde_rag`，三份脚本的 DSN 硬编码 `fde_sandbox`），所以它们依旧「手动跑」；四节各自的判据要「被弄红一次」仍需带库的变异，属 `audit_gates` 的「需环境，未证」清单。
 - 入口数：`scripts/check_*.py` 由 **32 个真入口 → 30 个**（3 个并成 1 个，3 个薄壳不计）。行数不因合并而下降——代码是搬家，不是删除；降的是每个入口的样板与辨认成本。
 - **没有重跑基线**：`scripts/**` 不在任何一根指纹里，四轴一格未动；这是批 A 先做的原因，也是它与其他三批的分界。
 

@@ -60,7 +60,13 @@
             "pg:fde_client"
           ],
           "evidence": "measured",
-          "why": "工单/缺陷单工位叫法冲突，两类行都在客户库"
+          "why": "工单/缺陷单工位叫法冲突，两类行都在客户库",
+          "kind": "observer",
+          "observer": {
+            "expect": "red",
+            "consumer": "app/ds/issues.py#station_identity",
+            "why": "60 张工单与 302 条缺陷都没有 prod_line，是客户库种子里真实的字段缺口；issues.py sort_no=10 的 station_identity 工单就是拿这批编号开的整改单，所以这里红了才是产出。判据本身不看设备台账反推，只查 md_station 字典。"
+          }
         },
         "status_policy": {
           "requires": [

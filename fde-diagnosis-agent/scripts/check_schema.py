@@ -1697,6 +1697,10 @@ def main_station_contract(argv: list) -> int:
             "contracts": report["contracts"],
             "gaps": report["gaps"],
             "station_rows": report["station_rows"],
+            # `check_gate_coverage.red_ids_of` 只认 `red_ids`/`ids` 两个键，不认 `contracts[*].keys`；
+            # 这一节要当观测员，就必须自己把「红的是哪几条」说成 `{契约}#{主键}`。
+            # 与 `runlog.record(...)` 里那份 `ids` 同源同格式，两处不许漂。
+            "red_ids": [f"{c['id']}#{k}" for c in report["contracts"] for k in (c.get("keys") or [])],
             "status": "fail" if report["problems"] or reg_problems else ("warn" if "warn" in gap_states else "ok"),
         }
 

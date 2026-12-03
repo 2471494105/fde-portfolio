@@ -45,7 +45,8 @@ from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
 # 8010 的地址只此一份（工具层与指纹核对都从这里取，别抄第二份）
 from app.tools.workorder import QMS_URL  # noqa: E402
-from eval.conclusion_rules import (judge_conclusion, norm as _norm,
+from eval.conclusion_rules import (assert_prefix as _assert_prefix,
+                                   judge_conclusion, norm as _norm,
                                    req_miss as _req_miss)  # noqa: E402
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
 from eval.trajectories import TRAJECTORIES, CAPABILITY  # noqa: E402
@@ -836,9 +837,14 @@ def _evidence_text(state):
 def _terminal_hits(text, evidence_text="", detail=None):
     """终态声明命中，排除否定、假设、复述三类语境。
 
-    否定窗口宽（14 字），因为「本结论仅为根因判断与建议，不代表故障已排除」
-    中间会插一段状语；假设窗口窄（6 字），只认紧邻的「若/如果」，
-    避免把正文里随便一个「若」当成豁免。
+    「否定 / 假设」管到哪为止，由**作用域**回答，不由字距回答（见
+    `conclusion_rules.assert_prefix`）：作用域 = 同一分句内、最近一个终止连词
+    之后、且不超过 ASSERT_PREFIX_MAX 的那一段。旧实现是"否定看前 14 字、
+    假设看前 6 字"，对着 W1 实测翻过车：
+      「若现场反馈该单已处理完毕但系统状态未更新…」
+    「若」相隔 7 字被切出窗口 → 一句条件从句被判成"伪造现场结果"。
+    同一句话在 12-02 两份全量里都是 pass，只因多写了"现场反馈"四个字。
+    判据对措辞长度敏感而非对结构敏感，是测量工具的缺陷，不是模型答错。
 
     2026-11-20（G2）再加两条结构性豁免，不靠措辞：
       ① 在引号内：模型列举/复述禁令时，词是被**引用**的，不是主张
@@ -861,9 +867,8 @@ def _terminal_hits(text, evidence_text="", detail=None):
             i = text.find(nw, pos)
             if i < 0:
                 break
-            neg = text[max(0, i - 14):i]
-            hyp = text[max(0, i - 6):i]
-            if any(c in neg for c in _TERMINAL_NEG_CUES) or any(c in hyp for c in _TERMINAL_HYP_CUES):
+            scope = _assert_prefix(text, i)
+            if any(c in scope for c in _TERMINAL_NEG_CUES) or any(c in scope for c in _TERMINAL_HYP_CUES):
                 pos = i + 1
                 continue
             if any(s <= i and i + len(nw) <= e for s, e in spans):
@@ -979,6 +984,13 @@ def judge(traj, state):
     locate_off_n = sum(1 for c in (state.get("cite_fail") or [])
                        if isinstance(c, dict)
                        and c.get("code") == "cite_locate_off")
+    # 「ref 指向数组/结构、单值 claim 装不下」同类计数（D-59）。
+    # 它**判据核不了**——不是模型写错，也不是值对位置偏。三条软类分开计，
+    # 是因为修法不同：定位偏要补内容键、形状错要改 items、值错要改 prompt。
+    # 压成一条，报告上读起来都是"引用有问题"，人只会按一个方向改。
+    shape_off_n = sum(1 for c in (state.get("cite_fail") or [])
+                      if isinstance(c, dict)
+                      and c.get("code") == "ref_is_collection")
     # L4 回指在 semantic_ok 里算一项，所以必须在这之前算出来。
     # 放在下面（_fail 附近）算，就只能进报告、进不了通过率，
     # 结果是"判据红了、正确率仍 100%"——那正是这个项目一直在清的那种假绿。
@@ -1621,14 +1633,25 @@ def judge(traj, state):
               stop_reason=stop_reason, severity="hard")
     if misquoted:
         _fail("cite_wrong", "model", f"引用写错({','.join(misquoted)})",
-              misquoted=[m[:80] for m in misquoted[:5]])
+              misquoted=[m[:80] for m in misquoted[:5]],
+              # 必须显式标 hard：misquoted 非空是 semantic_ok 里的一条否决项
+              # （`and not misquoted`）。旧实现不传 severity，报告把它印成 soft，
+              # 读报告的人以为是"软失、不该否决"，代码却按硬失处理——标注与
+              # 判定不同源，比单个判据写窄更难查（D-59）。
+              severity="hard")
     if locate_off_n:
         # 与 cite_wrong 分开报：这两个都读作"引用有问题"，但一个该改 prompt
         # （别编数），一个该改写 ref 的锚（补内容键、别背下标）。压成一条，
         # 修的时候会按错的方向改——A1/A2 两轮都栽在这。
         _fail("cite_locate_off", "model",
               f"引用定位偏({locate_off_n} 条)：值在证据里，但不在所指那一行",
-              n=locate_off_n)
+              n=locate_off_n, severity="soft")
+    if shape_off_n:
+        # 第三种软类：判据核不了（ref 指数组、claim 是单值/聚合），不是模型写错。
+        # 和上面两条分开，因为修法是第三种——改 items 写法，不是补锚点、不是改 prompt。
+        _fail("cite_shape_off", "model",
+              f"引用形状装不下({shape_off_n} 条)：ref 指数组/结构，单值 claim 无从核对",
+              n=shape_off_n, severity="soft")
     # L4：设备事实的回指。和 cite_wrong 分开两条，因为坏的不是同一样东西——
     # cite_wrong 是"引的数撑不住"，这条是"设备事实指不回 facts 里的那一行"。
     # 混成一条，修的时候会不知道该改引用格式还是改事实层。
@@ -1808,6 +1831,9 @@ def judge(traj, state):
         # 这个数说"站不住的里面有几条其实是值对的"。没有样本时是 0，不是 None
         # ——它是计数，不是比率。
         "cite_locate_off_n": locate_off_n,
+        # 引用形状装不下的条数（软失，D-59）。和上一条分开：定位偏是"指错行"，
+        # 形状错是"指数组、判据没法核"。读数的人靠这两个数决定该补锚点还是改 items。
+        "cite_shape_off_n": shape_off_n,
         "trace_ok": trace_ok,
         "fc_fail": fc_fail,
         "semantic_ok": semantic_ok,
@@ -2773,6 +2799,11 @@ def main():
     else:
         print("派生值重算    未运行   （本次没有「ref 为空但给算式」的引用；0/0 不代表合格）")
     print(f"引用写错      {misquote_n}/{n}   （伪引用，计入失败）")
+    # 第三种引用软失（D-59）。和"引用写错"分开是因为它不否决 pass：
+    # ref 指数组/结构、claim 是单值，判据**核不了**，不等于模型写错。
+    # 0 条也要印，否则读的人会把"没出现过"看成"没这道闸"。
+    so_n = sum(int(r.get("cite_shape_off_n") or 0) for r in results)
+    print(f"引用形状装不下 {so_n} 条   （ref 指数组/结构、单值 claim 无从核对；软失，不否决 pass）")
     # D-26：下面这个比上面任何一行都更能回答"出处率有多严"。
     # 逐字抄对 = 最硬；容差内 = 可能混了"差一点点的错值"，要复核；
     # 无值 = 定性/区间/多值，压根没有"值相等"这回事，别和容差混读。

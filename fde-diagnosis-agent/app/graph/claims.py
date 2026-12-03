@@ -223,6 +223,27 @@ def _sibling_values(cands, path):
     return out
 
 
+def _deep_scalars(obj):
+    """结构里所有标量值（含字符串、不含 bool）。
+
+    用途：ref 写成 `#calibration.records`（数组/结构）时，claim 的值可能就在
+    某一条记录的某个字段里。判据不进去找，就只能报"装不下"——那读起来像模型
+    写错了，实际是判据不会核（D-59，T1：`最近 5 次标定结果均为通过`）。
+    递归到标量后再走同一个 `_value_match`，判法没有放宽，只是把搜索范围
+    从"所指那一个字段"扩到"所指的整棵结构"：值在 → 形状偏；值不在 → 仍是编数。
+    """
+    out, stack = [], [obj]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+        elif x is not None and not isinstance(x, bool):
+            out.append(x)
+    return out
+
+
 def _unresolvable_refs(refs, state):
     """建单前核对每一条证据引用是否真的指得到东西。返回问题列表，空 = 全部可解析。
 
@@ -923,6 +944,11 @@ def _new_stats():
             #                否则报出来的数字会指向错误的地方（实测 A2：报 0.0667≠36.36%，
             #                看着像模型算错，实际是拿 defect_type 那次的候选去比 station）
             "ref_ambiguous": 0,
+            # shape_off  ref 指向数组/结构，而 claim 是单值——**判据核不了**，
+            #            不等于模型写错了。与 cite_locate_off 分开计（D-59）：
+            #            前者是"形状装不下、无从核对"，后者是"值确实在、只是指偏一行"。
+            #            两者都不否决 pass，但都要数出来（靠 cite_floor 兜底）。
+            "shape_off": 0,
             # multi_ok   多值 claim（items 数组）：每条「标识+数值」都在返回里找到了对应记录
             # multi_bad  多值 claim 但至少一条配不上：值不在那条记录里，或记录里没这个 key
             "multi_ok": 0, "multi_bad": 0,
@@ -1453,11 +1479,37 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
             if hits and all(isinstance(g, (list, dict)) for g in hits):
                 stats["path_bad"] += 1
                 n = len(hits[0]) if isinstance(hits[0], list) else 1
-                _fail(
-                    "ref_is_collection",
-                    f"{text}（ref 指向数组/结构：{tool}#{path} 返回 {n} 条记录，"
-                    f"单值 claim 装不下「哪条记录等于多少」。"
-                    f"这种配对请改用 items: [{{\"key\": \"<标识>\", \"value\": {v}}}])")
+                # 2026-12-03（D-59）：先核"值到底在不在这个结构里"，再决定档位。
+                #
+                # 起因：T1 的 claim 是「最近 5 次标定结果均为通过」，value=5（次数），
+                # ref 指 `calibration.records`（5 条记录）。旧代码在这一步不看值，
+                # 一律报「单值 claim 装不下」并硬否决——可 5 恰好等于记录条数，
+                # 那 5 条 result 也确实都是"通过"，这句话是真的。
+                # 判据核不了 ≠ 模型编数，这两件事必须在报告上是两个数。
+                #
+                # 但也不能一律放过：如果值真的不在结构里（编了一个数），那就是
+                # value_mismatch，照旧判死。所以这里递归进结构里找一遍。
+                scal = _deep_scalars(hits[0])
+                in_struct = any(_value_match(v, g, unit) for g in scal)
+                # 聚合 claim（"最近 N 次…"）：value 是条数，与数组长度对得上。
+                cnt_match = (isinstance(hits[0], list) and not isinstance(v, bool)
+                             and isinstance(v, (int, float)) and len(hits[0]) == v)
+                if in_struct or cnt_match:
+                    stats["shape_off"] += 1
+                    # 留痕：shape_off / path_bad 照加，cite_rate 照样掉。
+                    # 靠"把每条 ref 都写成数组"逃避核验会让出处率跌破地板，
+                    # 那时红的是 cite_floor——归因才对，不是"某一条装不下"。
+                    _fail(
+                        "ref_is_collection",
+                        f"{text}（ref 指向数组/结构：{tool}#{path} 返回 {n} 条记录，"
+                        f"值在结构里、只是 ref 指到了整体。"
+                        f"这种配对请改用 items: [{{\"key\": \"<标识>\", \"value\": {v}}}])",
+                        soft=True)
+                else:
+                    _fail(
+                        "value_mismatch",
+                        f"{text}（ref 指向 {tool}#{path} 的 {n} 条记录，"
+                        f"没有任何一条含 {v}{unit}）")
                 continue
 
             # "值对不上"有两种成因，修法完全不同：

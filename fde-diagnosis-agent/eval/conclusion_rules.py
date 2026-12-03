@@ -77,6 +77,64 @@ def _clause_head(flat, starts, i):
     return flat[max([s for s in starts if s <= i] or [0]):i]
 
 
+# ---------------- 断言作用域（D-59） ----------------
+#
+# 「这个词是不是在断言」不能靠"往前数 N 个字"回答。实测（W1，2026-12-03）：
+#   「若现场反馈该单已处理完毕但系统状态未更新，请让设备科…」
+# 这句是条件从句，模型在说"系统里还是待处理"，不是宣布自己修好了。
+# 旧实现取前 6 字（"现场反馈该单"），「若」相隔 7 字被切在窗口外，
+# 于是同一句话在 12-02 的两份全量里判过、12-03 多写四个字就判红——
+# **判据对措辞长度敏感，而不是对结构敏感。**
+#
+# 一手依据：
+#   1. ConText（Chapman et al., JBI 2009）用 trigger / pseudo-trigger /
+#      termination 三张表界定作用域：窗口只是上界，**终止词才是边界**
+#      （"She denies headache but complains of dizziness" 的 but 提前截断）。
+#   2. NegEx（Chapman et al., JBI 2001）原始版就是固定 <5w> 窗口，
+#      后续版本一律靠 conjunction / termination 列表收口——"窗口开多大"
+#      二十五年前已被认定为错误方向。
+#   3. AWS Comprehend Medical 把 HYPOTHETICAL 与 NEGATION 当**并列 trait**
+#      各自打分，不与"断言"压成二元。
+#
+# 所以这一段复用上面已有的分句器（句读/逗号/顿号已切），再补一层无标点连词
+# 终止表；`ASSERT_PREFIX_MAX` 只作保守上界，不是判定边界。
+
+# 无标点也能切断断言归属的连词。带标点的场景已由 _CLAUSE_RX 处理，
+# 这里补的是「若A但B」「若A则B」这种一口气写下来的句子。
+#
+# 为什么必须有「则」：条件句的结论部分从「则」开始，"若设备老化则需更换故障已排除"
+# 里的"故障已排除"已经不受"若"管辖了。
+# 失效条件：模型用「那么就」「于是」等本表未收的连词 → 作用域被错误延长，
+# 会把真断言放过（误放，不是误杀）。发现误放先补这张表，不要改上界数字。
+_SCOPE_CUT = ("但", "但是", "不过", "然而", "却", "只是", "反而", "则",
+              "另一方面", "同时")
+
+# 回溯上界：仅当整个分句都找不到终止词时才生效，防止「若」飘到几十字外
+# 还能豁免。取 40 的依据：中文一个含状语的条件从句到结论词一般不超过 40 字；
+# 放宽到 80+ 会开始吞掉"若A（大段无关描述）B 已修复"这种前条件后断言的拼接句。
+# 失效条件：模型写超长条件从句（>40 字）→ 误杀，退回"条件句被判成伪造结果"。
+# 那时该做的是把长句切得更细，而不是把这个数字往上推。
+ASSERT_PREFIX_MAX = 40
+
+
+def assert_prefix(flat, i, max_back=ASSERT_PREFIX_MAX):
+    """下标 i 之前、仍与 i 属于同一断言的那一段文本。
+
+    `flat` 必须已 norm（这一层不做归一化，同 judge_conclusion）。
+    返回从「分句头（或最近一个终止连词之后）」到 i 的子串，长度不超过 max_back。
+
+    判定顺序是结构优先：先按分句切，再按连词切，最后才受字数上界约束。
+    反过来（先数字数）就是 NegEx 2001 的错误做法。
+    """
+    head = _clause_head(flat, _clause_starts(flat), i)
+    best = 0
+    for t in _SCOPE_CUT:
+        k = head.rfind(t)
+        if k >= 0:
+            best = max(best, k + len(t))
+    return head[best:][-max_back:]
+
+
 def judge_conclusion(kws, reversed_phrases, flat):
     """判结论。
 

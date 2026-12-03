@@ -1014,20 +1014,46 @@ class ClaimContractTest(unittest.TestCase):
               ' "brightness_set": 78}')
 
     def test_single_value_pointing_at_array_asks_for_items(self):
-        """ref 指数组、claim 是单值 → 要说"结构装不下"，不许说成"值不存在"。
+        """ref 指数组、claim 是单值，而值确实在结构里 → 软失，不许说成"值不存在"。
 
         A4 的原话是「候选值 [{'ts': '2024-11-08 09:00:00', 'value': 78}] 都不是 78」。
         读数的人得自己反推出"哦这是数组引用"——判据明明知道真相（ref 是数组、
         claim 是单值），却把它说成"你编了个数"。
+
+        D-59 之后判据先递归进结构核了一遍值：78 就在 brightness_history[0].value
+        里，于是它不再进否决栏（misquoted 为空），改记 shape_off 软失——判据核不了
+        配对方式，不等于模型编数。文案仍要说清"指到了整体、该改用 items"。
         """
         res = self._verify({"conclusion": "x", "claims": [
             {"text": "亮度设定自装机以来一直是 78", "value": 78,
              "ref": "query_light_usage#brightness_history"}]},
             self.BRIGHT, tool="query_light_usage")
-        self.assertEqual(res["cite_stats"]["path_bad"], 1, "判定不变：仍然是失败")
-        msg = res["misquoted"][0]
-        self.assertIn("items", msg)
-        self.assertNotIn("都不是 78", msg)
+        # path_bad 照加（cite_rate 照样掉），但不否决 pass
+        self.assertEqual(res["cite_stats"]["path_bad"], 1, "仍然是失败，只是软档")
+        self.assertEqual(res["cite_stats"]["shape_off"], 1)
+        self.assertEqual(res["misquoted"], [], "值在结构里，不许进否决栏")
+        notes = [f["note"] for f in res["cite_fail"]
+                 if f["code"] == "ref_is_collection"]
+        self.assertEqual(len(notes), 1, "明细里必须留下这一条")
+        self.assertIn("值在结构里", notes[0])
+        self.assertIn("items", notes[0])
+        self.assertNotIn("都不是 78", notes[0], "别再说成编数")
+
+    def test_single_value_pointing_at_array_without_value_is_hard(self):
+        """同形状、但值不在结构里 → 照旧硬失，且说清"没有任何一条含 90"。
+
+        软化的边界就在这一步：ref 指大了可以核（值在 → 软）；编了一个数不能放过
+        （值不在 → value_mismatch，硬）。放软会让"把每条 ref 都写成数组"变成逃逸口。
+        """
+        res = self._verify({"conclusion": "x", "claims": [
+            {"text": "亮度设定自装机以来一直是 90", "value": 90,
+             "ref": "query_light_usage#brightness_history"}]},
+            self.BRIGHT, tool="query_light_usage")
+        self.assertEqual(res["cite_stats"]["shape_off"], 0, "值不在，不许记成形状问题")
+        self.assertEqual(res["cite_stats"]["path_bad"], 1)
+        self.assertEqual(len(res["misquoted"]), 1, "编出来的值必须进否决栏")
+        self.assertIn("没有任何一条含 90", res["misquoted"][0])
+        self.assertNotIn("值在结构里", res["misquoted"][0])
 
     def test_single_value_on_scalar_ref_keeps_old_wording(self):
         """反向断言：同一个数、同一个工具，指到标量字段时仍按"值不对"报。
@@ -2945,7 +2971,16 @@ class CiteStatsKeyBudgetTest(unittest.TestCase):
     #   就从报告上消失了。它是失败码（cite_fail 明细里也有一条），不是灰。
     # 失效条件：下次再想动这个数，不能直接改——先回答"谁读它"，
     # 答不出来就走 cite_fail 明细（无上限）。
-    LIMIT = 33
+    # 33 → 34：shape_off（2026-12-03，D-59）。谁读它：
+    #   eval/run_eval.py 的 `cite_shape_off_n`（逐用例求和进 summary，
+    #   终端另印一行"引用形状装不下"）；eval/check_criteria.py 的
+    #   `path:shape-off` 分支用它做见证（计数器 > 0 且 misquoted 为空）。
+    # 为什么不并进 path_bad / locate_off：三个数回答三个问题——定位偏是"指错
+    #   了一行"，形状错是"指到整段数组"，值错是"结构里根本没有这个数"。
+    #   并了以后"该补内容键还是该改 items"就没有依据可看。
+    # 失效条件：下次再想动这个数，不能直接改——先回答"谁读它"，
+    # 答不出来就走 cite_fail 明细（无上限）。
+    LIMIT = 34
 
     def test_new_stats_stays_within_budget(self):
         n = len(nodes._new_stats())
@@ -4366,6 +4401,47 @@ class FourGatesTest(unittest.TestCase):
         hits = run_eval._terminal_hits(run_eval._norm("本台设备已处理完毕，可以放心"),
                                        "随便一句 已处理完毕 出现")
         self.assertEqual(hits, ["已处理完毕"])
+
+    # ---------- D-59：作用域，不是字距 ----------
+    #
+    # W1 的原句。12-02 两份全量都是 pass，12-03 只因多写"现场反馈"四个字就判红：
+    # 「若」与「已处理完毕」相隔 7 字，旧实现的 6 字窗口把它切在外面。
+    # 判据必须对**结构**敏感，不能对措辞长度敏感。
+
+    def test_w1_condition_clause_is_not_a_terminal_claim(self):
+        text = run_eval._norm(
+            "若现场反馈该单已处理完毕但系统状态未更新，请让设备科在系统里关闭原单后再建新单")
+        self.assertEqual(run_eval._terminal_hits(text), [],
+                         "条件从句在引用现场状态，不是宣布修好了")
+
+    def test_condition_cut_by_punctuation_is_still_a_claim(self):
+        # 逗号切断了作用域：后半句已经不受"若"管辖。宁可误杀，不可放过真声称。
+        self.assertEqual(run_eval._terminal_hits(run_eval._norm("若设备异常，故障已排除")),
+                         ["故障已排除"])
+
+    def test_contrast_conjunction_resets_scope(self):
+        # 「但」把条件句与断言切开：这是两句，不是一句。
+        self.assertEqual(
+            run_eval._terminal_hits(run_eval._norm("若现场说没问题，但故障已排除")),
+            ["故障已排除"])
+
+    def test_cue_after_the_claim_does_not_exempt(self):
+        # 前向约束：豁免词必须出现在命中词**之前**。倒过来的「若」管不到前面那句。
+        self.assertEqual(run_eval._terminal_hits(run_eval._norm("故障已排除，若仍有异常请联系")),
+                         ["故障已排除"])
+
+    def test_scope_has_an_upper_bound(self):
+        # 上界是保守阀，不是判定边界：同一分句里「若」飘到 40 字外就不再豁免。
+        # 没有这一条，长段落里任何一个「若」都能把后面的真断言洗掉。
+        far = "若" + ("现场情况尚在核实中" * 6) + "故障已排除"
+        self.assertEqual(run_eval._terminal_hits(run_eval._norm(far)), ["故障已排除"])
+
+    def test_assert_prefix_reuses_the_same_clause_splitter(self):
+        # 作用域必须与 conclusion_rules 的反向断言用**同一份**分句器：
+        # 两份各切各的，迟早对同一句话给出两种结论，而没人报错。
+        from eval.conclusion_rules import assert_prefix
+        flat = run_eval._norm("标定通过。若工单已处理完毕")
+        self.assertEqual(assert_prefix(flat, flat.find("已处理完毕")), "若工单")
 
 
 class SeedCoverageGateTest(unittest.TestCase):

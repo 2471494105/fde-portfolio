@@ -72,6 +72,15 @@ fde-diagnosis-agent/logs/
 # `check_readme_numbers.py` 与 `prove_gates.py`——**只看本机绿是不够的：本机有未入库的
 # 报告，CI 没有**。
 !fde-diagnosis-agent/eval/report_20261202_2115_3e730bf.json
+# 2026-12-03 换基线（D-58 / D-59）：三份都入库，理由各不相同。
+# 2000 是当前基线：README 与 eval/报告状态.md 都按文件名点它，不入库 CI 上点开即 404。
+# 1913（0f391e4，D-58 前最后一版）与 1945（7b3daa4，只换了 terminal_claim 作用域）是
+# 两刀的中间态证据——夹具里「软失不否决」与「作用域」两条结论靠这两份对照才看得出来；
+# 只留 2000 会让「25→27、26→27」这类叙述在 CI 上无据。
+# 注意它们四轴各不相同（grader db40b12cbc10 / dc74855526f1 / cc3b88c0a871），不许横比。
+!fde-diagnosis-agent/eval/report_20261203_1913_0f391e4.json
+!fde-diagnosis-agent/eval/report_20261203_1945_7b3daa4.json
+!fde-diagnosis-agent/eval/report_20261203_2000_7b3daa4.json
 # k=3 的另外两轮（2026-12-01 深夜，DOC-114）：只作「三轮对照」的证据，不是基线。
 # 放子目录还有一个硬理由：check_readme_numbers.py 只认 eval/report_2*.json，
 # 留在根目录会被当成「最新报告」，把 README 里 1926 的数字全判成不符。

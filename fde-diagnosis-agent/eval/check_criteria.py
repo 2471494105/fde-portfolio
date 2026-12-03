@@ -68,6 +68,11 @@ BRANCHES = {
     # 软失一旦偷偷变回硬失（有人把 _fail(soft=True) 改掉），这条闸立刻红。
     "path:locate-off": ("值在候选的同级记录里，但不在所指那一行 → 软失（单列，不否决）",
                         "path_bad", "soft"),
+    # 值在**所指的那个结构内部**（ref 写成整段数组/对象），只是没有指到具体字段。
+    # 和上一条的区别：定位偏是"指错了一行"，形状错是"指大了，指到整段"。
+    # 判定依据同样在 claims.py：递归收集结构里的标量再比，值找不到就落回 value_mismatch。
+    "path:shape-off": ("ref 指向数组/结构，值在结构里 → 软失（不否决，靠 cite_floor 兜底）",
+                       "shape_off", "soft"),
     "path:miss": ("工具对、字段路径在返回里取不到",
                   "path_miss", "red"),
     "ref:format": ("ref 不是 工具名#路径（编号写法 / 不存在的工具名）",

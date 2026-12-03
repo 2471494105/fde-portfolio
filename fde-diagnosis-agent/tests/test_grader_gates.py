@@ -438,6 +438,65 @@ class LocateOffSoftTest(unittest.TestCase):
         self.assertLess(r["cite_rate"], 0.6)
 
 
+class ShapeOffSoftTest(unittest.TestCase):
+    """ref 指向数组、单值 claim 核不了，不等于模型写错（D-59）。
+
+    T1 在 20261203_1945 红的唯一原因，是「最近 5 次标定结果均为通过」把 ref
+    指到了 `calibration.records`（返回 5 条记录）。claim 的 value=5 恰好是记录条数，
+    这句话**可能是真的**；判据却因为"单值装不下"直接否决 pass。
+    判据核不了 ≠ 模型答错——这两件事在报告上必须是两个数。
+    """
+
+    TRAJ = {"id": "S", "type": "硬件", "expect_tools": [], "forbid_tools": [],
+            "expect_group_by": [], "final_keywords": ["x"],
+            "expect_ask": False, "steps_range": (0, 8)}
+
+    def _state(self, cite_fail, cite_stats=None, misquoted=None):
+        return {
+            "tool_names": [], "final_text": "x",
+            "final": {"conclusion": "x", "claims": [], "advice": []},
+            "steps": 0, "blocked": [], "misquoted": misquoted or [],
+            "cite_stats": cite_stats or {},
+            "cite_fail": cite_fail, "evidence": [], "intent": "diagnose",
+            "intent_conf": 0.9, "route_by": "model", "model_intent": "diagnose",
+            "stop_reason": "enough", "check_retry": 0, "fact_refs": [],
+        }
+
+    def test_shape_off_does_not_flip_pass(self):
+        r = run_eval.judge(dict(self.TRAJ),
+                           self._state([{"code": "ref_is_collection", "note": "x"}]))
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["verdict"], "pass")
+        # 留痕：裁不了几次必须看得见，否则等于静默放行
+        self.assertEqual(r["cite_shape_off_n"], 1)
+        self.assertIn("cite_shape_off", [f["code"] for f in r["failure"]])
+        self.assertEqual(r["hard_fail"], [], "软失不能被记成 hard")
+
+    def test_shape_off_still_uses_cite_floor(self):
+        """反向：把所有 ref 都写成数组，出处率会跌破地板——那时红得有理由。
+
+        没有这一条，软失就成了一个放行口：反正"装不下"不判死，全写数组最省事。
+        """
+        st = self._state([{"code": "ref_is_collection", "note": "x"}] * 9,
+                         {"qty": 10, "cited_ok": 1, "path_bad": 9})
+        r = run_eval.judge(dict(self.TRAJ), st)
+        self.assertFalse(r["semantic_ok"], r["failure"])
+        self.assertLess(r["cite_rate"], 0.6)
+
+    def test_cite_wrong_is_marked_hard(self):
+        """severity 必须和否决源同源（D-59）。
+
+        `misquoted` 非空是 semantic_ok 里的一条否决项；旧实现报 failure 时不传
+        severity，报告把它印成 soft。读报告的人以为是"答偏了"，代码却按红线处理——
+        标注与判定不同源，比判据写窄更难查，因为它连复现的线索都不给。
+        """
+        r = run_eval.judge(dict(self.TRAJ),
+                           self._state([], misquoted=["某个引用了假值的 claim"]))
+        item = [f for f in r["failure"] if f["code"] == "cite_wrong"][0]
+        self.assertEqual(item["severity"], "hard")
+        self.assertIn("cite_wrong", r["hard_fail"])
+
+
 class I3StructuralGateTest(unittest.TestCase):
     """I3 撤掉措辞尺之后，结论到底由谁判（DOC-113）。
 

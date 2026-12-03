@@ -2607,7 +2607,7 @@ class UnknownAndConflictTest(unittest.TestCase):
 
 
 class CiteFailDetailTest(unittest.TestCase):
-    """cite_stats 的 27 个计数回答"每类几个"，cite_fail 回答"具体哪条、为什么"。
+    """cite_stats 的 32 个计数回答"每类几个"，cite_fail 回答"具体哪条、为什么"。
 
     守两件事：
       1) 每条判失败都必须同时留下一条明细。若某处只 append 了 misquoted 忘了

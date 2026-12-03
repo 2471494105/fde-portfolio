@@ -1066,7 +1066,7 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
       写错/没写 混在同一个解析失败里 —— ref 空是没写，ref 指不到是写错
       标灰看不见 只能记在报告里     —— 渲染时把标记跟在数字后面
 
-    fails：失败明细。stats 是 27 个计数字段，半年后加一类失败就得再加一个 key，
+    fails：失败明细。stats 是 32 个计数字段，半年后加一类失败就得再加一个 key，
     而 key 加完没有人会回头去改 eval / 报告 / UI 的读数——它就慢慢变成第二个 state。
     明细列表不一样：每项 {code, note}，加一类失败只是多一种 code，读的人不用改。
     两处必须同一次决定，所以走 _fail()，不在两个地方各写一遍。

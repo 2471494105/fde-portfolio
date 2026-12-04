@@ -102,6 +102,24 @@ OBSERVER_EXPECT = ("red",)
 BUCKETS = ("ok", "observed", "observed_empty", "red",
            "unrun", "refused", "skipped", "by_design")
 
+# 分桶不是「有人逐节跑过」：这几节默认每跑一次就往 `gov_check_run` 写一行，
+# 于是跑一轮分桶等于在台账里留 8 条像真跑过的记录（2026-12-04 实测 2803 → 2811）。
+# 这里替它们带上 `--no-record`。
+#
+# 名单来源：`scripts/check_schema.py` 里既调 `runlog.record`、又认 `--no-record` 的节，
+# 用 AST 核过一遍（RUNNERS 里 15 节，命中这 8 个）。**不能图省事给全部 15 节都传**：
+# 2026-12-04 逐节实测，`device_station` 与 `device_projection` 收到这个参数会走 else
+# 判「未知参数」退 2，分桶于是把它记成「没测成」——自己造的故障，看起来却像数据出事。
+# （同一次实测里 seed_coverage / data_contract / source_values / db_floor / facts
+# 收到它是 0：它们不解析这个参数、也不写台账，传了纯属噪声，所以同样不进名单。）
+#
+# 失效条件：给某节新加 `--no-record` 或去掉它、或让某节开始写台账时，这里必须跟着改。
+# 漂了不会静默——`tests/test_gate_coverage.py` 用 AST 把这份名单与源码对账。
+RECORDING_SECTIONS = frozenset({
+    "source_schema", "ref_integrity", "defect_fields", "station_contract",
+    "status_policy", "freshness", "alarm_ack", "time_alignment",
+})
+
 
 # ---------------------------------------------------------------- 读与判
 
@@ -158,6 +176,9 @@ def run_section(script: str, name: str, want_json: bool = False) -> tuple[int, d
     payload = None
     with tempfile.TemporaryDirectory(prefix="fde_obs_") as work:
         args = [sys.executable, "-X", "utf8", script, "--only", name]
+        # 见 RECORDING_SECTIONS 的注释：分桶的跑动不该被记成「有人跑过这一节」。
+        if name in RECORDING_SECTIONS:
+            args.append("--no-record")
         jp = None
         if want_json:
             jp = Path(work) / "section.json"

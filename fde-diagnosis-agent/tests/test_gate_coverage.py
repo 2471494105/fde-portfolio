@@ -388,5 +388,76 @@ class RegistryFileTest(unittest.TestCase):
         self.assertLessEqual(at, dt.date.today(), "_last_compare 的日期不能写到未来")
 
 
+class RecordingSectionsTest(unittest.TestCase):
+    """分桶不许替人「跑过」：`--no-record` 的名单必须与 check_schema 源码对得上。
+
+    名单多一个 → 那一节收到不认识的参数，退 2，分桶把它记成「没测成」，
+    而真相是分桶自己把它弄坏了。
+    名单少一个 → 那一节的跑动写进 `gov_check_run`，看起来像有人真的逐节跑过。
+    两种漂移都不报错，所以必须在这里对账。
+    """
+
+    @staticmethod
+    def _schema_recording_sections() -> set[str]:
+        """从源码里读「既调 runlog.record、又认 --no-record」的节。
+
+        用 AST 不用正则：`--no-record` 在 check_schema.py 的 docstring 里出现很多次
+        （用法示例），按文本搜会把没实现开关的节也算进来。
+        """
+        import ast
+
+        src = (ROOT / "scripts" / "check_schema.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        runners: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(
+                    getattr(t, "id", "") == "RUNNERS" for t in node.targets):
+                for k, v in zip(node.value.keys, node.value.values):
+                    runners[k.value] = v.id              # type: ignore[union-attr]
+        funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        hit = set()
+        for section, fn_name in runners.items():
+            fn = funcs.get(fn_name)
+            if fn is None:
+                continue
+            body = ast.get_source_segment(src, fn) or ""
+            consts = {s.value for s in ast.walk(fn)
+                      if isinstance(s, ast.Constant) and isinstance(s.value, str)}
+            if "--no-record" in consts and "runlog.record" in body:
+                hit.add(section)
+        return hit
+
+    def test_registry_equals_source(self):
+        self.assertEqual(cgc.RECORDING_SECTIONS, self._schema_recording_sections(),
+                         "RECORDING_SECTIONS 与 check_schema.py 里写台账的节不一致")
+
+    def test_every_listed_section_is_in_the_matrix(self):
+        """名单里的节必须在矩阵里有对应条目，否则这条规则只是纸上的一句话。"""
+        in_matrix = {name for _g, name, _s in cgc.sections_of(cgc.load_matrix())}
+        self.assertLessEqual(cgc.RECORDING_SECTIONS, in_matrix,
+                             "名单里有矩阵没登记的节：那条规则永远不会被执行")
+
+    def test_unknown_parameter_really_turns_a_green_section_into_unrun(self):
+        """反向确认「多传一个会炸」是真事，不是注释里的修辞。
+
+        拿 `device_projection` 做样本：不传参数它是绿的（0），传了它退 2。
+        两跑对照才说明差异来自这个参数——只跑一次看到 2，分不清是参数炸的
+        还是这一节本来就坏。整个名单的正确性都建立在「多传一个会把它弄坏」上，
+        这条假设没人验过就等于没有理由。
+        """
+        import subprocess
+
+        def run(*extra: str) -> int:
+            return subprocess.run(
+                [sys.executable, "-X", "utf8", str(ROOT / "scripts" / "check_schema.py"),
+                 "--only", "device_projection", *extra],
+                cwd=str(ROOT), capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=180).returncode
+
+        self.assertEqual(run(), 0, "device_projection 本身应当是绿的，否则这条对照没意义")
+        self.assertEqual(run("--no-record"), 2,
+                         "它竟然认了 --no-record？那 RECORDING_SECTIONS 该更新")
+
+
 if __name__ == "__main__":
     unittest.main()

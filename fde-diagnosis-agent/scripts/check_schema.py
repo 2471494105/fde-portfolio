@@ -1,7 +1,7 @@
 """D2 结构与字段契约闸的聚合入口。
 
-十三节（前十二节保持原脚本名与顺序；`device_station` 是 2026-12-04 新加的一节，
-不在原十二脚本里，见该函数 docstring 的立节理由）：
+十四节（前十二节保持原脚本名与顺序；`device_station` 与 `device_projection`
+是 2026-12-04 新加的两节，不在原十二脚本里，见各自 docstring 的立节理由）：
      1. seed_coverage
      2. data_contract
      3. source_schema
@@ -13,30 +13,32 @@
      9. freshness
     10. alarm_ack
     11. device_station      # 新增：同一台设备的缺陷记录不得跨出台账工位
-    12. db_floor
-    13. facts
+    12. device_projection   # 新增：消费面 devices 必须等于中间层 stg 投影后的结果
+    13. db_floor
+    14. facts
 
 用法：
-    python -X utf8 scripts/check_schema.py                 # 十三节各跑一遍（默认参数）
+    python -X utf8 scripts/check_schema.py                 # 十四节各跑一遍（默认参数）
     python -X utf8 scripts/check_schema.py --only data_contract
     python -X utf8 scripts/check_schema.py --only freshness --dsn=... --no-record
 
-`--only` 之后的其余参数**原样透传**给该节——十三节的参数表本来就不同
+`--only` 之后的其余参数**原样透传**给该节——十四节的参数表本来就不同
 （`--dsn` / `--table` / `--client` / `--skip-db` / `--no-record` / `--today=`
  / `--prefix=` / `--expect=` / `--source=` / `--limit=` / `--now=`），
 统一成一张参数表等于重写判据，不是收口。
 
 退出码：
-    0  十三节全过
+    0  十四节全过
     1  有节判定失败（红是最确定的事实，压过其它状态）
     2  有节没测成（脚本崩了 / 连不上库 / 参数不认识）
     3  有节拒跑（本节明确拒绝给结论，如 S5 的「基准变了」）
 
 判据逐字搬移，未改一字；`--only` 供 `prove_gates` 与单测各自拿独立控制组。
 
-`device_station` 是唯一例外：它不是搬移，是 2026-12-04 新写的判据，因此它在
-`prove_gates` 里还没有「被弄红过」的带库证据（本机首次跑就红 608 行，那是数据
-本身的红，不是证明它抓得住人造脏数据）。**别把它当成有证据的闸**。
+`device_station` / `device_projection` 是例外：它们不是搬移，是 2026-12-04 新写的
+判据，因此它们在 `prove_gates` 里还没有「被弄红过」的带库证据（`device_station`
+本机首次跑就红 608 行，那是数据本身的红，不是证明它抓得住人造脏数据）。
+**别把它们当成有证据的闸**。
 """
 
 from __future__ import annotations
@@ -2479,6 +2481,170 @@ def main_device_station(argv: list[str]) -> int:
     return 0 if status == "ok" else 1
 
 
+# ---------------------------------------------------------------------------
+# 第十三节之二：device_projection —— 消费面必须等于中间层投影后的结果
+# ---------------------------------------------------------------------------
+
+DSN_device_projection = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+
+# 中间层里属于这条链路的来源标记。取值由 `scripts/load_stg_devices.py` 写死为
+# `_src='md_device'`（它就是 MES 台账 `fde_client.md_device` 的落地名）。
+# 失效条件：接第二家客户或第二个源时 `_src` 会出现别的值，本节只认这一路——
+# 那时要按源逐条展开，不能把新源的行混进来比。
+STG_SRC = "md_device"
+
+# 比对列 = 消费面的业务列全集。`line` / `station` 必须在内：`sync.ds_parity`
+# 因为两套叫法刻意跳过这两列，本节正是补那个缝（见 judge 的 docstring）。
+PROJECTION_COLUMNS = ("line", "station", "camera_model", "lens_model",
+                      "light_model", "install_date", "maintenance_cycle_days")
+
+
+def judge_device_projection(dev_rows, stg_rows, proj):
+    """消费面每一台，都必须等于「中间层同一台投影后」的结果。
+
+    这条闸补的是两个已有闸之间的缝：
+
+    - `sync.ds_parity` 比 `devices` ↔ `fde_client.md_device`，但它**跳过
+      `line` / `station`**（两套叫法，逐值比必红），而投影管的恰好就是这两列；
+    - `sync_facts_from_stg.py` 的断言比 `devices` ↔「中间层投影后」，但它
+      只在**同步那一刻**跑，不是常驻闸。
+
+    于是此前 `line` / `station` 在常驻闸里是空白：被改错，巡检不红，只有跑一次
+    同步才喊。本节把这条边变成每轮都查。
+
+    四种红：
+    - `stg_missing`：消费面有的机器，中间层没有——它没有出处；
+    - `stg_dup`：中间层同一台出现多行——投影结果不唯一，比哪一行都是猜；
+    - `unprojectable`：中间层冒出投影表没登记的叫法——源端换了说法，我方没表态，
+      `DisplayProjection` 缺项即抛，不回落；
+    - `mismatch`：投影后逐列不等——消费面不是由中间层派生的。
+
+    一种不红：`unconsumed`，中间层 48 台而消费面只管 5 台。「用哪几台」是业务
+    选择，属于下游（同 `sync_facts_from_stg.read_managed` 的口径），只计数让人
+    看得见，不判红——否则这条闸会永远红，红就不再是信号。
+
+    不判什么：不判「中间层是否比源库旧」。本节比的是两张本地表；源端有没有变由
+    `sync.ds_parity` 回答，`stg._loaded_at` 只打印出来给人看。
+    """
+    by_id = {}
+    dups = []
+    for r in stg_rows:
+        did = r.get("device_id")
+        if did in by_id:
+            dups.append(did)
+            continue
+        by_id[did] = r
+
+    dev_ids = [r.get("device_id") for r in dev_rows]
+    missing, bad, unprojectable = [], [], []
+    for want in dev_rows:
+        did = want.get("device_id")
+        src = by_id.get(did)
+        if src is None:
+            missing.append(did)
+            continue
+        try:
+            got = proj.project([src])[0]
+        except DisplayProjectionError as exc:
+            unprojectable.append({"device_id": did, "why": str(exc)})
+            continue
+        diffs = [{"column": c, "stg": got.get(c), "devices": want.get(c)}
+                 for c in PROJECTION_COLUMNS
+                 if got.get(c) != want.get(c)]
+        if diffs:
+            bad.append({"device_id": did, "diffs": diffs})
+
+    unconsumed = sorted(set(by_id) - set(dev_ids))
+    loaded = max((r.get("_loaded_at") for r in stg_rows if r.get("_loaded_at")),
+                 default=None)
+    red_ids = (list(missing) + sorted(set(dups))
+               + [u["device_id"] for u in unprojectable]
+               + [b["device_id"] for b in bad])
+    return {
+        "devices": len(dev_rows),
+        "stg_rows": len(stg_rows),
+        "missing": missing,
+        "dup": sorted(set(dups)),
+        "unprojectable": unprojectable,
+        "bad": bad,
+        "unconsumed": unconsumed,
+        "loaded_at": loaded,
+        "red_ids": red_ids,
+        "red_rows": len(red_ids),
+    }
+
+
+def load_device_projection(dsn: str):
+    """取消费面与中间层两侧；投影表读不到就抛，不给默认值。"""
+    proj = DisplayProjection.from_file(ROOT / "data" / "mapping" / "device_display.json")
+    cols = ", ".join(("device_id",) + PROJECTION_COLUMNS)
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"select {cols} from devices order by device_id")
+            dev = [dict(r) for r in cur.fetchall()]
+            cur.execute(f"select {cols}, _src, _loaded_at from stg.devices "
+                        f"where _src = %s", (STG_SRC,))
+            stg = [dict(r) for r in cur.fetchall()]
+    return dev, stg, proj
+
+
+def main_device_projection(argv: list[str]) -> int:
+    dsn, json_out = DSN_device_projection, None
+    for a in argv:
+        if a.startswith("--dsn="):
+            dsn = a.split("=", 1)[1]
+        elif a.startswith("--json="):
+            json_out = a.split("=", 1)[1]
+        else:
+            print(f"未知参数 {a!r}", file=sys.stderr)
+            return 2
+    try:
+        dev, stg, proj = load_device_projection(dsn)
+    except FileNotFoundError as e:              # 投影表丢了：配置问题，不是数据红
+        print(f"[error] 投影表读不到：{e}", file=sys.stderr)
+        return 2
+    except Exception as e:
+        print(f"[error] 取数失败（{dsn}）：{type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+
+    res = judge_device_projection(dev, stg, proj)
+    loaded = res["loaded_at"].strftime("%Y-%m-%d %H:%M") if res["loaded_at"] else "未知"
+    print(f"消费面 devices {res['devices']} 台 / 中间层 stg.devices {res['stg_rows']} 台"
+          f"（_src={STG_SRC}，最近装载 {loaded}）@ {dsn.rsplit('/', 1)[-1]}")
+    status = "fail" if res["red_rows"] else "ok"
+    if not res["red_rows"]:
+        print(f"[ok     ] 消费面 = 中间层投影：{len(PROJECTION_COLUMNS)} 列 × "
+              f"{res['devices']} 台逐值相等")
+    else:
+        print(f"[fail   ] 消费面与中间层投影不一致：{res['red_rows']} 台")
+        for did in res["missing"]:
+            print(f"            {did}：中间层没有这台（消费面没有出处）")
+        for did in res["dup"]:
+            print(f"            {did}：中间层出现多行（投影结果不唯一）")
+        for u in res["unprojectable"]:
+            print(f"            {u['device_id']}：投影表缺项 —— {u['why']}")
+        for b in res["bad"]:
+            detail = " · ".join(f"{d['column']} 中间层={d['stg']!r} 消费面={d['devices']!r}"
+                                for d in b["diffs"])
+            print(f"            {b['device_id']}：{detail}")
+    if res["unconsumed"]:
+        print(f"            （中间层另有 {len(res['unconsumed'])} 台不在消费面："
+              f"业务选择，不判红）")
+
+    if json_out:
+        summary = {"table": "devices/stg.devices", "rows": res["devices"],
+                   "status": status, "red_rows": res["red_rows"],
+                   "red_ids": res["red_ids"],
+                   "unconsumed": len(res["unconsumed"]),
+                   "loaded_at": loaded}
+        out = Path(json_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"json → {out}")
+
+    return 0 if status == "ok" else 1
+
+
 def main_alarm_ack(argv: list[str]) -> int:
     dsn, table, json_out = CLIENT_DSN_alarm_ack, DEFAULT_TABLE, None
     record_run = True
@@ -3901,6 +4067,7 @@ SECTIONS = (
     "freshness",
     "alarm_ack",
     "device_station",
+    "device_projection",
     "db_floor",
     "facts",
 )
@@ -3917,6 +4084,7 @@ RUNNERS = {
     "freshness": main_freshness,
     "alarm_ack": main_alarm_ack,
     "device_station": main_device_station,
+    "device_projection": main_device_projection,
     "db_floor": main_db_floor,
     "facts": main_facts,
 }

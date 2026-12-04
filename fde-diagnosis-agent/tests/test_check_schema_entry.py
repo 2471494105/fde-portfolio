@@ -1,8 +1,8 @@
-"""聚合入口自己的判据：十三节怎么合、四种退出码怎么定。
+"""聚合入口自己的判据：十四节怎么合、四种退出码怎么定。
 
 为什么单独写这一份（2026-12-03，批 C）：
-`check_schema.py` 的十三节大多要连库（sandbox / client 两个库，还分 postgres 与
-ro_reader 两种角色），`prove_gates` 按自己的边界不收「需环境」的闸，所以这十三节
+`check_schema.py` 的十四节大多要连库（sandbox / client 两个库，还分 postgres 与
+ro_reader 两种角色），`prove_gates` 按自己的边界不收「需环境」的闸，所以这十四节
 红不红只能在有库的机器上看。但**入口本身**的判断不需要库：几节跑了、几节红、
 几节没测成、几节拒跑、退出码取哪个，全是纯逻辑。
 
@@ -51,8 +51,8 @@ class EntryAggregation(unittest.TestCase):
         for name in check_schema.SECTIONS:
             check_schema.RUNNERS[name] = _fake(code)
 
-    def test_twelve_sections(self):
-        self.assertEqual(len(check_schema.SECTIONS), 13)
+    def test_section_count(self):
+        self.assertEqual(len(check_schema.SECTIONS), 14)
         self.assertEqual(set(check_schema.SECTIONS), set(check_schema.RUNNERS))
 
     def test_all_green_is_zero(self):

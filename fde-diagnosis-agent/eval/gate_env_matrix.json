@@ -108,7 +108,14 @@
             "why": "608 行是 defect_logs 里每台设备被记在 2–3 个工位造成的（CX-101/102/103 各 3 个、CX-104/105 各 2 个），是客户侧记录粒度的真实形状，不是注入残留。现有 9 个问题类目没有承接它的：最接近的 station_identity（sort_no=10）承接的是『工位叫法与字典对不上』，不是『一台设备跨多工位』。consumer 记 null 是待办，不是已处理。"
           }
         },
-        "db_floor": {
+        "device_projection": {
+      "requires": [
+        "pg:fde_rag"
+      ],
+      "evidence": "measured",
+      "why": "输出『消费面 devices 5 台 / 中间层 stg.devices 48 台』；devices 与 stg.devices 都在主库"
+    },
+    "db_floor": {
           "requires": [
             "pg:fde_sandbox"
           ],

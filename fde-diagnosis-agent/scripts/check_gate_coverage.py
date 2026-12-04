@@ -156,6 +156,30 @@ def probe(dep: str) -> tuple[bool, str]:
                 return True, ""
         except Exception:  # noqa: BLE001 - 连不上就是连不上，不区分原因
             return False, f"pg:{target}"
+    if kind == "stg":
+        # 中间层的一级表（`stg.devices`）。为什么不并进 `pg:fde_rag`：库连着不等于
+        # 中间层建过——CI 从 `data/schema.sql` 起库，只有 public，`stg` 是新起的 schema，
+        # 不灌就是「表不存在」。把它算成「库活着就能跑」，这一节会去连、拿不到表、
+        # 退 2 记成「未测成」，看起来像判据坏了。缺件要单独说得出来。
+        #
+        # 只判「表在不在」，**不判空不空**：表在但没行，是中间层被清空——
+        # 那是数据事故，该让判据自己判红（每一台都「没有出处」），
+        # 在这里拦成「跑不了」等于替它把红说成没跑。
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", target or ""):
+            return False, f"stg:{target}（不是合法表名）"
+        dsn = os.environ.get("FDE_PG_DSN") or DEFAULT_DSN
+        try:
+            import psycopg
+        except Exception as exc:  # noqa: BLE001 - 依赖没装，是环境问题不是判定
+            return False, f"stg:{target}（psycopg 不可用：{type(exc).__name__}）"
+        try:
+            with psycopg.connect(dsn, connect_timeout=3) as conn, conn.cursor() as cur:
+                cur.execute("select to_regclass(%s)", (f"stg.{target}",))
+                if cur.fetchone()[0] is None:
+                    return False, f"stg:{target}（表不存在）"
+            return True, ""
+        except Exception:  # noqa: BLE001 - 连不上或查不了都归「没有这一层」
+            return False, f"stg:{target}"
     if kind == "http":
         host, _, port = target.rpartition(":")
         host = host or "127.0.0.1"

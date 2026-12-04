@@ -444,6 +444,12 @@ class RecordingSectionsTest(unittest.TestCase):
         两跑对照才说明差异来自这个参数——只跑一次看到 2，分不清是参数炸的
         还是这一节本来就坏。整个名单的正确性都建立在「多传一个会把它弄坏」上，
         这条假设没人验过就等于没有理由。
+
+        前提：这一节得先绿。它要中间层 `stg.devices`（矩阵里登记 stg:devices），
+        没建的机器上它按设计退 3（明确拒判）。那种环境里这条对照不成立，跳过并
+        写明缺什么——带夹具的 postgres 作业（2026-12-05 起建库含中间层）会真的
+        跑到它，而那一条作业反过来要求 skip 数为 0，所以这里不会变成长期黑洞；
+        两条不建库的 unittest 作业会跳过它，跳过在那里不算红，但也确实没看守。
         """
         import subprocess
 
@@ -454,7 +460,10 @@ class RecordingSectionsTest(unittest.TestCase):
                 cwd=str(ROOT), capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=180).returncode
 
-        self.assertEqual(run(), 0, "device_projection 本身应当是绿的，否则这条对照没意义")
+        rc = run()
+        if rc != 0:
+            self.skipTest(f"本环境 device_projection 退出码 {rc}：对照的控制组要先绿，"
+                          "缺 stg.devices（矩阵里登记为 stg:devices）时这条不成立")
         self.assertEqual(run("--no-record"), 2,
                          "它竟然认了 --no-record？那 RECORDING_SECTIONS 该更新")
 

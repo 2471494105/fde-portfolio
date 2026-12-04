@@ -1,5 +1,5 @@
 {
- "_note": "每个闸节到底依赖什么环境。这张表是『绿的分母』的唯一来源：不知道一节跑在哪个库上，它的绿就没有意义。requires 里的 pg:<db> 指必须能连上那个库，http:8010 指必须起本地服务。evidence=measured 表示这一条有运行时证据（该节自己的输出里打印了目标库），inferred 表示按代码里的库名字面量推断、尚未逐条实测。",
+ "_note": "每个闸节到底依赖什么环境。这张表是『绿的分母』的唯一来源：不知道一节跑在哪个库上，它的绿就没有意义。requires 里的 pg:<db> 指必须能连上那个库，stg:<table> 指 stg 里那张中间层表必须存在（库连着但中间层没建，是两件事；只判在不在，表在但没行由判据自己判红——中间层被清空是数据事故，不该降级成跑不了），http:8010 指必须起本地服务。evidence=measured 表示这一条有运行时证据（该节自己的输出里打印了目标库），inferred 表示按代码里的库名字面量推断、尚未逐条实测。",
  "_version": 1,
  "_generated": "2026-12-03",
  "_observer_note": "kind=observer 表示这一节判的是「客户数据里有哪些问题」，不是「我们自己的系统对不对」。它红了是产品产出：app/ds/issues.py 把同一个 check_id 翻成客户问题单（owner / first_step / targets），车间照着几行改。所以它不能按守门员的绿红计分——修绿了，客户问题单就凭空消失。check_gate_coverage.py 对这类节按 observer.expect 判：expect=red 时看到问题记 observed（绿），看不到记 observed_empty（红：要么数据被改了，要么观测器瞎了）。判据本体的退出码一个字不改，issues.py 照旧读到 fail。consumer 写这条红最终由谁消费；写 null 表示「没人接」——这不是通过，是待做项。",
@@ -110,10 +110,11 @@
     },
     "device_projection": {
      "requires": [
-      "pg:fde_rag"
+      "pg:fde_rag",
+      "stg:devices"
      ],
      "evidence": "measured",
-     "why": "输出『消费面 devices 5 台 / 中间层 stg.devices 48 台』；devices 与 stg.devices 都在主库"
+     "why": "输出『消费面 devices 5 台 / 中间层 stg.devices 48 台』；两张表都在主库，但 stg 是单独建的 schema，只有 public 的库跑不了这一节（2026-12-05 CI 实测：没有 stg 时退 2，被记成『未测成』）"
     },
     "db_floor": {
      "requires": [

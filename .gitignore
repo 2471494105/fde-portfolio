@@ -81,6 +81,13 @@ fde-diagnosis-agent/logs/
 !fde-diagnosis-agent/eval/report_20261203_1913_0f391e4.json
 !fde-diagnosis-agent/eval/report_20261203_1945_7b3daa4.json
 !fde-diagnosis-agent/eval/report_20261203_2000_7b3daa4.json
+# 2026-12-05 换基线（判据锚定后 k=3 三轮里的第一轮）：2241 是当前基线。
+# 教训重复出现（2115 那次已经写过一遍，这次又踩）：CI 的 numbers 与 grader 两个 job
+# 都靠 `latest_report()` 取"最新报告"，而它先看 README 点名的哪一份（declared_baseline），
+# 点名的那份不在库里就退回去扫扫描、拿到上一代入库的 1415e50 —— 于是 README 里 16 项
+# 数字逐条判"不符"，readme_numbers 变异体的控制组跟着红，两个 job 一起红。
+# 本机绿不算数：本机有未入库的报告，CI 没有。
+!fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json
 # k=3 的另外两轮（2026-12-01 深夜，DOC-114）：只作「三轮对照」的证据，不是基线。
 # 放子目录还有一个硬理由：check_readme_numbers.py 只认 eval/report_2*.json，
 # 留在根目录会被当成「最新报告」，把 README 里 1926 的数字全判成不符。

@@ -43,12 +43,22 @@ jobs:
   # 换成内存替身，验的是替身的判重，不是 Postgres 的判重——假库永远告诉你判重成功。
   # 种子反向验证不需要库，它在这里一起跑只是"整套再跑一遍"的副作用。
   # skip 数必须为 0：`OK (skipped=3)` 看起来像"绿"，实际是三条没人看守。
+  #
+  # 2026-12-05 补：库从"空库"变成"种子库 + 中间层"。原因是 test_gate_coverage 里那条
+  # 反向对照（不传参数=绿 / 传个不认识的参数=未测成）拿 device_projection 当样本，
+  # 而这一节要 stg.devices（矩阵里登记 stg:devices）。空库上它按设计退 3（明确拒判），
+  # 那条用例只能 skip —— 于是"skip 必须为 0"这条自己先破了。
+  # 让库长成判据能判的样子，比让闸学会容忍 skip 更诚实：这条 job 的问题本来就是
+  # "连上真库之后到底绿不绿"，不该靠不连来回答。
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     services:
       postgres:
-        image: postgres:16
+        # 与 coverage 同一个理由换镜像：`data/schema.sql:11` 是
+        # `CREATE EXTENSION IF NOT EXISTS vector`，`postgres:16` 官方镜像里没有 vector，
+        # 建表第一行就挂。（2026-12-03 coverage 第一次真跑踩过，这里同样适用。）
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: fde_rag
@@ -71,6 +81,25 @@ jobs:
           cache-dependency-path: fde-diagnosis-agent/requirements.txt
       - name: install
         run: python -m pip install -r requirements.txt
+      # 中间层的源端单独建一个库（不叫 fde_client）：这条 job 只缺 device_projection
+      # 要的那一层，而"客户库在不在"是另一件事——叫 fde_client 会让依赖客户库的那几节
+      # 从「跑不了」变成真跑，单测里按「跑不了」写的期望跟着一起变。
+      # 判据要判的是"库对不对"，不是"库有多全"：这里只放设备台账，够投影溯源。
+      - name: 建表 + 播种 + 中间层（device_projection 要有投影源）
+        env:
+          PGPASSWORD: postgres
+          FDE_RAG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+          FDE_CLIENT_DSN: postgresql://postgres:postgres@localhost:5432/fde_mes_ci
+          PYTHONUTF8: "1"
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/schema.sql
+          psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/seed/002_data.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create database fde_mes_ci"
+          psql -h localhost -U postgres -d fde_mes_ci -v ON_ERROR_STOP=1 -f data/ci/fde_client_md_device.sql
+          # 跑仓库自带的派生链，而不是把派生结果手抄进 stg：链条断了要红在源头。
+          python -X utf8 scripts/align_client_mes.py --apply
+          python -X utf8 scripts/load_stg_devices.py --apply
       - name: 单测（连真库，skip 数必须为 0）
         env:
           LANG: C.UTF-8
@@ -128,6 +157,23 @@ jobs:
   grader:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 2026-12-05 补：这条 job 原来不起库，而 f089625 加进来的 time_alignment 变异体
+    # 要在控制组之后真跑一次跨库比对（客户库的工单表有没有落在参考窗口里）。
+    # 没有库时它连不上 → 退 2 → 那一条报"控制组就红了"，等于没证明。
+    # 判据表要能自己证明会红，就不能有一条变异体依赖"这台机器恰好有库"。
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fde_rag
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: fde-diagnosis-agent
@@ -140,6 +186,25 @@ jobs:
           cache-dependency-path: fde-diagnosis-agent/requirements.txt
       - name: install
         run: python -m pip install -r requirements.txt
+      # 这条 job 要的库比 postgres job 多一张客户库：time_alignment 的参考线在
+      # fde_rag.defect_logs（种子给），被比对的那张表在客户库。客户库用最小夹具，
+      # 只放变异体要用的 biz_work_order（2026-01 的 5 张工单，落在参考窗口之外）。
+      # 为什么不建整个客户库：客户建模属 mock-mes 仓库，复制过来就是两份要同步的真相。
+      - name: 建库（参考线 + 客户库 + 中间层）
+        env:
+          PGPASSWORD: postgres
+          FDE_RAG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+          FDE_CLIENT_DSN: postgresql://postgres:postgres@localhost:5432/fde_client
+          PYTHONUTF8: "1"
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/schema.sql
+          psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/seed/002_data.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create database fde_client"
+          psql -h localhost -U postgres -d fde_client -v ON_ERROR_STOP=1 -f data/ci/fde_client_min.sql
+          psql -h localhost -U postgres -d fde_client -v ON_ERROR_STOP=1 -f data/ci/fde_client_md_device.sql
+          python -X utf8 scripts/align_client_mes.py --apply
+          python -X utf8 scripts/load_stg_devices.py --apply
       - name: 结论落点夹具（关键词 + 反向断言）
         env:
           LANG: C.UTF-8
@@ -165,6 +230,11 @@ jobs:
         env:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
+          # 三个 DSN 都要点名：check_schema 里的 DSN_TIME_CLIENT 读的是 RO 那个名字，
+          # 而 RAG 侧是写死 fde_rag 的（既有现状，不在这里改）。
+          FDE_PG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+          FDE_CLIENT_DSN: postgresql://postgres:postgres@localhost:5432/fde_client
+          FDE_CLIENT_RO_DSN: postgresql://postgres:postgres@localhost:5432/fde_client
         run: python scripts/prove_gates.py
 
   # 判据变异闸：把 judge() 的每处判据真弄坏一次，看单测会不会叫（2026-12-02 加）。
@@ -373,13 +443,34 @@ jobs:
       - name: install
         run: python -m pip install -r requirements.txt
       # 判据要判的是"库对不对"，空库上跑出来的红不是代码的红。
-      # schema.sql + 种子 = 与 postgres job 里单测自己建的那套同源。
+      # schema.sql + 种子 = 与 postgres / grader 两个 job 同源（三处都从仓库里那份起库）。
       - name: 建表 + 播种（判据要有东西可判）
         env:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/schema.sql
           psql -h localhost -U postgres -d fde_rag -v ON_ERROR_STOP=1 -f data/seed/002_data.sql
+      # 2026-12-05 补：中间层。此前从 schema.sql 起库只有 public schema，而
+      # `stg.devices` 是运行期才建的——device_projection 连库拿不到表，退 2，
+      # 覆盖闸把它记成"未测成"，看起来像判据坏了。缺件和红是两件事，得分开。
+      #
+      # 客户库刻意**不叫** fde_client：叫了它，probe("pg:fde_client") 就是真，
+      # station_contract / defect_fields / alarm_ack / freshness / time_alignment
+      # 五节会从"跑不了"变成真跑——而那五节是专门的演示靶子（数据侧不修），
+      # 这条 job 会当场变红，且红在一个和它要回答的问题无关的地方。
+      # 只放夹具要的那一张设备台账，够投影溯源。
+      - name: 中间层（md_device → devices → stg.devices，跑仓库自带的派生链）
+        env:
+          PGPASSWORD: postgres
+          FDE_RAG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+          FDE_CLIENT_DSN: postgresql://postgres:postgres@localhost:5432/fde_mes_ci
+          PYTHONUTF8: "1"
+        run: |
+          set -euo pipefail
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create database fde_mes_ci"
+          psql -h localhost -U postgres -d fde_mes_ci -v ON_ERROR_STOP=1 -f data/ci/fde_client_md_device.sql
+          python -X utf8 scripts/align_client_mes.py --apply
+          python -X utf8 scripts/load_stg_devices.py --apply
       - name: 逐节判（跑不了的记原因，不记绿）
         id: cov
         env:

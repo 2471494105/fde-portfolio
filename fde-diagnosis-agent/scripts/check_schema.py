@@ -2638,6 +2638,17 @@ def main_device_projection(argv: list[str]) -> int:
     except FileNotFoundError as e:              # 投影表丢了：配置问题，不是数据红
         print(f"[error] 投影表读不到：{e}", file=sys.stderr)
         return 2
+    except (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName):
+        # 中间层没建过。这一节判的是「消费面是否由中间层派生」，没有中间层就没有
+        # 可判的对象——它跑完了、也知道自己缺什么，所以记 3（本节明确拒判），
+        # 不记 2（没跑出结论）。原来这里落到通用分支退 2，CI 上被读成「未测成」，
+        # 看起来像判据坏了，实际是 `stg` 这个 schema 没人建（2026-12-05 实测）。
+        #
+        # 注意与「表在但没行」分开：那种情况照样往下走，逐台报「没有出处」判红——
+        # 中间层被清空是数据事故，不能降级成「跑不了」。
+        print(f"[跑不了] 中间层没有投影源：{dsn.rsplit('/', 1)[-1]} 里没有 stg.devices")
+        print("          先跑 scripts/load_stg_devices.py；矩阵里这一节应登记 stg:devices")
+        return 3
     except Exception as e:
         print(f"[error] 取数失败（{dsn}）：{type(e).__name__}: {e}", file=sys.stderr)
         return 2

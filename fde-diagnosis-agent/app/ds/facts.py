@@ -98,6 +98,34 @@ def close_reason_ok(reason):
     return any(r.startswith(p) for p in CLOSE_REASON_PREFIXES)
 
 
+# 变更性质的登记册。close_reason 判「怎么关的」，这里判「为什么值得一条历史」。
+#
+# 分成五种不是分类癖：一条历史的价值取决于它回答哪个问题。
+#   real       —— 「三个月前这台设备是什么」有唯一答案，它当时确实是这台。
+#   correction —— 「三个月前这台设备是什么」的答案当时就是错的，现在改了。
+#   vocab      —— 没有新信息，只是换了说法。**这种不该有历史。**
+# 把 vocab 混进 real，等于告诉后来人"这台设备在 12-04 换过相机"，而实际上
+# 那天只换了叫法。所以 vocab 不是一种合法的版本，它是一个**信号**：
+# 出现 vocab 说明投影层漏了，本该在中间层被吸收的差异漏进了事实层。
+CHANGE_KINDS = {
+    "initial": "该键第一次出现；supersedes 必须为空",
+    "real": "世界真的变了：设备换型、换料、换周期；旧值在它生效的那段时间里是对的",
+    "correction": "旧值本来就错（填错、夹具造的、口径写错），改的是我们对过去的描述",
+    "vocab": "纯称呼差异；出现即说明投影层漏了——本应在中间层被吸收，不该产生历史",
+    "unknown": "存量遗留、成因不可考；只用于回填历史，新写入禁止",
+}
+
+
+def change_kind_ok(kind):
+    """这个 change_kind 在登记册里吗？空值不算合法。"""
+    return str(kind or "") in CHANGE_KINDS
+
+
+def change_kind_usable_for_write(kind):
+    """能不能用它写新行。`unknown` 是存量专用，`initial` 由 plan 自己定。"""
+    return change_kind_ok(kind) and kind not in ("initial", "unknown")
+
+
 
 def fact_value(v):
     """把库里的值转成能放进 jsonb 的形态。
@@ -207,13 +235,16 @@ def schema_drift(columns, keys=FACT_KEYS, reserved=("device_id",)):
 
 
 def plan_facts(current, incoming, tenant="client_a", source="sync",
-               basis=DEFAULT_BASIS, retire_entities=()):
+               basis=DEFAULT_BASIS, retire_entities=(), change_kind=None):
     """返回 `{"closes", "opens", "noops", "uncovered", "retire", "retire_conflicts"}`。
 
     current  : `{(entity_id, fact_key): {"id": int, "value_hash": str, "value": any}}`
                来自 `facts.device_fact_current`
     incoming : `{(entity_id, fact_key): value}`
                来自 `rows_to_facts()`，即这一轮快照摊平后的值
+    change_kind : 改值行的变更性质（`real` / `correction` / `vocab`）。
+               **改值时必须给**：这一轮到底发生了什么，plan 推不出来——
+               值变了是事实，变的原因是判断。不给就抛，不设默认值。
 
     四种产出：
 
@@ -243,6 +274,14 @@ def plan_facts(current, incoming, tenant="client_a", source="sync",
 
     closes, opens, noops = [], [], []
 
+    # 改值要先表态。放在循环外判，是为了让「这一批是什么性质」成为一次明确的
+    # 调用参数，而不是在循环里对每一行各猜一次。
+    if change_kind is not None and not change_kind_usable_for_write(change_kind):
+        raise ValueError(
+            f"change_kind 不能用于新写入：{change_kind!r}（可用：real / correction / vocab；"
+            f"initial 由 plan 自己定，unknown 只用于存量回填）"
+        )
+
     for (eid, fk), val in sorted(incoming.items(), key=lambda kv: (kv[0][0], kv[0][1])):
         h = fact_hash(val)
         old = current.get((eid, fk))
@@ -251,17 +290,23 @@ def plan_facts(current, incoming, tenant="client_a", source="sync",
                 "tenant": tenant, "entity_id": eid, "fact_key": fk,
                 "value": val, "value_hash": h,
                 "valid_from_basis": basis, "supersedes": None, "source": source,
+                "change_kind": "initial",
             })
         elif old.get("value_hash") == h:
             noops.append({"entity_id": eid, "fact_key": fk, "id": old.get("id")})
         else:
+            if change_kind is None:
+                raise ValueError(
+                    f"{eid}.{fk} 的值变了，但没给 change_kind："
+                    f"值变了是事实，「世界变了」还是「我们写错了」是判断，plan 不替人决定"
+                )
             closes.append({"id": old.get("id"), "entity_id": eid, "fact_key": fk,
                            "old_hash": old.get("value_hash")})
             opens.append({
                 "tenant": tenant, "entity_id": eid, "fact_key": fk,
                 "value": val, "value_hash": h,
                 "valid_from_basis": basis, "supersedes": old.get("id"),
-                "source": source,
+                "source": source, "change_kind": change_kind,
             })
 
     uncovered = [
@@ -313,6 +358,23 @@ def plan_issues(plan):
             out.append(
                 f"{o.get('entity_id')}.{o.get('fact_key')} 的 valid_from_basis "
                 f"是 {o.get('valid_from_basis')!r}"
+            )
+        # change_kind 与 supersedes 必须对得上：首现有来源，改值有前身。
+        # 这两个字段是同一个事实的两面，对不上说明有一面是编的。
+        ck = o.get("change_kind")
+        if not change_kind_ok(ck):
+            out.append(
+                f"{o.get('entity_id')}.{o.get('fact_key')} 的 change_kind 是 {ck!r}（未登记）"
+            )
+        elif o.get("supersedes") is None and ck != "initial":
+            out.append(
+                f"{o.get('entity_id')}.{o.get('fact_key')} 是首现行却标了 {ck!r}："
+                f"没有任何前身，谈不上「变了」"
+            )
+        elif o.get("supersedes") is not None and ck == "initial":
+            out.append(
+                f"{o.get('entity_id')}.{o.get('fact_key')} 有前身却标了 initial："
+                f"它在取代谁？"
             )
     # 改值必须成对出现：只关不开 = 这个键从此没有当前值；开了不记 supersedes = 链条断了
     opened = {(o.get("entity_id"), o.get("fact_key")): o for o in plan.get("opens") or []}

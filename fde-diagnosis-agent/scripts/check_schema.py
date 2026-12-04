@@ -64,9 +64,11 @@ from app.ds import source_schema as ss           # noqa: E402
 from app.ds import station_contract as sc        # noqa: E402
 from app.ds import status_policy as sp           # noqa: E402
 from app.ds import value_domain as vd            # noqa: E402
+from app.ds.display import DisplayProjection, DisplayProjectionError   # noqa: E402
 from app.ds.facts import (                       # noqa: E402
     FACT_KEYS,
     blank_cells,
+    change_kind_ok,
     close_reason_ok,
     fact_hash,
     fact_value,
@@ -2936,7 +2938,7 @@ def current_rows(prod, tenant=None):
         (tenant,)).fetchone()["n"]
 
 
-def sync(prod, sbx, tenant=SELFTEST_TENANT, source=SOURCE):
+def sync(prod, sbx, tenant=SELFTEST_TENANT, source=SOURCE, change_kind=None):
     """一轮同步：读沙箱当前值，写主库事实。
 
     事务 + advisory lock 是必要的：两个同步实例并发时，单靠「先读后写」会同时
@@ -2966,7 +2968,7 @@ def sync(prod, sbx, tenant=SELFTEST_TENANT, source=SOURCE):
                      (f"facts:{tenant}",))
         current = read_current(prod, tenant)
         plan = plan_facts(current, incoming, tenant=tenant, source=source,
-                          retire_entities=retire_entities)
+                          retire_entities=retire_entities, change_kind=change_kind)
 
         # 落库前先自证：plan 自相矛盾就一行都不写。
         #
@@ -2998,11 +3000,12 @@ def sync(prod, sbx, tenant=SELFTEST_TENANT, source=SOURCE):
             prod.execute(
                 """INSERT INTO facts.device_fact
                    (tenant, entity_id, fact_key, value, value_hash, valid_from,
-                    valid_from_basis, ingested_at, supersedes, source)
-                   VALUES (%s, %s, %s, %s::jsonb, %s, now(), %s, now(), %s, %s)""",
+                    valid_from_basis, ingested_at, supersedes, source, change_kind)
+                   VALUES (%s, %s, %s, %s::jsonb, %s, now(), %s, now(), %s, %s, %s)""",
                 (o["tenant"], o["entity_id"], o["fact_key"],
                  json.dumps(o["value"], ensure_ascii=False), o["value_hash"],
-                 o["valid_from_basis"], o["supersedes"], o["source"]),
+                 o["valid_from_basis"], o["supersedes"], o["source"],
+                 o.get("change_kind")),
             )
     # 空白串的痕迹跟着 plan 走：调用方（巡检、报告）能看见「这一轮有几个单元格
     # 被当成没给跳过了」。跳过是对的，沉默不对——上游若真想清空，我们既不清也不报。
@@ -3217,6 +3220,50 @@ def prod_chain_audit(prod, tenant):
     # 单独计数，是为了让"检查绿了"与"这里有一条谁也说不出成因的关闭"
     # 能同时被看到——绿表示没谎报，不表示没缺口。
     orphan_n = sum(v for k, v in reasons.items() if k.startswith("orphan:"))
+    # change_kind：当前值有「是什么」，也得有「怎么变成现在这样」。
+    #
+    # 分开判是因为修法不同：
+    #   missing  —— 没表态。补一条 UPDATE 就够，但补什么值得人想一遍。
+    #   mismatch —— 标签与链对不上（首现有前身、有前身说首现）。这是编的，不是漏的。
+    kinds = prod.execute(
+        "SELECT entity_id, fact_key, change_kind, (supersedes IS NULL) AS is_first "
+        "FROM facts.device_fact_current WHERE tenant = %s", (tenant,)).fetchall()
+    missing_kind = [
+        {"entity_id": r["entity_id"], "fact_key": r["fact_key"]}
+        for r in kinds if r["change_kind"] is None]
+    # CHECK 约束已经挡住非法值；这里再查一次，是防「约束被人删了」——
+    # 库里的约束和代码里的判据要是只有一份，删掉那一份就再没人知道它存在过。
+    bad_kind = [
+        {"entity_id": r["entity_id"], "fact_key": r["fact_key"],
+         "change_kind": r["change_kind"]}
+        for r in kinds if r["change_kind"] is not None and not change_kind_ok(r["change_kind"])]
+    kind_mismatch = [
+        {"entity_id": r["entity_id"], "fact_key": r["fact_key"],
+         "change_kind": r["change_kind"], "is_first": bool(r["is_first"])}
+        for r in kinds
+        if change_kind_ok(r["change_kind"])
+        and bool(r["is_first"]) != (r["change_kind"] == "initial")]
+
+    # vocab 得拿得出投影证据。声称「只是换了叫法」，却对不上投影表里的任何一对，
+    # 这句话就没有依据——真值确实变了，只是被说成了叫法。
+    # 反向也成立：投影表里登记过的这一对，本来就不该走到事实层（中间层该吸收）。
+    proj = DisplayProjection.from_file(ROOT / "data" / "mapping" / "device_display.json")
+    vocab_bad = []
+    for r in prod.execute(
+            "SELECT n.entity_id, n.fact_key, o.value AS old_v, n.value AS new_v "
+            "FROM facts.device_fact n JOIN facts.device_fact o ON n.supersedes = o.id "
+            "WHERE n.tenant = %s AND n.change_kind = 'vocab'", (tenant,)).fetchall():
+        table = proj.columns.get(r["fact_key"]) or {}
+        old_s, new_s = str(r["old_v"]), str(r["new_v"])
+        if not (table.get(old_s) == new_s or table.get(new_s) == old_s):
+            vocab_bad.append({"entity_id": r["entity_id"], "fact_key": r["fact_key"],
+                              "old": old_s, "new": new_s})
+    kind_ok = not (missing_kind or bad_kind or kind_mismatch or vocab_bad)
+    # 分布按**全表**统计（含历史行），不是只数当前值：历史才是这张表的主体，
+    # 只数当前值会把「43 条 initial」报成「35 条」，看着像丢了 8 条。
+    kind_counts = prod.execute(
+        "SELECT change_kind, count(*) AS n FROM facts.device_fact "
+        "WHERE tenant = %s GROUP BY 1 ORDER BY 1", (tenant,)).fetchall()
     return {
         "tenant": tenant,
         "rows": total["n"],
@@ -3225,6 +3272,12 @@ def prod_chain_audit(prod, tenant):
         "close_reasons": reasons,
         "unregistered_reasons": unregistered,
         "orphan_n": orphan_n,
+        "change_kind_missing": missing_kind,
+        "change_kind_unregistered": bad_kind,
+        "change_kind_mismatch": kind_mismatch,
+        "vocab_without_projection": vocab_bad,
+        "change_kind_counts": [
+            {"change_kind": r["change_kind"], "n": r["n"]} for r in kind_counts],
         "multi_current": [
             {"entity_id": r["entity_id"], "fact_key": r["fact_key"], "rows": r["n"]}
             for r in cur],
@@ -3251,7 +3304,9 @@ def prod_chain_audit(prod, tenant):
         # 这一条与上面两条方向相反：上面查"说 superseded 却没有后继"，
         # 这条查"说 deleted 却明明有后继"。只查一个方向，就能靠改标签绕过去。
         "deleted_is_really_deleted": not deleted_succ,
-        "ok": not (cur or orphan or view_multi or deleted_succ) and not unregistered,
+        "change_kind_ok": kind_ok,
+        "ok": (not (cur or orphan or view_multi or deleted_succ) and not unregistered
+               and kind_ok),
     }
 
 
@@ -3351,10 +3406,11 @@ def main_facts(argv=None) -> int:
         dropped, cross_refs = reset_tenant(prod, SELFTEST_TENANT)
         load_devices(sbx, BASE)
 
-        def step(label, rows=None, source=SOURCE):
+        def step(label, rows=None, source=SOURCE, change_kind=None):
             if rows is not None:
                 load_devices(sbx, rows)
-            plan = sync(prod, sbx, tenant=SELFTEST_TENANT, source=source)
+            plan = sync(prod, sbx, tenant=SELFTEST_TENANT, source=source,
+                        change_kind=change_kind)
             entry = {
                 "name": label,
                 "closes": len(plan["closes"]),
@@ -3371,12 +3427,13 @@ def main_facts(argv=None) -> int:
         step("[1] 首轮同步 5 台 × 7 属性（无水可关）")
         step("[2] 同一份值再同步（应 0 关 0 开）")
 
-        # [3] 内容变更：线体改了
+        # [3] 内容变更：线体改了。这一步是**真实变更**（设备挪了线），
+        # 不是纠正旧值——旧值在它生效的那段时间里是对的。所以标 real。
         changed = [dict(r) for r in BASE]
         for r in changed:
             if r["device_id"] == "CX-101":
                 r["line"] = "1号线B"
-        step("[3] CX-101 line -> 1号线B（应 1 关 1 开）", changed)
+        step("[3] CX-101 line -> 1号线B（应 1 关 1 开）", changed, change_kind="real")
 
         # [4] 上游少给属性：在落地表里落地成 NULL，必须被当成「没给」，不许关旧值
         partial = [dict(r) for r in changed if r["device_id"] == "CX-104"]
@@ -3463,7 +3520,8 @@ def main_facts(argv=None) -> int:
             if r["device_id"] == "CX-102":
                 r["station"] = "9-9号工位"
         load_devices(sbx, t2)
-        sync(prod, sbx, tenant=SELFTEST_TENANT, source="tenant_probe")
+        sync(prod, sbx, tenant=SELFTEST_TENANT, source="tenant_probe",
+             change_kind="real")
         other_after = count_rows(prod, OTHER)
         other_hash_after = prod.execute(
             "SELECT value_hash FROM facts.device_fact_current WHERE tenant = %s "
@@ -3614,6 +3672,14 @@ def main_facts(argv=None) -> int:
     print(f"生产覆盖     {coverage['tenant']} {coverage['rows']} 行，跨度 "
           f"{coverage['span_hours']} 小时，{coverage['ingested_batches']} 个入库批次"
           f"（单轮只看证据，跨轮判据在 data_health）")
+    # change_kind 分布报出来。绿只说明"每条当前值都表了态"，
+    # 不说明"表得对"——分布是给人看的那半句。
+    _kinds = {}
+    for r in prod_chain.get("change_kind_counts") or []:
+        _kinds[r["change_kind"] or "(空)"] = r["n"]
+    if _kinds:
+        print("变更性质     " + " / ".join(f"{k} {v}" for k, v in sorted(_kinds.items()))
+              + ("（vocab 出现即说明投影层漏了）" if _kinds.get("vocab") else ""))
     print(f"源端覆盖     devices {sc['devices']} 台应有 {sc['expected']} 个属性，"
           f"facts 当前缺 {len(sc['missing'])} 个"
           f"{'（' + '、'.join(sc['missing'][:8]) + '）' if sc['missing'] else ''}"
@@ -3738,6 +3804,34 @@ def main_facts(argv=None) -> int:
             f" id={first['id']} {first['close_reason']}，"
             f"「{'有人声称取代了它' if first['kind'] == 'supersedes_link' else '同一刻另有一行接管'}」）"
             "：这是把 superseded 写成了删除")
+
+    # change_kind 四条。分开报，是因为"没表态"和"表了假态"要修的东西不同：
+    # 前者补一次回填，后者得把那条判断翻出来重新想一遍。
+    if prod_chain["change_kind_missing"]:
+        first = prod_chain["change_kind_missing"][0]
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['change_kind_missing'])} 个"
+            f"当前键没有 change_kind（如 {first['entity_id']}.{first['fact_key']}）："
+            "「现在是什么」有了，「怎么变成现在这样」没有")
+    if prod_chain["change_kind_unregistered"]:
+        bad = "、".join(f"{r['entity_id']}.{r['fact_key']}={r['change_kind']}"
+                        for r in prod_chain["change_kind_unregistered"][:5])
+        issues.append(f"生产租户 {prod_chain['tenant']} 有未登记的 change_kind：{bad}"
+                      "（登记册在 app/ds/facts.py 的 CHANGE_KINDS）")
+    if prod_chain["change_kind_mismatch"]:
+        first = prod_chain["change_kind_mismatch"][0]
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['change_kind_mismatch'])} 个"
+            f"键的 change_kind 与版本链对不上（如 {first['entity_id']}.{first['fact_key']}"
+            f"={first['change_kind']}，但它{'没有' if first['is_first'] else '有'}前身）："
+            "标签和链是同一件事的两面，对不上说明有一面是写的")
+    if prod_chain["vocab_without_projection"]:
+        first = prod_chain["vocab_without_projection"][0]
+        issues.append(
+            f"生产租户 {prod_chain['tenant']} 有 {len(prod_chain['vocab_without_projection'])} 条"
+            f"标了 vocab 但拿不出投影证据（如 {first['entity_id']}.{first['fact_key']}: "
+            f"{first['old']} -> {first['new']}）："
+            "投影表里没有这一对，就不是换个叫法，是真值变了")
 
     status = "ok" if not issues else "fail"
 

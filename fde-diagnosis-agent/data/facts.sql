@@ -42,14 +42,36 @@ CREATE UNIQUE INDEX IF NOT EXISTS device_fact_unique_current
 -- 用 ADD COLUMN IF NOT EXISTS 而不是改上面的 CREATE：表已经建过，改 CREATE 不会生效。
 ALTER TABLE facts.device_fact ADD COLUMN IF NOT EXISTS close_reason TEXT;
 
+-- 变更性质：这一版是「世界真的变了」还是「我们对过去的描述变了」。
+--
+-- 为什么 close_reason 不够：close_reason 说的是**怎么关的**（被取代 / 设备删了），
+-- 说的是机制；change_kind 说的是**为什么这次改动值得一条历史**，说的是判断。
+-- 两者不可互推：同样是 superseded，可能是设备换了相机（real，旧值当时是对的），
+-- 也可能是发现旧值填错了（correction，旧值从来没有对过）。混在一起，
+-- 「三个月前这台设备是什么型号」就没有唯一答案——你知道有过两个说法，
+-- 但不知道哪个在它生效的那段时间里是真的。
+--
+-- 可空而不是 NOT NULL：存量 120 行里有一部分成因已不可考（夹具造的、迁移前的），
+-- 强制非空只会逼人编一个像成因的值。判据要求的是**当前行**必须有值，
+-- 历史行留空 = 未表态，比填 'unknown' 更诚实（unknown 也是要有人认领的判断）。
+ALTER TABLE facts.device_fact ADD COLUMN IF NOT EXISTS change_kind TEXT;
+
+-- 约束用 DROP + ADD 保证幂等：ADD CONSTRAINT 没有 IF NOT EXISTS。
+ALTER TABLE facts.device_fact DROP CONSTRAINT IF EXISTS device_fact_change_kind;
+ALTER TABLE facts.device_fact ADD CONSTRAINT device_fact_change_kind
+    CHECK (change_kind IS NULL OR change_kind IN
+           ('initial', 'real', 'correction', 'vocab', 'unknown'));
+
 -- 历史查询：某台设备某个属性的时间线
 CREATE INDEX IF NOT EXISTS device_fact_history
     ON facts.device_fact (tenant, entity_id, fact_key, valid_from DESC);
 
 -- 当前值视图：调用方只想知道「现在是什么」，不该各自去写 WHERE valid_to IS NULL
+-- change_kind 一并带出：读当前值的人也要知道「这条是怎么变成现在这样的」，
+-- 否则想知道就得再回主表 join 一次，而那正是有人会忘的事。
 CREATE OR REPLACE VIEW facts.device_fact_current AS
     SELECT id, tenant, entity_id, fact_key, value, value_hash,
-           valid_from, valid_from_basis, ingested_at, supersedes, source
+           valid_from, valid_from_basis, ingested_at, supersedes, source, change_kind
       FROM facts.device_fact
      WHERE valid_to IS NULL;
 
@@ -63,4 +85,11 @@ COMMENT ON COLUMN facts.device_fact.close_reason IS
     'superseded（精确值）=被同键新值取代，必须有后继 supersedes 指回；'
     'deleted:<原因>=L-1 判删，关而不开正确；'
     'orphan:<说明>=存量遗留、成因不可考，只用于历史数据、新写入禁止';
+COMMENT ON COLUMN facts.device_fact.change_kind IS
+    '变更性质，登记册见 app/ds/facts.py 的 CHANGE_KINDS：'
+    'initial=该键第一次出现（supersedes 必须为空）；'
+    'real=世界真的变了，旧值当时是对的；'
+    'correction=旧值本来就错，改的是我们对过去的描述；'
+    'vocab=纯称呼差异（出现即说明投影层漏了，本应在中间层被吸收）；'
+    'unknown=存量遗留、成因不可考，新写入禁止';
 

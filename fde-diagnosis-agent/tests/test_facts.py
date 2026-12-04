@@ -102,12 +102,35 @@ class PlanFactsTest(unittest.TestCase):
         cur = current_of(incoming)
         cur[("CX-101", "line")]["id"] = 777
         changed = dict(DEVICE_ROW, line="1号线B")
-        plan = plan_facts(cur, rows_to_facts([changed]))
+        plan = plan_facts(cur, rows_to_facts([changed]), change_kind="real")
         self.assertEqual(len(plan["closes"]), 1)
         self.assertEqual(len(plan["opens"]), 1)
         self.assertEqual(plan["closes"][0]["id"], 777)
         self.assertEqual(plan["opens"][0]["supersedes"], 777)
         self.assertEqual(plan["opens"][0]["fact_key"], "line")
+        self.assertEqual(plan["opens"][0]["change_kind"], "real")
+
+    def test_changed_value_without_kind_is_refused(self):
+        """值变了却不说是什么性质：拒绝，不给默认值。
+
+        默认值看着方便，代价是每一条「我们写错了」都被记成「世界变了」，
+        而这两种在历史里长得一样，事后分不开。
+        """
+        cur = current_of(rows_to_facts([DEVICE_ROW]))
+        with self.assertRaises(ValueError):
+            plan_facts(cur, rows_to_facts([dict(DEVICE_ROW, line="1号线B")]))
+
+    def test_initial_is_derived_not_passed(self):
+        """首现行的性质由链决定，不由调用方声明。传了 initial 也不接受。"""
+        plan = plan_facts({}, rows_to_facts([DEVICE_ROW]))
+        self.assertTrue(all(o["change_kind"] == "initial" for o in plan["opens"]))
+        with self.assertRaises(ValueError):
+            plan_facts({}, rows_to_facts([DEVICE_ROW]), change_kind="initial")
+
+    def test_unknown_cannot_be_written(self):
+        """unknown 是存量专用。新写入用它等于给未来留一条「不可考」的缝。"""
+        with self.assertRaises(ValueError):
+            plan_facts({}, rows_to_facts([DEVICE_ROW]), change_kind="unknown")
 
     def test_missing_key_is_uncovered_not_closed(self):
         """上游这次少给一列：不许关掉，否则一次分页不全就把历史抹平。"""
@@ -121,7 +144,7 @@ class PlanFactsTest(unittest.TestCase):
     def test_station_change_does_not_touch_line(self):
         cur = current_of(rows_to_facts([DEVICE_ROW]))
         changed = dict(DEVICE_ROW, station="4-5号工位")
-        plan = plan_facts(cur, rows_to_facts([changed]))
+        plan = plan_facts(cur, rows_to_facts([changed]), change_kind="real")
         self.assertEqual([o["fact_key"] for o in plan["opens"]], ["station"])
         self.assertEqual([c["fact_key"] for c in plan["closes"]], ["station"])
 

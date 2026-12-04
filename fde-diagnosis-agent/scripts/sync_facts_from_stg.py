@@ -1,23 +1,33 @@
-"""把 devices 的当前值同步进事实层 client_a 租户 —— 台账重对齐的收尾一步。
+"""把中间层 `stg.devices` 的当前值同步进事实层 `client_a` 租户。
 
-为什么需要单独一步
-------------------
-事实层 `facts.device_fact` 是**历史层**：记录「某台设备的某个属性从什么时候
-起是什么」，而不是业务表的一份实时副本。因此 `devices` 改了，事实层不会自动
-跟——这是设计，不是漏。但正因为不自动跟，改完业务表就必须显式同步一次，
-否则 L1 说「CX-101 在 3号线」、L2 说「CX-101 在 A线」，两处自己打架。
+为什么来源是中间层而不是消费面
+------------------------------
+事实层是 SCD Type 2：记录「某台设备的某个属性从什么时候起是什么」。
+它的上游必须是**源端口径的当前值**（`stg.devices`），不是消费面（`devices`）。
+两层的区别不是审美：消费面已经套过一次口径投影（`产线A` → `A线`），
+拿它当事实的上游，等于把「我们怎么称呼」这件事写进历史——
+将来称呼变了，历史里就会多出一次不存在的产线变更。
+
+第一版读的是 `devices`（2026-12-04 上一轮），链路是
+`md_device →（手抄）→ devices → facts`，中间层完全没参与。
+现在的链路是 `md_device → stg.devices →（投影）→ facts`，
+`devices` 只是同一份投影的另一个出口，不再是事实的来源。
 
 同步产生的是版本链（关旧值 + 开新值），不是覆盖。历史留痕，可回溯。
 
-来源标记
---------
-`source='align_client_mes'`：这批事实来自 2026-12-04 按 MES 台账的重对齐，
-不是日常巡检同步。事后查「这个值为什么变了」时，靠它区分。
+两条回读断言
+------------
+1. `facts` 的当前值必须与「中间层投影后」逐键逐值相等；
+2. `devices`（消费面）也必须与「中间层投影后」逐键逐值相等。
+
+第 2 条是这条链路的意义所在：如果 `devices` 是手抄的，它迟早会跟中间层漂移，
+而漂移不会报错——只会让 Agent 读到一个事实层不承认的值。这条断言把
+「消费面必须由中间层派生」变成一次可执行的检查。
 
 用法
 ----
-    python -X utf8 scripts/sync_facts_from_devices.py            # 只打印 plan
-    python -X utf8 scripts/sync_facts_from_devices.py --apply    # 写库
+    python -X utf8 scripts/sync_facts_from_stg.py            # 只打印 plan
+    python -X utf8 scripts/sync_facts_from_stg.py --apply    # 写库
 """
 
 import argparse
@@ -25,25 +35,32 @@ import json
 import os
 import sys
 
-# 脚本按绝对路径调用时，sys.path[0] 是 scripts/ 而不是项目根，
-# `import app` 会失败。先把自己上一级塞进去，再导入项目模块。
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import psycopg
 from psycopg.rows import dict_row
 
+from app.ds.display import DisplayProjection, DisplayProjectionError
 from app.ds.facts import plan_facts, plan_issues, rows_to_facts
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DSN = os.environ.get(
     "FDE_RAG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
 )
 TENANT = os.environ.get("FDE_FACT_TENANT", "client_a")
-SOURCE = "align_client_mes"
+SRC_TAG = "md_device"
+SOURCE = "stg:md_device"
 
 COLUMNS = (
     "device_id, line, station, camera_model, lens_model, light_model, "
     "install_date, maintenance_cycle_days"
 )
+
+
+def load_projection():
+    return DisplayProjection.from_file(
+        os.path.join(ROOT, "data", "mapping", "device_display.json")
+    )
 
 
 def read_current(cur):
@@ -59,33 +76,68 @@ def read_current(cur):
     }
 
 
-def verify(cur, rows):
-    """回读断言：35 个键必须与 devices 逐值相等，且没有多余键。"""
+def read_managed(cur):
+    """消费面在管的设备集合。**用哪几台是业务选择，属于下游**，所以在这里筛，
+    不在 staging 里筛——staging 只负责如实落源端。"""
+    cur.execute("select device_id from devices")
+    return {r["device_id"] for r in cur.fetchall()}
+
+
+def read_stg(cur, managed):
+    cur.execute(f"select {COLUMNS} from stg.devices where _src = %s", (SRC_TAG,))
+    return [r for r in cur.fetchall() if r["device_id"] in managed]
+
+
+def diff_rows(got, want, label):
+    fails = []
+    if len(got) != len(want):
+        fails.append(f"{label}: 行数不符 {len(got)} vs {len(want)}")
+    for i, (g, w) in enumerate(zip(got, want), start=1):
+        for col in COLUMNS.split(", "):
+            if g.get(col) != w.get(col):
+                fails.append(
+                    f"{label} 第{i}行 {w.get('device_id')}.{col}: "
+                    f"实际={g.get(col)!r} 应为={w.get(col)!r}"
+                )
+    return fails
+
+
+def verify(cur, projected):
+    """两条断言：事实层与消费面都必须等于「中间层投影后」。"""
+    want = rows_to_facts(projected)
     cur.execute(
         "select entity_id, fact_key, value from facts.device_fact_current where tenant = %s",
         (TENANT,),
     )
     got = {(r["entity_id"], r["fact_key"]): r["value"] for r in cur.fetchall()}
-    want = rows_to_facts(rows)
     fails = []
     for (eid, key), val in sorted(want.items()):
         if got.get((eid, key)) != val:
-            fails.append(f"{eid}.{key}: 事实={got.get((eid, key))!r} 应为 {val!r}")
-    extra = set(got) - set(want)
-    for eid, key in sorted(extra):
-        fails.append(f"{eid}.{key}: 事实层多出这个键（{got[(eid, key)]!r}）")
+            fails.append(f"facts {eid}.{key}: 实际={got.get((eid, key))!r} 应为 {val!r}")
+    for eid, key in sorted(set(got) - set(want)):
+        fails.append(f"facts {eid}.{key}: 事实层多出这个键（{got[(eid, key)]!r}）")
+
+    cur.execute(f"select {COLUMNS} from devices order by device_id")
+    fails += diff_rows(cur.fetchall(), sorted(projected, key=lambda r: r["device_id"]), "devices")
     return fails, len(want)
 
 
 def main():
-    ap = argparse.ArgumentParser(description="devices → facts 同步（client_a 租户）")
+    ap = argparse.ArgumentParser(description="stg.devices → facts 同步（client_a 租户）")
     ap.add_argument("--apply", action="store_true", help="真正写库；缺省只打印 plan")
     args = ap.parse_args()
 
+    proj = load_projection()
     with psycopg.connect(DSN, row_factory=dict_row) as conn:
         with conn.cursor() as cur:
-            cur.execute(f"select {COLUMNS} from devices order by device_id")
-            rows = cur.fetchall()
+            managed = read_managed(cur)
+            raw = read_stg(cur, managed)
+            try:
+                rows = proj.project(raw)
+            except DisplayProjectionError as exc:
+                print(f"[FAIL] 投影失败：{exc}")
+                return 1
+
             incoming = rows_to_facts(rows)
             current = read_current(cur)
             plan = plan_facts(current, incoming, tenant=TENANT, source=SOURCE)
@@ -97,10 +149,10 @@ def main():
                     print("  -", b)
                 return 1
 
-            print(f"设备 {len(rows)} 台 / 事实键 {len(incoming)} 个 / 租户 {TENANT}")
+            print(f"中间层 {len(raw)} 台（在管） / 事实键 {len(incoming)} 个 / 租户 {TENANT}")
             print(
                 f"plan：关 {len(plan['closes'])} 开 {len(plan['opens'])} "
-                f"退役 {len(plan['retire'])}"
+                f"退役 {len(plan['retire'])} 覆盖缺口 {len(plan['uncovered'])}"
             )
             for o in plan["opens"]:
                 print(f"  + {o['entity_id']}.{o['fact_key']:<22} = {o['value']}")
@@ -109,7 +161,7 @@ def main():
                 print("\n[dry-run] 未写库。确认后加 --apply")
                 return 0
 
-            conn.commit()  # 结束读取事务，写入另起一个
+            conn.commit()
             with conn.transaction():
                 cur.execute(
                     "select pg_advisory_xact_lock(hashtext(%s)::bigint)",
@@ -145,10 +197,10 @@ def main():
             fails, n = verify(cur, rows)
             if fails:
                 print(f"\n[FAIL] 回读断言 {len(fails)} 条未过：")
-                for f in fails:
+                for f in fails[:20]:
                     print("  -", f)
                 return 1
-            print(f"\n[ok] 回读断言：{n} 个事实键与 devices 逐值相等，无多余键。")
+            print(f"\n[ok] 回读断言：{n} 个事实键 = 中间层投影；消费面 devices 同值。")
             return 0
 
 

@@ -9,13 +9,13 @@
         "line": {"from": "prod_line"},
         "station": {"from": "work_station"},
         "camera_model": {"from": "cam_model"},
+        "lens_model": {"from": "lens_spec"},
         "light_model": {"from": "lamp_type"},
         "install_date": {"from": "install_dt", "type": "date", "format": "%Y-%m-%d"},
         "maintenance_cycle_days": {"from": "maint_cycle", "type": "int"}
       },
-      "ignored": {
-        "lens_spec": "镜头型号目前不进我方事实层：选型归工艺，判据不用它；S2 报出来是提醒，不是缺陷"
-      }
+      "ignored": {},
+      "note": "2026-12-04 把 lens_spec 从 ignored 移进 fields（→ lens_model）：原理由是「选型归工艺，判据不用它」，但 FACT_KEYS 里一直有 lens_model、devices 表也一直在记、事实层一直在版本化它。声明不消费而实际消费，就是 S2 那条「声明与实现不一致」的活样本；声明跟着实现走，或者实现停下来，不能两边都留着。"
     },
     "biz_defect_record": {
       "source": "postgresql://localhost:5432/fde_client (public.biz_defect_record)",

@@ -137,5 +137,71 @@ class HygieneTest(unittest.TestCase):
         self.assertTrue(res["hard"])
 
 
+class LayerBoundaryTest(unittest.TestCase):
+    """判据 5：`app/graph/` 不许直连数据库。
+
+    这一类的反证比前三类更要紧：判据用 AST 而不是关键词，所以"注释里的 psycopg
+    不算"必须被钉住——否则下一个人把 AST 换回 grep，`app/graph/` 现存那 4 处注释
+    会立刻造出 4 条假红，而这道理会被逼成"反正一直红"。
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel: str, body: str) -> None:
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+
+    def scan(self, rels):
+        return hyg.scan_layer_boundary(self.root, rels)
+
+    def test_execute_call_is_caught(self):
+        self.write("fde-diagnosis-agent/app/graph/x.py",
+                   "def f(cur):\n    cur.execute('select 1')\n")
+        hits, n = self.scan(["fde-diagnosis-agent/app/graph/x.py"])
+        self.assertEqual(n, 1)
+        self.assertEqual(len(hits), 1)
+        self.assertIn("execute", hits[0])
+
+    def test_driver_import_is_caught(self):
+        self.write("fde-diagnosis-agent/app/graph/y.py", "import psycopg\n")
+        hits, _ = self.scan(["fde-diagnosis-agent/app/graph/y.py"])
+        self.assertEqual(len(hits), 1)
+        self.assertIn("psycopg", hits[0])
+
+    def test_from_import_is_caught(self):
+        self.write("fde-diagnosis-agent/app/graph/z.py",
+                   "from psycopg.rows import dict_row\n")
+        hits, _ = self.scan(["fde-diagnosis-agent/app/graph/z.py"])
+        self.assertEqual(len(hits), 1)
+
+    def test_comment_and_string_are_not_caught(self):
+        # 现实里 app/graph/ 有 4 处 psycopg 全在注释里，这条判据能存在全靠这一点
+        self.write("fde-diagnosis-agent/app/graph/a.py",
+                   "# 这里不碰 psycopg，SQL 也不写\n"
+                   "NOTE = 'SELECT * FROM devices'\n")
+        hits, _ = self.scan(["fde-diagnosis-agent/app/graph/a.py"])
+        self.assertEqual(hits, [])
+
+    def test_outside_layer_is_not_scanned(self):
+        # 工具层写 SQL 是它的职责，不在判据范围
+        self.write("fde-diagnosis-agent/app/tools/x.py", "import psycopg\n")
+        hits, n = self.scan(["fde-diagnosis-agent/app/tools/x.py"])
+        self.assertEqual((hits, n), ([], 0))
+
+    def test_hygiene_degrades_when_layer_missing(self):
+        # 路径标记失效时必须降级成"未看守"，不能报干净
+        (self.root / ".gitignore").write_text("venv/\n__pycache__/\n.env\n*.pyc\n",
+                                              encoding="utf-8")
+        res = hyg.hygiene(self.root, files=[".gitignore", "other/x.py"])
+        self.assertTrue(res["partial"])
+        self.assertEqual(res["layer_files"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,60 @@
+{
+  "reference": {
+    "dsn": "fde_rag",
+    "table": "defect_logs",
+    "time_column": "ts",
+    "why": "Agent 实际读的缺陷表。它的时间跨度就是「这个世界现在几点」——别的表落在它里面，才算同一个世界的事实。"
+  },
+  "tables": [
+    {
+      "id": "client.defect_record",
+      "dsn": "fde_client",
+      "table": "biz_defect_record",
+      "time_column": "captured_at",
+      "why": "MES 源端缺陷明细。它是 defect_logs 的上游，两边时段必须重叠，否则「源端对不对」没有意义。"
+    },
+    {
+      "id": "client.alarm",
+      "dsn": "fde_client",
+      "table": "biz_alarm",
+      "time_column": "raised_at",
+      "why": "告警是设备诊断的常见入口，时段错位会让 agent 拿「半年前已静默的告警」回答今天的问题。"
+    },
+    {
+      "id": "client.work_order",
+      "dsn": "fde_client",
+      "table": "biz_work_order",
+      "time_column": "opened_at",
+      "why": "工单是 W 组用例的答案来源，时段错位会让「这周有几张工单」变成一个跨越半年的答案。"
+    },
+    {
+      "id": "rag.calibration",
+      "dsn": "fde_rag",
+      "table": "calibrations",
+      "time_column": "ts",
+      "why": "标定漂移是 M1/H3 的判据来源，必须与缺陷数据同时段，否则漂移结论对不上当日图像。"
+    }
+  ],
+  "excluded": [
+    {
+      "table": "fde_client.md_station",
+      "why": "工位主数据。它是字典，没有业务发生时间；判它等于判「字典是哪天写的」，没有意义。"
+    },
+    {
+      "table": "fde_client.md_device",
+      "why": "设备台账。安装日期是资产属性，不是事件时间；它随时间不动，不能用事件窗口衡量。"
+    },
+    {
+      "table": "fde_rag.alarms",
+      "why": "告警码字典（code/meaning/common_cause/severity），没有时间列；它只描述「这个码是什么意思」。"
+    },
+    {
+      "table": "fde_rag.devices",
+      "why": "消费面设备台账，同 md_device：资产属性而非事件。它的正确性由 device_projection 守。"
+    },
+    {
+      "table": "fde_rag.light_usage",
+      "why": "列里的 last_replaced_at 是「这盏灯哪天换的」，属资产属性，不是事件流。判它是否落在事件窗口内，等于要求所有灯都在最近两周换过——那是把资产状态误当事件时序。它和 cumulative_hours 的一致性该由寿命判据管，不由本节管。"
+    }
+  ]
+}

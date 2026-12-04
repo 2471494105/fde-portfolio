@@ -64,6 +64,7 @@ from app.ds import field_checks as fc            # noqa: E402
 from app.ds import runlog                        # noqa: E402
 from app.ds import source_schema as ss           # noqa: E402
 from app.ds import station_contract as sc        # noqa: E402
+from app.ds import gate_states as gstate          # noqa: E402
 from app.ds import status_policy as sp           # noqa: E402
 from app.ds import value_domain as vd            # noqa: E402
 from app.ds.display import DisplayProjection, DisplayProjectionError   # noqa: E402
@@ -2406,6 +2407,21 @@ def judge_device_station(dev_rows, log_rows):
 
     口径边界：只比字符串相等，不做别名归一。之所以不做，是因为别名映射本身
     就是待办（工位表的映射还没定案），判据若先替它猜，红绿都会失去含义。
+
+    2026-12-04 补的前提自检
+    -----------------------
+    上面那段「同一台设备不会同时装在两个工位」是**假设**，不是事实。实测
+    `defect_logs` 里 CX-101/102/103 各横跨 1/2/3 号三个工位、CX-104/105 各横跨
+    两个，分布均匀——这是「一台相机检测流转过来的多个工位」的业务建模，不是脏数据。
+    假设一破，本判据的红就不再是「数据违规」，而是「我们的模型错了」。
+
+    代价是 608 行红（= 1000 − 392，台账覆盖的那部分），且永远不会绿。所以先自检：
+    被检查的设备里，若**过半**在日志中横跨 ≥2 个工位，就判 `precondition_broken`
+    并拒跑（exit 3），不出红绿。
+
+    阈值依据：50% 是「过半即为规则、少数才是例外」的分界，不是统计估计；它只回答
+    「这还算例外吗」。失效条件：设备总数少于 3 台时该比例没有意义，改为逐台看
+    ——当前 5 台不触发这条，但换到小样本客户会，届时要重定。
     """
     installed = {r["device_id"]: (r["station"] or "").strip() for r in dev_rows}
     seen = {}
@@ -2414,6 +2430,17 @@ def judge_device_station(dev_rows, log_rows):
         st = (r["station"] or "").strip()
         seen.setdefault(did, {})
         seen[did][st] = seen[did].get(st, 0) + 1
+
+    # 前提自检：一台设备是否真的只对应一个工位。只有同时被台账与日志覆盖的设备
+    # 才参与判断——只在一边出现的机器，证明不了任何一方的粒度。
+    checked = [d for d in installed if seen.get(d)]
+    multi = {d: sorted(s for s in seen[d] if s)
+             for d in checked if len([s for s in seen[d] if s]) > 1}
+    if len(checked) >= 3 and len(multi) * 2 >= len(checked):
+        return {"devices": len(installed), "bad": [], "red_rows": 0, "red_ids": [],
+                "precondition_broken": True,
+                "multi": sorted(multi.items(), key=lambda kv: -len(kv[1])),
+                "checked": len(checked)}
 
     bad = []
     for did in sorted(installed):
@@ -2458,6 +2485,14 @@ def main_device_station(argv: list[str]) -> int:
 
     res = judge_device_station(dev, logs)
     print(f"观测面 devices/defect_logs @ {dsn.rsplit('/', 1)[-1]}，台账 {res['devices']} 台")
+    if res.get("precondition_broken"):
+        print("[refuse ] 前提不成立：本判据假定「一台设备只装在一个工位」")
+        for did, sts in res["multi"]:
+            print(f"            {did}：日志里出现 {len(sts)} 个工位 —— {' / '.join(sts)}")
+        print(f"            {len(res['multi'])}/{res['checked']} 台设备横跨多工位（已过半）。"
+              f"此时再判「日志工位 ⊆ 台账工位」，红的不是数据，是我们的模型。")
+        print("            本节不出红绿；要判就先把粒度重定（见 DOC-139 / 待办总表）。")
+        return 3
     status = "fail" if res["bad"] else "ok"
     if not res["bad"]:
         print("[ok     ] 设备工位一致：缺陷记录里的工位都落在台账工位内")
@@ -4052,6 +4087,252 @@ def main_facts(argv=None) -> int:
 
 
 # ============================================================================
+# 节 time_alignment：这些表记的是不是同一个世界的事实
+#
+#   为什么补这一节
+#   --------------
+#   `defect_fields` 判单表字段、`ref_integrity` 判外键、`ds_parity` 判结构、
+#   `device_projection` 判投影——十四节里没有一节问过：这些表记的是不是同一段时间。
+#   实测五张业务表的时间区间互不重叠（2026-01 到 2026-12，各占一个月），而所有
+#   判据都在单表内自洽，于是「数据换代」可以发生而无人察觉。T2 那条陷阱题就是
+#   这么被绊倒的（DOC-139）：四轴里没有数据轴，本节补的不是轴，是「轴该不该信」
+#   的前置问题。
+#
+#   口径：集合论，不是统计学
+#   ------------------------
+#   参考线取「Agent 实际读的那张表」的 [min, max]。被检查的表按**行**算落在窗口
+#   内的比例，不看它自己的 min/max——一条 2027 年的脏值会把区间拉长，按区间比就
+#   会误判成「重叠」；按行比，离群值只影响它自己那一行。
+#
+#   四态（借 dbt freshness 的 warn/error 双档结构，但不抄它的阈值语义）：
+#     aligned    全部行落在参考窗口内   → 绿
+#     partial    部分行落在窗口内       → 黄（warn），不阻断
+#     disjoint   没有一行落在窗口内     → 红
+#     unmeasured 表空或取不到           → 不判红，但必须报出来（不是绿）
+#
+#   为什么不用时间阈值
+#   ------------------
+#   dbt 的 `warn_after` / `error_after` 判「最新数据距今多久」，是绝对时间；
+#   本节判「两张表是否同处一个时段」，是集合包含。0 交集就是 0，不需要人拍
+#   一个「相隔多少天算错」的数——拍出来的每个数都要交代依据，而这条本来有唯一解。
+#
+#   排除必须显式（同 dbt `freshness: null`）
+#   ----------------------------------------
+#   `excluded` 里的表必须写 `why`，写了才放行。没登记的表不检查——登记表即白名单，
+#   避免「忘了登记」被误当成「通过了」。
+# ============================================================================
+
+TIME_ALIGNMENT_PATH = ROOT / "data" / "mapping" / "time_alignment.json"
+
+# 判据只读：fde_client 走 ro_reader（与多数节同口径）；fde_rag 没有只读账号，
+# 沿用本节族既有做法（device_station / device_projection 都直连 postgres）。
+DSN_TIME_CLIENT = os.getenv(
+    "FDE_CLIENT_RO_DSN",
+    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
+)
+DSN_TIME_RAG = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_BY_KIND = {"fde_client": DSN_TIME_CLIENT, "fde_rag": DSN_TIME_RAG}
+
+# 表名/列名来自本地登记表，仍做一次标识符校验：这条 SQL 是拼出来的，配置一旦
+# 被误改成带分号或空格的字符串，宁可当场拒跑，也不要执行半条语句。
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+
+
+def _ident(v: str, what: str) -> str:
+    if not _IDENT.match(v or ""):
+        raise ValueError(f"{what} 不是合法标识符：{v!r}")
+    return v
+
+
+def load_time_alignment(path: Path = TIME_ALIGNMENT_PATH) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_time_registry(registry: dict) -> list[str]:
+    """登记表自身成立吗。坏了就没有结论，不许降级成绿。"""
+    problems: list[str] = []
+    ref = registry.get("reference") or {}
+    for f in ("dsn", "table", "time_column", "why"):
+        if not ref.get(f):
+            problems.append(f"reference 缺 {f}：没有参考线就无从对齐")
+    if ref.get("dsn") and ref["dsn"] not in DSN_BY_KIND:
+        problems.append(f"reference.dsn={ref['dsn']!r} 不在已知库 {sorted(DSN_BY_KIND)} 里")
+
+    for i, t in enumerate(registry.get("tables") or []):
+        for f in ("id", "dsn", "table", "time_column", "why"):
+            if not t.get(f):
+                problems.append(f"tables[{i}] 缺 {f}")
+        if t.get("dsn") and t["dsn"] not in DSN_BY_KIND:
+            problems.append(f"tables[{i}].dsn={t['dsn']!r} 不在已知库里")
+
+    for i, e in enumerate(registry.get("excluded") or []):
+        if not e.get("table"):
+            problems.append(f"excluded[{i}] 缺 table")
+        if not (e.get("why") or "").strip():
+            problems.append(f"excluded[{i}]（{e.get('table')}）没写 why："
+                            f"显式排除必须说清理由，否则就是悄悄不查")
+    return problems
+
+
+def judge_time_alignment(ref_window, measurements: list[dict]) -> list[dict]:
+    """纯函数：给定参考窗口与每表 (total, in_window)，返回四态。
+
+    `in_window` 为 None 表示这一行没测成（表不存在/取数失败），与 total=0 分开：
+    空表是「没有事实」，取不到是「不知道有没有事实」，两者都不许算绿。
+    """
+    lo, hi = ref_window
+    out = []
+    for m in measurements:
+        total, hit = m.get("total"), m.get("in_window")
+        if hit is None:
+            state = "unmeasured"
+        elif not total:
+            state = "unmeasured"
+        elif hit == total:
+            state = "aligned"
+        elif hit == 0:
+            state = "disjoint"
+        else:
+            state = "partial"
+        out.append({**m, "state": state,
+                    "ratio": (hit / total) if total else None,
+                    "window": [lo.isoformat(), hi.isoformat()]})
+    return out
+
+
+def _measure(dsn: str, table: str, col: str, lo, hi) -> tuple[int, int]:
+    import psycopg
+
+    table = _ident(table, "table")
+    col = _ident(col, "time_column")
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT count(*), count(*) FILTER (WHERE {col} BETWEEN %s AND %s) FROM {table}",
+            (lo, hi),
+        )
+        total, hit = cur.fetchone()
+    return int(total or 0), int(hit or 0)
+
+
+def main_time_alignment(argv: list[str]) -> int:
+    json_out, record_run = None, True
+    for a in argv:
+        if a.startswith("--json="):
+            json_out = a.split("=", 1)[1]
+        elif a == "--no-record":
+            record_run = False
+        else:
+            print(f"未知参数 {a!r}", file=sys.stderr)
+            return 2
+
+    t0 = time.perf_counter()
+    registry = load_time_alignment()
+    reg_problems = check_time_registry(registry)
+    if reg_problems:
+        print("[fail   ] 登记表自洽")
+        for p in reg_problems:
+            print(f"          - {p}")
+        print("[!] 登记表不成立，后面的结论不作数")
+        return 1
+
+    ref = registry["reference"]
+    try:
+        ref_total, ref_lo, ref_hi = _window_of(DSN_BY_KIND[ref["dsn"]],
+                                               ref["table"], ref["time_column"])
+    except Exception as e:
+        print(f"[error] 参考线取不到（{ref['dsn']}.{ref['table']}）：{type(e).__name__}: {e}",
+              file=sys.stderr)
+        return 2
+    if not ref_total or ref_lo is None:
+        print(f"[error] 参考线 {ref['table']} 没有行，无法定义「现在」",
+              file=sys.stderr)
+        return 2
+
+    print(f"参考线 {ref['dsn']}.{ref['table']}[{ref['time_column']}] "
+          f"{ref_lo.date()} → {ref_hi.date()}（{ref_total} 行）")
+
+    measurements = []
+    for t in registry["tables"]:
+        item = {"id": t["id"], "table": f"{t['dsn']}.{t['table']}", "total": None,
+                "in_window": None}
+        try:
+            item["total"], item["in_window"] = _measure(
+                DSN_BY_KIND[t["dsn"]], t["table"], t["time_column"], ref_lo, ref_hi)
+        except Exception as e:
+            item["error"] = f"{type(e).__name__}: {e}"
+        measurements.append(item)
+
+    rows = judge_time_alignment((ref_lo, ref_hi), measurements)
+
+    label = {"aligned": "ok     ", "partial": "warn   ",
+             "disjoint": "fail   ", "unmeasured": "unmeasured"}
+    for r in rows:
+        if r["state"] == "unmeasured":
+            why = r.get("error") or "表里没有行"
+            print(f"[{label[r['state']]:10s}] {r['id']:22s} {r['table']} —— {why}")
+            continue
+        print(f"[{label[r['state']]:10s}] {r['id']:22s} {r['table']} "
+              f"{r['in_window']}/{r['total']} 行落在参考窗口内"
+              f"（{r['ratio']:.1%}）")
+
+    excluded = [e["table"] for e in registry.get("excluded") or []]
+    if excluded:
+        print(f"[跳过] 显式排除 {len(excluded)} 张：{', '.join(excluded)}（理由见登记表）")
+
+    disjoint = [r["id"] for r in rows if r["state"] == "disjoint"]
+    partial = [r["id"] for r in rows if r["state"] == "partial"]
+    unmeasured = [r["id"] for r in rows if r["state"] == "unmeasured"]
+    status = "fail" if disjoint else ("warn" if partial else "ok")
+    red_rows = sum(r["total"] - r["in_window"] for r in rows
+                   if r["state"] in ("disjoint", "partial"))
+
+    print(f"[{label.get(status, status):10s}] 时间对齐："
+          f"{len(rows) - len(disjoint) - len(partial) - len(unmeasured)} 张对齐 / "
+          f"{len(partial)} 张部分 / {len(disjoint)} 张错位 / {len(unmeasured)} 张没测成")
+    if disjoint:
+        print(f"           错位的表与参考线没有一行重叠：「源端和消费面不是同一段时间的数据」")
+
+    if json_out:
+        summary = {"reference": {"table": f"{ref['dsn']}.{ref['table']}",
+                                 "window": [ref_lo.isoformat(), ref_hi.isoformat()],
+                                 "rows": ref_total},
+                   "tables": rows, "status": status,
+                   "red_rows": red_rows, "red_ids": disjoint + partial,
+                   "excluded": registry.get("excluded") or []}
+        out = Path(json_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(summary, ensure_ascii=False, indent=2, default=str),
+                       encoding="utf-8")
+        print(f"json → {out}")
+
+    if record_run:
+        duration_ms = int((time.perf_counter() - t0) * 1000)
+        details = {"red_metric": "rows_outside_window", "red_ids": disjoint + partial,
+                   "states": {r["id"]: r["state"] for r in rows},
+                   "window": [ref_lo.isoformat(), ref_hi.isoformat()]}
+        try:
+            run_id = runlog.record("time_alignment", status, red_rows, duration_ms,
+                                   dataset=f"{ref['dsn']} @ {ref['table']}",
+                                   details=details)
+            print(f"运行台账 → run_id={run_id}（{status}，{duration_ms} ms）")
+        except Exception as e:
+            print(f"[warn] 运行台账没写进去：{type(e).__name__}: {e}", file=sys.stderr)
+
+    return 0 if status in ("ok", "warn") else 1
+
+
+def _window_of(dsn: str, table: str, col: str):
+    import psycopg
+
+    table = _ident(table, "table")
+    col = _ident(col, "time_column")
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*), min({col}), max({col}) FROM {table}")
+        total, lo, hi = cur.fetchone()
+    return int(total or 0), lo, hi
+
+
+# ============================================================================
 # 分发层：0 全过 / 1 有节红 / 2 有节没测成 / 3 有节拒跑
 # ============================================================================
 
@@ -4070,6 +4351,7 @@ SECTIONS = (
     "device_projection",
     "db_floor",
     "facts",
+    "time_alignment",
 )
 
 RUNNERS = {
@@ -4087,6 +4369,7 @@ RUNNERS = {
     "device_projection": main_device_projection,
     "db_floor": main_db_floor,
     "facts": main_facts,
+    "time_alignment": main_time_alignment,
 }
 
 
@@ -4129,13 +4412,41 @@ def main(argv=None) -> int:
     red = [k for k, v in codes.items() if v == 1]
     unrun = [k for k, v in codes.items() if v == 2]
     refused = [k for k, v in codes.items() if v == 3]
+
+    # 单跑一节时不做四态分类。分类回答的是「这一轮整体该不该阻断」，不是
+    # 「这一节红不红」；观测员（check_gate_coverage）拿的正是单节退出码，
+    # 在这里改口径等于让它瞎掉——2026-12-04 第一次跑就撞到了：5 节全变空观测。
+    # 输出格式也一个字不加：解析 stdout 的消费者不止一处。
+    if only is not None:
+        return codes.get(only) or 0
+
     print()
     print(
         f"{len(todo)} 节合计：{len(codes)} 节跑了 / {len(red)} 节红 / "
         f"{len(unrun)} 节未测成 / {len(refused)} 节拒跑"
     )
+
+    # 红不是同一种红：permanent（样本设计如此）与 fixable（未到期）只警告，
+    # overdue（说好要修却没修）与 unregistered（没登记）才阻断。登记表在
+    # data/mapping/gate_states.json；没有登记表等于没有任何豁免。
+    grouped = gstate.classify(red, gstate.load(), date.today())
     if red:
-        print("!! 有违反：" + ", ".join(red))
+        print(f"红分四态：permanent {len(grouped['permanent'])} / "
+              f"fixable {len(grouped['fixable'])} / overdue {len(grouped['overdue'])} / "
+              f"unregistered {len(grouped['unregistered'])}")
+        for g in grouped["permanent"]:
+            print(f"  · {g['section']:18s} permanent    {g['why']}")
+        for g in grouped["fixable"]:
+            print(f"  · {g['section']:18s} fixable      到期 {g['due']} —— {g['why']}")
+        for g in grouped["overdue"]:
+            print(f"  ! {g['section']:18s} overdue      逾期 {g['days']} 天"
+                  f"（{g['due']}）—— {g['why']}")
+        for g in grouped["unregistered"]:
+            print(f"  ! {g['section']:18s} unregistered —— {g['why']}")
+
+    block = gstate.blocking(grouped)
+    if block:
+        print("!! 阻断（overdue 或 unregistered）：" + ", ".join(block))
         return 1
     if unrun:
         print("!! 未测成（不是绿，也不是红）：" + ", ".join(unrun))
@@ -4143,6 +4454,8 @@ def main(argv=None) -> int:
     if refused:
         print("!! 拒跑（本节明确不给结论）：" + ", ".join(refused))
         return 3
+    if red:
+        print("基线红已登记，本轮无新增信号。")
     print("全部通过。")
     return 0
 

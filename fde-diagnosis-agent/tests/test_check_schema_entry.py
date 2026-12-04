@@ -52,7 +52,7 @@ class EntryAggregation(unittest.TestCase):
             check_schema.RUNNERS[name] = _fake(code)
 
     def test_section_count(self):
-        self.assertEqual(len(check_schema.SECTIONS), 14)
+        self.assertEqual(len(check_schema.SECTIONS), 15)
         self.assertEqual(set(check_schema.SECTIONS), set(check_schema.RUNNERS))
 
     def test_all_green_is_zero(self):

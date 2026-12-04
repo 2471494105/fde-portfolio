@@ -1,0 +1,33 @@
+{
+  "note": "红分四态：permanent（样本设计如此，只警告）/ fixable（可修，带 due）/ overdue（过了期）/ unregistered（没登记＝真信号）。登记只对『已经红了的节』生效；绿的节不需要登记。",
+  "states": {
+    "ref_integrity": {
+      "state": "fixable",
+      "why": "biz_defect_record 里 rec_id=9001 的 equip_no 在 md_device 中不存在，是一条越界外键，一条 UPDATE 可修。",
+      "owner": "数据",
+      "due": "2026-12-10"
+    },
+    "defect_fields": {
+      "state": "permanent",
+      "why": "150% 置信度、-10、2027 未来时间、空串批次是刻意保留的污染样本：判据需要有东西可判。清掉它们等于把这条判据的靶子拿走了。",
+      "since": "2026-12-04"
+    },
+    "station_contract": {
+      "state": "fixable",
+      "why": "biz_work_order.station_id / prod_line 与 biz_defect_record 的同名列都建好了但整列全空（60+302 行），等产线补录或由源端重导。",
+      "owner": "产线计划员",
+      "due": "2026-12-15"
+    },
+    "alarm_ack": {
+      "state": "permanent",
+      "why": "biz_alarm 120 条全落在 2026-06-01 至 06-20，是一份静态历史快照；其中 40 条未回执/未清除，但快照不会自己闭环，这条闸在该数据集上恒红。真正的信号应由 time_alignment 承担。",
+      "since": "2026-12-04"
+    },
+    "time_alignment": {
+      "state": "fixable",
+      "why": "三张源端业务表（工单 1 月、缺陷 4 月、告警 6 月）与消费面（11-18 至 12-01）完全不重叠，是分五批造样本留下的欠账。要么统一重造，要么在登记表里显式排除并说明。",
+      "owner": "数据",
+      "due": "2026-12-20"
+    }
+  }
+}

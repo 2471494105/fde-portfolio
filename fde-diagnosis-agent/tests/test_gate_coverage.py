@@ -292,9 +292,9 @@ class ObserverTest(unittest.TestCase):
                 self.assertTrue(str(spec["observer"].get("why") or "").strip())
                 self.assertIn("consumer", spec["observer"],
                               "要写清这条红最终由谁消费；没人接就写 null，那是待做项不是通过")
-        self.assertEqual(seen, 5,
-                         "观测员是五条：ref_integrity / defect_fields / alarm_ack / "
-                         "station_contract / device_station")
+        self.assertEqual(seen, 6,
+                         "观测员是六条：ref_integrity / defect_fields / alarm_ack / "
+                         "station_contract / device_station / time_alignment")
 
 
 class ObserverIdentityTest(unittest.TestCase):

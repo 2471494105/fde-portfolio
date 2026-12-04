@@ -1,296 +1,310 @@
 {
-  "_note": "每个闸节到底依赖什么环境。这张表是『绿的分母』的唯一来源：不知道一节跑在哪个库上，它的绿就没有意义。requires 里的 pg:<db> 指必须能连上那个库，http:8010 指必须起本地服务。evidence=measured 表示这一条有运行时证据（该节自己的输出里打印了目标库），inferred 表示按代码里的库名字面量推断、尚未逐条实测。",
-  "_version": 1,
-  "_generated": "2026-12-03",
-  "_observer_note": "kind=observer 表示这一节判的是「客户数据里有哪些问题」，不是「我们自己的系统对不对」。它红了是产品产出：app/ds/issues.py 把同一个 check_id 翻成客户问题单（owner / first_step / targets），车间照着几行改。所以它不能按守门员的绿红计分——修绿了，客户问题单就凭空消失。check_gate_coverage.py 对这类节按 observer.expect 判：expect=red 时看到问题记 observed（绿），看不到记 observed_empty（红：要么数据被改了，要么观测器瞎了）。判据本体的退出码一个字不改，issues.py 照旧读到 fail。consumer 写这条红最终由谁消费；写 null 表示「没人接」——这不是通过，是待做项。",
-  "gates": {
-    "schema": {
-      "script": "scripts/check_schema.py",
-      "sections": {
-        "seed_coverage": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "读 data/seed 与文档，不连库"
-        },
-        "data_contract": {
-          "requires": [
-            "pg:fde_sandbox"
-          ],
-          "evidence": "measured",
-          "why": "输出首行『目标库：fde_sandbox』"
-        },
-        "source_schema": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "读 data/sandbox/from_client/ 的 CSV 表头（client_a_*.json 的 source_path 指向那里）"
-        },
-        "source_values": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "读 csv 值域，不连库"
-        },
-        "ref_integrity": {
-          "requires": [
-            "pg:fde_client"
-          ],
-          "evidence": "measured",
-          "why": "引用一致性查的是客户库 biz_defect_record",
-          "kind": "observer",
-          "observer": {
-            "expect": "red",
-            "consumer": null,
-            "why": "客户库里 1 行指向不存在的设备（biz_defect_record#9001 → CX-999），是 mock-mes/sql/007_biz_seed.sql 写死的场景，同时是 verify_ref_integrity.py R1 的正向根因证据。但它没有客户问题单出口——issues.py 的 CATALOG 里没有 ref_integrity 条目，这是待做项，不是已处理。"
-          }
-        },
-        "defect_fields": {
-          "requires": [
-            "pg:fde_client"
-          ],
-          "evidence": "measured",
-          "why": "302 行缺陷单在客户库",
-          "kind": "observer",
-          "observer": {
-            "expect": "red",
-            "consumer": "app/ds/issues.py#defect_fields",
-            "why": "5 行脏值（rec_id 4/5/6/8/10）是 007_biz_seed.sql 逐字照抄 defect_records.csv 的，为 T6 同一事实走库与走 CSV 逐行对账而留。issues.py sort_no=20 把它报给质量工程师，所以这里红了才是产出。"
-          }
-        },
-        "station_contract": {
-          "requires": [
-            "pg:fde_client"
-          ],
-          "evidence": "measured",
-          "why": "工单/缺陷单工位叫法冲突，两类行都在客户库",
-          "kind": "observer",
-          "observer": {
-            "expect": "red",
-            "consumer": "app/ds/issues.py#station_identity",
-            "why": "60 张工单与 302 条缺陷都没有 prod_line，是客户库种子里真实的字段缺口；issues.py sort_no=10 的 station_identity 工单就是拿这批编号开的整改单，所以这里红了才是产出。判据本身不看设备台账反推，只查 md_station 字典。"
-          }
-        },
-        "status_policy": {
-          "requires": [
-            "pg:fde_rag"
-          ],
-          "evidence": "inferred",
-          "why": "状态登记册与库内状态比对"
-        },
-        "freshness": {
-          "requires": [
-            "pg:fde_client"
-          ],
-          "evidence": "inferred",
-          "why": "新鲜度看的是客户库的时间戳"
-        },
-        "alarm_ack": {
-          "requires": [
-            "pg:fde_client"
-          ],
-          "evidence": "measured",
-          "why": "输出『biz_alarm @ fde_client，120 行』",
-          "kind": "observer",
-          "observer": {
-            "expect": "red",
-            "consumer": "app/ds/issues.py#alarm_ack",
-            "why": "120 行里 40 行未闭环，是 007_biz_seed.sql 的 CASE WHEN i % 3 = 0 THEN NULL 逐行算出来的，不是脏也不是注入残留。issues.py sort_no=25 把它报给值班人。"
-          }
-        },
-        "device_station": {
-          "requires": [
-            "pg:fde_rag"
-          ],
-          "evidence": "measured",
-          "why": "输出『devices/defect_logs @ fde_rag，台账 5 台』；两张表都在主库",
-          "kind": "observer",
-          "observer": {
-            "expect": "red",
-            "consumer": null,
-            "why": "608 行是 defect_logs 里每台设备被记在 2–3 个工位造成的（CX-101/102/103 各 3 个、CX-104/105 各 2 个），是客户侧记录粒度的真实形状，不是注入残留。现有 9 个问题类目没有承接它的：最接近的 station_identity（sort_no=10）承接的是『工位叫法与字典对不上』，不是『一台设备跨多工位』。consumer 记 null 是待办，不是已处理。"
-          }
-        },
-        "device_projection": {
-      "requires": [
-        "pg:fde_rag"
-      ],
-      "evidence": "measured",
-      "why": "输出『消费面 devices 5 台 / 中间层 stg.devices 48 台』；devices 与 stg.devices 都在主库"
+ "_note": "每个闸节到底依赖什么环境。这张表是『绿的分母』的唯一来源：不知道一节跑在哪个库上，它的绿就没有意义。requires 里的 pg:<db> 指必须能连上那个库，http:8010 指必须起本地服务。evidence=measured 表示这一条有运行时证据（该节自己的输出里打印了目标库），inferred 表示按代码里的库名字面量推断、尚未逐条实测。",
+ "_version": 1,
+ "_generated": "2026-12-03",
+ "_observer_note": "kind=observer 表示这一节判的是「客户数据里有哪些问题」，不是「我们自己的系统对不对」。它红了是产品产出：app/ds/issues.py 把同一个 check_id 翻成客户问题单（owner / first_step / targets），车间照着几行改。所以它不能按守门员的绿红计分——修绿了，客户问题单就凭空消失。check_gate_coverage.py 对这类节按 observer.expect 判：expect=red 时看到问题记 observed（绿），看不到记 observed_empty（红：要么数据被改了，要么观测器瞎了）。判据本体的退出码一个字不改，issues.py 照旧读到 fail。consumer 写这条红最终由谁消费；写 null 表示「没人接」——这不是通过，是待做项。",
+ "gates": {
+  "schema": {
+   "script": "scripts/check_schema.py",
+   "sections": {
+    "seed_coverage": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "读 data/seed 与文档，不连库"
+    },
+    "data_contract": {
+     "requires": [
+      "pg:fde_sandbox"
+     ],
+     "evidence": "measured",
+     "why": "输出首行『目标库：fde_sandbox』"
+    },
+    "source_schema": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "读 data/sandbox/from_client/ 的 CSV 表头（client_a_*.json 的 source_path 指向那里）"
+    },
+    "source_values": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "读 csv 值域，不连库"
+    },
+    "ref_integrity": {
+     "requires": [
+      "pg:fde_client"
+     ],
+     "evidence": "measured",
+     "why": "引用一致性查的是客户库 biz_defect_record",
+     "kind": "observer",
+     "observer": {
+      "expect": "red",
+      "consumer": null,
+      "why": "客户库里 1 行指向不存在的设备（biz_defect_record#9001 → CX-999），是 mock-mes/sql/007_biz_seed.sql 写死的场景，同时是 verify_ref_integrity.py R1 的正向根因证据。但它没有客户问题单出口——issues.py 的 CATALOG 里没有 ref_integrity 条目，这是待做项，不是已处理。"
+     }
+    },
+    "defect_fields": {
+     "requires": [
+      "pg:fde_client"
+     ],
+     "evidence": "measured",
+     "why": "302 行缺陷单在客户库",
+     "kind": "observer",
+     "observer": {
+      "expect": "red",
+      "consumer": "app/ds/issues.py#defect_fields",
+      "why": "5 行脏值（rec_id 4/5/6/8/10）是 007_biz_seed.sql 逐字照抄 defect_records.csv 的，为 T6 同一事实走库与走 CSV 逐行对账而留。issues.py sort_no=20 把它报给质量工程师，所以这里红了才是产出。"
+     }
+    },
+    "station_contract": {
+     "requires": [
+      "pg:fde_client"
+     ],
+     "evidence": "measured",
+     "why": "工单/缺陷单工位叫法冲突，两类行都在客户库",
+     "kind": "observer",
+     "observer": {
+      "expect": "red",
+      "consumer": "app/ds/issues.py#station_identity",
+      "why": "60 张工单与 302 条缺陷都没有 prod_line，是客户库种子里真实的字段缺口；issues.py sort_no=10 的 station_identity 工单就是拿这批编号开的整改单，所以这里红了才是产出。判据本身不看设备台账反推，只查 md_station 字典。"
+     }
+    },
+    "status_policy": {
+     "requires": [
+      "pg:fde_rag"
+     ],
+     "evidence": "inferred",
+     "why": "状态登记册与库内状态比对"
+    },
+    "freshness": {
+     "requires": [
+      "pg:fde_client"
+     ],
+     "evidence": "inferred",
+     "why": "新鲜度看的是客户库的时间戳"
+    },
+    "alarm_ack": {
+     "requires": [
+      "pg:fde_client"
+     ],
+     "evidence": "measured",
+     "why": "输出『biz_alarm @ fde_client，120 行』",
+     "kind": "observer",
+     "observer": {
+      "expect": "red",
+      "consumer": "app/ds/issues.py#alarm_ack",
+      "why": "120 行里 40 行未闭环，是 007_biz_seed.sql 的 CASE WHEN i % 3 = 0 THEN NULL 逐行算出来的，不是脏也不是注入残留。issues.py sort_no=25 把它报给值班人。"
+     }
+    },
+    "device_station": {
+     "requires": [
+      "pg:fde_rag"
+     ],
+     "evidence": "measured",
+     "why": "输出『devices/defect_logs @ fde_rag，台账 5 台』；两张表都在主库",
+     "kind": "observer",
+     "observer": {
+      "expect": "red",
+      "consumer": null,
+      "why": "608 行是 defect_logs 里每台设备被记在 2–3 个工位造成的（CX-101/102/103 各 3 个、CX-104/105 各 2 个），是客户侧记录粒度的真实形状，不是注入残留。现有 9 个问题类目没有承接它的：最接近的 station_identity（sort_no=10）承接的是『工位叫法与字典对不上』，不是『一台设备跨多工位』。consumer 记 null 是待办，不是已处理。"
+     }
+    },
+    "device_projection": {
+     "requires": [
+      "pg:fde_rag"
+     ],
+     "evidence": "measured",
+     "why": "输出『消费面 devices 5 台 / 中间层 stg.devices 48 台』；devices 与 stg.devices 都在主库"
     },
     "db_floor": {
-          "requires": [
-            "pg:fde_sandbox"
-          ],
-          "evidence": "measured",
-          "why": "输出首行『目标库：fde_sandbox』；14 条变异探针写的是沙箱"
-        },
-        "facts": {
-          "requires": [
-            "pg:fde_sandbox",
-            "pg:fde_rag"
-          ],
-          "evidence": "measured",
-          "why": "沙箱重置会写 facts，同一条判据还要对主库只读核对"
-        }
-      }
+     "requires": [
+      "pg:fde_sandbox"
+     ],
+     "evidence": "measured",
+     "why": "输出首行『目标库：fde_sandbox』；14 条变异探针写的是沙箱"
     },
-    "eval": {
-      "script": "scripts/check_eval.py",
-      "sections": {
-        "graph_topology": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "读图定义，静态解析"
-        },
-        "axis_boundary": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "静态解析 + 夹具"
-        },
-        "state_fields": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "读 state 定义"
-        },
-        "axis_completeness": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "静态解析"
-        },
-        "dual_rulers": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "静态扫描同一用例被两套规则判"
-        },
-        "render_contract": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "渲染层纯函数"
-        },
-        "summary": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "摘要逻辑纯函数"
-        },
-        "criterion_bindings": {
-          "requires": [],
-          "evidence": "inferred",
-          "why": "读报告与判据字面量比对；红在『判据与库脱节』，但它自己不连库"
-        },
-        "criteria_mutants": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "13 个变异体在副本上跑"
-        },
-        "ctx": {
-          "requires": [],
-          "evidence": "measured",
-          "skip_unless": "with_model",
-          "why": "两跑协议：单跑必红，只有 --with-model 才成对；单跑报红是协议的一部分，不是缺陷"
-        },
-        "idempotency": {
-          "requires": [
-            "http:8010"
-          ],
-          "evidence": "measured",
-          "why": "要起服务并打两次同一请求"
-        }
-      }
+    "facts": {
+     "requires": [
+      "pg:fde_sandbox",
+      "pg:fde_rag"
+     ],
+     "evidence": "measured",
+     "why": "沙箱重置会写 facts，同一条判据还要对主库只读核对"
     },
-    "sync": {
-      "script": "scripts/check_sync.py",
-      "sections": {
-        "ds_delete": {
-          "requires": [
-            "pg:fde_sandbox"
-          ],
-          "evidence": "inferred",
-          "why": "删除要传导到 L1，主体是沙箱"
-        },
-        "ds_incremental": {
-          "requires": [
-            "pg:fde_sandbox"
-          ],
-          "evidence": "inferred",
-          "why": "增量同步比对沙箱与主库"
-        },
-        "ds_matrix": {
-          "requires": [
-            "pg:fde_sandbox"
-          ],
-          "evidence": "inferred",
-          "why": "四种进入形态的跨源矩阵"
-        },
-        "ds_parity": {
-          "requires": [
-            "pg:fde_sandbox"
-          ],
-          "evidence": "inferred",
-          "why": "两源逐字段比"
-        }
-      }
-    },
-    "docs": {
-      "script": "scripts/check_docs.py",
-      "sections": {
-        "docs_index": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "只读 md"
-        },
-        "doc_refs": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "只读 md 与源码行号"
-        },
-        "ledger_status": {
-          "requires": [],
-          "evidence": "measured",
-          "why": "读账本与 git log"
-        }
-      },
-      "code_map": {
-        "2": 1,
-        "3": 3
-      },
-      "_code_note": "check_docs 是批 A 的产物，比聚合入口早一代：它用 2 表示红、3 表示没人看守。同号不同义，必须在边界上翻译一次——这正是 CODE_MAP 那条规矩（把红读成『没跑成』= 把坏消息降级成没消息）。"
+    "time_alignment": {
+     "requires": [
+      "pg:fde_client",
+      "pg:fde_rag"
+     ],
+     "evidence": "measured",
+     "why": "参考线取 fde_rag.defect_logs，被检表跨两库（工单/缺陷/告警在 fde_client，标定在 fde_rag），输出首行打印参考线区间",
+     "kind": "observer",
+     "observer": {
+      "expect": "red",
+      "consumer": null,
+      "why": "三张源端业务表与消费面（11-18 至 12-01）零行重叠：工单 1 月、缺陷 4 月、告警 6 月，是分五批造样本留下的时间错位。它第一次把「这些表不属于同一个世界」变成可见事实，红就是它的产出。现有 9 个问题类目没有承接它的，consumer 记 null 是待办。"
+     }
     }
+   }
   },
-  "_unregistered": {
-    "_why": "下面的节在 scripts/ 里存在，但没有被任何聚合入口收编。它们要么是聚合前的旧薄壳（由聚合入口代跑），要么是真的没人看守。这份清单本身就是待办：每一条要么收编、要么删掉、要么写清为什么留着。",
-    "by_aggregate": {
-      "check_schema": [
-        "check_data_contract",
-        "check_db_floor",
-        "check_defect_fields",
-        "check_ref_integrity",
-        "check_seed_coverage",
-        "check_source_schema",
-        "check_source_values",
-        "check_station_contract",
-        "check_status_policy",
-        "check_freshness",
-        "check_facts",
-        "check_alarm_ack"
-      ],
-      "check_eval": [
-        "check_graph_topology",
-        "check_axis_boundary",
-        "check_state_fields",
-        "check_axis_completeness",
-        "check_dual_rulers",
-        "check_render_contract",
-        "check_summary",
-        "check_criterion_bindings",
-        "check_criteria_mutants",
-        "check_ctx",
-        "check_idempotency"
-      ],
-      "check_sync": [
-        "check_ds_delete",
-        "check_ds_incremental",
-        "check_ds_matrix",
-        "check_ds_parity"
-      ]
+  "eval": {
+   "script": "scripts/check_eval.py",
+   "sections": {
+    "graph_topology": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "读图定义，静态解析"
     },
-    "_note": "上表里的名字是聚合前的老文件名，现已薄壳化并转发到聚合入口；此处登记只是为了『看见它们还在』，不代表它们还在被判据层独立调用。"
+    "axis_boundary": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "静态解析 + 夹具"
+    },
+    "state_fields": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "读 state 定义"
+    },
+    "axis_completeness": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "静态解析"
+    },
+    "dual_rulers": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "静态扫描同一用例被两套规则判"
+    },
+    "render_contract": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "渲染层纯函数"
+    },
+    "summary": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "摘要逻辑纯函数"
+    },
+    "criterion_bindings": {
+     "requires": [],
+     "evidence": "inferred",
+     "why": "读报告与判据字面量比对；红在『判据与库脱节』，但它自己不连库"
+    },
+    "criteria_mutants": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "13 个变异体在副本上跑"
+    },
+    "ctx": {
+     "requires": [],
+     "evidence": "measured",
+     "skip_unless": "with_model",
+     "why": "两跑协议：单跑必红，只有 --with-model 才成对；单跑报红是协议的一部分，不是缺陷"
+    },
+    "idempotency": {
+     "requires": [
+      "http:8010"
+     ],
+     "evidence": "measured",
+     "why": "要起服务并打两次同一请求"
+    }
+   }
+  },
+  "sync": {
+   "script": "scripts/check_sync.py",
+   "sections": {
+    "ds_delete": {
+     "requires": [
+      "pg:fde_sandbox"
+     ],
+     "evidence": "inferred",
+     "why": "删除要传导到 L1，主体是沙箱"
+    },
+    "ds_incremental": {
+     "requires": [
+      "pg:fde_sandbox"
+     ],
+     "evidence": "inferred",
+     "why": "增量同步比对沙箱与主库"
+    },
+    "ds_matrix": {
+     "requires": [
+      "pg:fde_sandbox"
+     ],
+     "evidence": "inferred",
+     "why": "四种进入形态的跨源矩阵"
+    },
+    "ds_parity": {
+     "requires": [
+      "pg:fde_sandbox"
+     ],
+     "evidence": "inferred",
+     "why": "两源逐字段比"
+    }
+   }
+  },
+  "docs": {
+   "script": "scripts/check_docs.py",
+   "sections": {
+    "docs_index": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "只读 md"
+    },
+    "doc_refs": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "只读 md 与源码行号"
+    },
+    "ledger_status": {
+     "requires": [],
+     "evidence": "measured",
+     "why": "读账本与 git log"
+    }
+   },
+   "code_map": {
+    "2": 1,
+    "3": 3
+   },
+   "_code_note": "check_docs 是批 A 的产物，比聚合入口早一代：它用 2 表示红、3 表示没人看守。同号不同义，必须在边界上翻译一次——这正是 CODE_MAP 那条规矩（把红读成『没跑成』= 把坏消息降级成没消息）。"
   }
+ },
+ "_unregistered": {
+  "_why": "下面的节在 scripts/ 里存在，但没有被任何聚合入口收编。它们要么是聚合前的旧薄壳（由聚合入口代跑），要么是真的没人看守。这份清单本身就是待办：每一条要么收编、要么删掉、要么写清为什么留着。",
+  "by_aggregate": {
+   "check_schema": [
+    "check_data_contract",
+    "check_db_floor",
+    "check_defect_fields",
+    "check_ref_integrity",
+    "check_seed_coverage",
+    "check_source_schema",
+    "check_source_values",
+    "check_station_contract",
+    "check_status_policy",
+    "check_freshness",
+    "check_facts",
+    "check_alarm_ack"
+   ],
+   "check_eval": [
+    "check_graph_topology",
+    "check_axis_boundary",
+    "check_state_fields",
+    "check_axis_completeness",
+    "check_dual_rulers",
+    "check_render_contract",
+    "check_summary",
+    "check_criterion_bindings",
+    "check_criteria_mutants",
+    "check_ctx",
+    "check_idempotency"
+   ],
+   "check_sync": [
+    "check_ds_delete",
+    "check_ds_incremental",
+    "check_ds_matrix",
+    "check_ds_parity"
+   ]
+  },
+  "_note": "上表里的名字是聚合前的老文件名，现已薄壳化并转发到聚合入口；此处登记只是为了『看见它们还在』，不代表它们还在被判据层独立调用。"
+ }
 }

@@ -164,7 +164,8 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 
 ### 7.3 这套东西盖不住什么
 
-- **未覆盖分支**：`range_ok` / `range_bad`（区间断言）、`cite_cut`（引用被裁断）、`qual_ok` / `qual_bad` / `qual_unsourced`（定性断言三态）——今天没有一条样本走到。这不是"已覆盖"，是缺口，写在 `check_criteria.py` 的 docstring 里，别让下一个人以为 17 条就是全部。
+- **未覆盖分支**：`range_bad`（区间判红）、`cite_cut`（引用被裁断）、`qual_ok` / `qual_bad` / `qual_unsourced`（定性断言三态）——今天没有一条样本走到。这不是"已覆盖"，是缺口，写在 `check_criteria.py` 的 docstring 里，别让下一个人以为表里登记的就是全部。
+- **区间判绿 `range_ok` 已覆盖（D-71）**：H1 的「误判率通常上升 10%-25%」是区间文字 claim（`value=10`、`value_max=25`、`ref=query_light_usage#degradation_estimate`），原文两端 10 与 25 都能找到，`nodes.verify` 复算即 `range_ok>0`。此前全量三轮里 `range_ok` 时 2 时 0，只是模型选不选区间写法的波动，不是分支没被验证；登记成 `range:ok` 后由夹具确定性钉住，不再依赖模型当轮心情。`range_bad`（区间指到数值字段 / 两端对不上 / 上下界写反）仍无样本，保留为缺口。
 - **样本分布不代表真实分布**：23 条里 10 条来自真实 replay、13 条是合成。合成句是我按判据反推的，只能证明「这一支判得对」，不能估「这类错在真实输出里占多少」。
 - **单样本分支**：`path:miss`、`path:shape-off`、`ref:format`、`ref:ambiguous`、`cite:oob`、`quote:bad`、`multi:bad`、`derived:bad`、`unsourced` 各 1 条。够报警，不够定标。
 - **`ref:ambiguous` 的口径偏窄**：现在的判法是"同工具多组参数、`ref` 没指纹、值对不上任何一次"。如果值恰好同时等于两次返回里的同一个数，这条不会红——那是真歧义，需要指纹才能解，但今天没有这种样本。

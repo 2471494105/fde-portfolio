@@ -29,9 +29,11 @@ DOC-95 修复①把这条判据链从 nodes.py 整体抽成了 claims.py，抽�
 - 覆盖：单值/多值/引文命中、值不符、字段缺失、出处格式错、引用歧义、
   工具返回不在视野（cite_oob）、派生算式成立/不成立、未溯源；
   每个分支至少一条样本，且样本声明的分支必须真的落在那个计数器上。
-- 不覆盖：区间（range_ok / range_bad）、证据被压缩（cite_cut）、
+- 不覆盖：区间判红（range_bad）、证据被压缩（cite_cut）、
   定性 unsourced（qual_ok / qual_bad / qual_unsourced）。
-  这三类今天没有样本，缺口写在 eval/FIXTURES.md §七，不靠"表里没登记"假装覆盖。
+  这几类今天没有样本，缺口写在 eval/FIXTURES.md §七，不靠"表里没登记"假装覆盖。
+  区间判绿（range_ok）已于 D-71 登记：H1 的「上升 10%-25%」区间文字 claim
+  指 degradation_estimate 文本、两端都能找到，复算即 range_ok>0。
 """
 
 import json
@@ -96,6 +98,12 @@ BRANCHES = {
     "quote:bad": ("引文在所指原文里找不到 / ref 指向的不是文本", "quote_bad", "red"),
     "multi:ok": ("items 每条「标识+数值」都配到了正确记录", "multi_ok", "green"),
     "multi:bad": ("items 有记录配错（值在数组里但配错 key）", "multi_bad", "red"),
+    # 区间文字：claim 带 value_max，ref 指文本字段，原文两端 lo/hi 都能找到。
+    # 与 quote:ok 的区别——这里核的是区间两个端点数值都落在原文，不是逐字引文。
+    # 见证条件同绿分支：range_ok > 0。H1 的「上升 10%-25%」指 degradation_estimate。
+    # 失效条件：claims.py 把区间双端匹配（_value_match 两端）改成单端或放宽，
+    # 这条闸立刻红。区间判红 range_bad 仍无样本，见 FIXTURES.md §七。
+    "range:ok": ("区间文字两端都在 ref 指向的原文里找到 → 可核验", "range_ok", "green"),
     "unsourced": ("有数字、没 ref、也没算式", "unsourced", "gray"),
 }
 

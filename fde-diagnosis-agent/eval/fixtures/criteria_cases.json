@@ -260,7 +260,8 @@
       },
       "branches": [
         "multi:ok",
-        "path:ok"
+        "path:ok",
+        "range:ok"
       ]
     },
     {

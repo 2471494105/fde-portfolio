@@ -1488,6 +1488,18 @@ def _verify_claims(doc, ev, stats, blocked, misquoted, fails=None):
                 # 没有 ref 不等于编的：模型自己算的比值/差值本来就没有字段可指。
                 # 给它一条"交算式就能验"的路。否则它只会学会不写算式、
                 # 把数字留在结论里——问题没消失，只是从"可查"退化成"查不到"。
+                # D-68：区间是两个数，一条算式只能重算下界，上界无人核
+                # （实测探针 d67_probe2：上界编造 99% 也曾通过）。给了算式却只核一半 =
+                # 把未核验的断言当已核验放行，判死；正路是 D-67 P2⑤ 拆两条端点标量，
+                # 各带各的 ref 或算式。完全没算式仍走 unsourced 标灰（预测区间老路不变）。
+                # 失效条件：_verify_derived 将来支持多值重算时，本禁令应同步解除。
+                if c.get("value_max") is not None and _derive_expr(c, text):
+                    stats["range_bad"] += 1
+                    _fail("range_derived_single",
+                          f"{text}（区间 ref null 加单算式：算式只核下界 {v}，"
+                          f"上界 {c.get('value_max')} 无人核；拆成两条端点标量 claim，"
+                          f"各带 ref 选择器或各自的算式）")
+                    continue
                 d_ok, d_why = _verify_derived(c, text, v, unit)
                 if d_ok:
                     stats["derived_ok"] += 1

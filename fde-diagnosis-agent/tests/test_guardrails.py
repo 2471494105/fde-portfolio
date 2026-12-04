@@ -5424,6 +5424,10 @@ class ContractRefactorTest(unittest.TestCase):
                    "result": {"chunks": [{"section": "6.1 判定置信度",
                                           "text": "6.1 判定置信度\n系统默认判定置信度阈值 0.85。",
                                           "score": 0.73}]}}]
+    _EV_BATCH = [{"tool": "inspect_device", "args": {"group_by": "batch"},
+                  "result": {"defect": {"by_group": {"batch": [
+                      {"key": "B20261109", "count": 8, "false_positive": 1, "rate": 0.125},
+                      {"key": "B20261102", "count": 9, "false_positive": 6, "rate": 0.6667}]}}}}]
 
     def test_prompt_has_decision_procedure(self):
         p = nodes.SYSTEM_PROMPT
@@ -5463,16 +5467,16 @@ class ContractRefactorTest(unittest.TestCase):
         from app.graph import claims
         p = nodes.SYSTEM_PROMPT
         names = ("标量", "文本字段", "工位身份键", "按天分组", "冲突配对",
-                 "亮度历史", "手册文本数", "自算", "区间")
+                 "亮度历史", "手册文本数", "自算", "区间", "区间拆写")
         evs = (self._EV_PROFILE, self._EV_PROFILE, self._EV_STATION, self._EV_DAY,
                self._EV_CONFLICT, self._EV_LIGHT, self._EV_MANUAL,
-               self._EV_PROFILE, self._EV_PROFILE)
+               self._EV_PROFILE, self._EV_PROFILE, self._EV_BATCH)
         got = {}
         for line in p.splitlines():
             m = re.match(r"^   (" + "|".join(names) + r")：(\{.*\})$", line)
             if m:
                 got[m.group(1)] = json.loads(m.group(2))
-        self.assertEqual(set(got), set(names), "prompt 九例齐全且可解析")
+        self.assertEqual(set(got), set(names), "prompt 十例齐全且可解析")
         for name, ev in zip(names, evs):
             with self.subTest(example=name):
                 doc = {"conclusion": "x", "claims": [got[name]]}
@@ -5480,6 +5484,58 @@ class ContractRefactorTest(unittest.TestCase):
                 self.assertEqual(r["misquoted"], [])
                 self.assertEqual(r["cite_stats"]["shape_off"], 0)
                 self.assertEqual(r["cite_stats"]["multi_bad"], 0)
+
+    def test_interval_ref_array_hard(self):
+        """D-67：数组担保不了区间，ref 指数组本身必须硬拦（0218 A2 原挂点）。"""
+        from app.graph import claims
+        doc = {"conclusion": "x", "claims": [
+            {"text": "批次误判率区间 12.5%~66.7%", "value": 12.5, "value_max": 66.7,
+             "unit": "%", "ref": "inspect_device#defect.by_group.batch"}]}
+        r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), self._EV_BATCH)
+        self.assertTrue(r["misquoted"], "数组担保不了区间（range_ref_numeric）")
+
+    def test_interval_split_endpoints_pass(self):
+        """D-67 正路：拆两条端点标量、选择器逐字全抄，全过且不标灰。"""
+        from app.graph import claims
+        doc = {"conclusion": "x", "claims": [
+            {"text": "批次误判率最低 12.5%（B20261109）", "value": 12.5, "unit": "%",
+             "ref": "inspect_device#defect.by_group.batch{key=B20261109}.rate"},
+            {"text": "批次误判率最高 66.7%（B20261102）", "value": 66.7, "unit": "%",
+             "ref": "inspect_device#defect.by_group.batch{key=B20261102}.rate"}]}
+        r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), self._EV_BATCH)
+        self.assertEqual(r["misquoted"], [])
+        self.assertEqual(r["cite_stats"]["unsourced"], 0)
+
+    def test_interval_null_single_expr_hard(self):
+        """D-68：单算式只核下界；上界编造 99% 必须判死（探针实测洞）。"""
+        from app.graph import claims
+        for hi in (66.7, 99):
+            doc = {"conclusion": "x", "claims": [
+                {"text": f"批次误判率区间 12.5%（=0.125*100）~{hi}%", "value": 12.5,
+                 "value_max": hi, "unit": "%", "ref": None}]}
+            r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), self._EV_BATCH)
+            self.assertTrue(r["misquoted"], f"上界 {hi} 无人核必须判死")
+
+    def test_interval_null_no_expr_grey(self):
+        """预测区间老路不变：没算式标灰未溯源，不判死（E7 口径）。"""
+        from app.graph import claims
+        doc = {"conclusion": "x", "claims": [
+            {"text": "复位后预计降到 6%~11%", "value": 6, "value_max": 11,
+             "unit": "%", "ref": None}]}
+        r = claims.verify_final(doc, json.dumps(doc, ensure_ascii=False), self._EV_PROFILE)
+        self.assertEqual(r["misquoted"], [])
+        self.assertEqual(r["cite_stats"]["unsourced"], 1)
+
+    def test_prompt_interval_branch_and_feedback_third_case(self):
+        """D-67 教学与回喂同源：prompt ⑤ 分支与 check 回喂第三改法都在。"""
+        import inspect
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("五个分支", p)
+        self.assertIn("拆成两条标量 claim", p)
+        self.assertIn("区间拆写", p)
+        src = inspect.getsource(nodes.check)
+        self.assertIn("分三种情况", src)
+        self.assertIn("一条算式只核下界", src)
 
 
 if __name__ == "__main__":

@@ -1819,6 +1819,10 @@ MUTANTS = [
      "        if _call_succeeded(e) is False and not _negative_result(e):",
      "        if _call_succeeded(e) is False:",
      "二段 token 不认业务性否定（问不存在的设备被判「工具没查成」）"),
+    ("app/graph/claims.py",
+     'if c.get("value_max") is not None and _derive_expr(c, text):',
+     'if False and c.get("value_max") is not None and _derive_expr(c, text):',
+     "区间 null+单算式重新放行（上界无人核，D-68 洞回来）"),
 ]
 
 def sha(path):

@@ -47,6 +47,8 @@ from app.ds.incremental import plan  # noqa: E402
 from app.ds.mapping import Mapping  # noqa: E402
 from app.ds.status_policy import closed_states, policy_summary  # noqa: E402
 from app.ds.time_axis import TIME_AXIS, axis_issues  # noqa: E402
+from app.ds.pg import DSN as PG_DSN  # noqa: E402
+from app.ds.runlog import CLIENT_DSN as MES_DSN  # noqa: E402
 from app.tools.inspect import inspect_device  # noqa: E402
 
 # ============================================================================
@@ -1533,18 +1535,27 @@ def mtx_main(argv=None) -> int:
 
 
 # ============================================================================
-#  节 ds_parity：两源对账（原 scripts/check_ds_parity.py，判据逐字搬移）
+#  节 ds_parity：跨系统对账（原 scripts/check_ds_parity.py；2026-12-04 换对照面）
 # ============================================================================
-# 两源取同一个对象，逐字段比。
+# 同一台设备，两家系统，逐字段比。
 #
-# 这不是单元测试，是**交付前的验收动作**。客户说「你的系统能连我们的导出文件」，
-# 口头承诺不算数，要有一份「同一台设备，两源逐字段一致」的证据。
+# 这不是单元测试，是**交付前的验收动作**：客户说「你们系统里的 CX-101 就是我们
+# MES 里那台」，口头承诺不算数，要有一份逐字段一致的证据。
 #
-# 字段分两类，处理方式不同：
-# - 两源都能声明（档案 8 列）：逐个比，不一致即失败；
-# - 只有一个源能声明（log_count / latest_log_at 来自 defect_logs 聚合）：
-#   显式跳过并打印原因。硬比会把「源没有这张表」记成「数据不一致」，
-#   那是假缺陷，比漏检更误导人。
+# 对照面变迁（别以后又改回去）：
+# 原来比的是 `fde_rag.devices` ↔ `data/external/devices.csv`。那份 CSV 的角色是
+# 「客户只肯给导出文件」的样本，本质是我们库的上游快照。2026-12-04 把库按 MES
+# 台账重写之后，它就退化成历史快照——再拿它对账，等于要求新数据去迁就旧快照，
+# 差异永远修不完，修完也没有信息量。现在的对照面是 `fde_client.md_device`：
+# 真跨源，才对得上「一个用户的数据存在两个地方」这个前提。
+#
+# 字段分三类，处理方式不同：
+# - 两源都能声明且口径相同（5 列）：逐个比，不一致即失败；
+# - 两源口径**故意不同**（line / station）：跳过并打印理由。MES 写「产线A /
+#   产线A-01」，我们写「A线 / 1号工位」——这是刻意保留的跨源命名冲突，把它算成
+#   不一致，等于要求我们去库里抄客户的口径，正好抹掉要演示的那个事实；
+# - 只有一侧能声明（log_count / latest_log_at 来自 defect_logs 聚合）：跳过并
+#   打印理由。硬比会把「源没有这张表」记成「数据不一致」，那是假缺陷。
 #
 # 退出码：0 全一致 / 1 有差异 / 2 源不可用。
 
@@ -1553,6 +1564,7 @@ if str(ROOT) not in sys.path:
 
 
 TABLE = "devices"
+MES_TABLE = "md_device"
 KEY_COLUMN = "device_id"
 
 SHARED_COLUMNS = [
@@ -1566,7 +1578,27 @@ SHARED_COLUMNS = [
     "maintenance_cycle_days",
 ]
 
+# 刻意不比的两列：同一个对象的两种叫法，两边都对。
+# 跳过必须打印，否则「一致」会被读成「这两列也核对过」。
+MES_SKIPPED_COLUMNS = {
+    "line": "MES 写「产线A」、我们写「A线」；同一产线的两套叫法，保留冲突本身",
+    "station": "MES 写「产线A-01」、我们写「1号工位」；同一工位的两套叫法，保留冲突本身",
+}
+
 CURSOR_ONLY_COLUMNS = ["log_count", "latest_log_at"]
+
+# MES 台账列名 → 内部模型列名。每一对都来自 `data/mapping/client_mes.json`
+# 的 fields，不在这里另造一套（两套映射迟早会漂）。
+MES_COLUMN_MAP = {
+    "equip_no": "device_id",
+    "prod_line": "line",
+    "work_station": "station",
+    "cam_model": "camera_model",
+    "lens_spec": "lens_model",
+    "lamp_type": "light_model",
+    "install_dt": "install_date",
+    "maint_cycle": "maintenance_cycle_days",
+}
 
 # 日期字段按「是不是同一天」比，不按字符串比。
 # 实测差异：pg 侧 inspect_device 的档案 _fmt 把 date 也补成
@@ -1602,35 +1634,62 @@ def norm_date(value) -> str:
     return text
 
 
-def par_main() -> int:
-    cursor_src = get_source()
-    row_src = get_row_source()
+def pg_device_keys() -> list[str]:
+    """以我们自己的库为准枚举键。
 
-    h1, h2 = cursor_src.health(), row_src.health()
-    print(f"游标源 {cursor_src.name:<4} health={h1}")
-    print(f"行源   {row_src.name:<4} health={h2}")
-    if not h1.get("ok") or not h2.get("ok"):
-        print("[FAIL] 有源不可用，先修 source 再对账")
+    MES 有 48 台，我们只收进来 5 台；拿 MES 的 48 台当键，会把「还没接的设备」
+    全记成「游标源查无」，那不是数据错，是我们只做了其中一段。键必须来自
+    「我们已经声明负责的那部分」。
+    """
+    with psycopg.connect(PG_DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT {KEY_COLUMN} FROM {TABLE} ORDER BY {KEY_COLUMN}")
+        return [r[KEY_COLUMN] for r in cur.fetchall()]
+
+
+def load_mes_profiles(keys: list[str]) -> dict[str, dict]:
+    """一次取全，别在循环里开连接。缺的键就是缺的，交给调用方判存在性。"""
+    if not keys:
+        return {}
+    cols = ", ".join(f"{src} AS {dst}" for src, dst in MES_COLUMN_MAP.items())
+    with psycopg.connect(MES_DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT {cols} FROM {MES_TABLE} WHERE equip_no = ANY(%s)",
+            (list(keys),),
+        )
+        return {r[KEY_COLUMN]: dict(r) for r in cur.fetchall()}
+
+
+def par_main() -> int:
+    try:
+        keys = pg_device_keys()
+    except Exception as exc:
+        print(f"[FAIL] 游标源枚举失败（{PG_DSN.rsplit('/', 1)[-1]}.{TABLE}）："
+              f"{type(exc).__name__}: {exc}")
         return 2
+    print(f"游标源 {'pg':<4} 库={PG_DSN.rsplit('/', 1)[-1]} 表={TABLE}，{len(keys)} 台")
 
     try:
-        keys = row_src.keys(TABLE, KEY_COLUMN)
+        mes = load_mes_profiles(keys)
     except Exception as exc:
-        print(f"[FAIL] 行源枚举失败：{exc}")
+        print(f"[FAIL] 行源取数失败（{MES_DSN.rsplit('/', 1)[-1]}.{MES_TABLE}）："
+              f"{type(exc).__name__}: {exc}")
         return 2
+    print(f"行源   {'mes':<4} 库={MES_DSN.rsplit('/', 1)[-1]} 表={MES_TABLE}，{len(mes)} 台")
 
     bad = []
     checked = 0
     for key in keys:
         pg = inspect_device(key, aspects="profile").get("profile")
         if pg.get("state") != "found":
-            bad.append((key, "存在性", "游标源查无", "行源列了这台"))
+            bad.append((key, "存在性", "游标源查无", "MES 这台还在"))
             continue
-        row = row_src.get_by_key(TABLE, key, KEY_COLUMN)
+        row = mes.get(key)
         if row is None:
-            bad.append((key, "存在性", "游标源有", "行源无"))
+            bad.append((key, "存在性", "游标源有", "MES 无"))
             continue
         for col in SHARED_COLUMNS:
+            if col == KEY_COLUMN or col in MES_SKIPPED_COLUMNS:
+                continue
             checked += 1
             if col in DATE_COLUMNS:
                 a, b = norm_date(pg.get(col)), norm_date(row.get(col))
@@ -1647,7 +1706,11 @@ def par_main() -> int:
 
     print()
     print(f"比对：{len(keys)} 台 / {checked} 个字段")
-    print(f"跳过：{', '.join(CURSOR_ONLY_COLUMNS)}（行源未声明，来自 defect_logs 聚合，不参与判定）")
+    print("跳过（口径不同或源没有，都不是数据错）：")
+    for col, why in MES_SKIPPED_COLUMNS.items():
+        print(f"        {col} —— {why}")
+    print(f"        {', '.join(CURSOR_ONLY_COLUMNS)}"
+          f"（MES 无此聚合，来自 defect_logs，不参与判定）")
 
     if bad:
         print(f"\n[FAIL] {len(bad)} 处不一致：")

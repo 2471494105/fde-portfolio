@@ -292,8 +292,9 @@ class ObserverTest(unittest.TestCase):
                 self.assertTrue(str(spec["observer"].get("why") or "").strip())
                 self.assertIn("consumer", spec["observer"],
                               "要写清这条红最终由谁消费；没人接就写 null，那是待做项不是通过")
-        self.assertEqual(seen, 4,
-                         "观测员是四条：ref_integrity / defect_fields / alarm_ack / station_contract")
+        self.assertEqual(seen, 5,
+                         "观测员是五条：ref_integrity / defect_fields / alarm_ack / "
+                         "station_contract / device_station")
 
 
 class ObserverIdentityTest(unittest.TestCase):
@@ -376,9 +377,11 @@ class RegistryFileTest(unittest.TestCase):
         if not last:
             return
         total = sum(1 for _ in cgc.sections_of(cgc.load_matrix()))
-        self.assertEqual(last["same"] + last["one_side_skipped"] + last["registered"], total,
+        later = len(last.get("added_after_compare") or [])
+        self.assertEqual(last["same"] + last["one_side_skipped"] + last["registered"] + later,
+                         total,
                          f"一致 {last['same']} + 一侧跑不了 {last['one_side_skipped']} + "
-                         f"已登记 {last['registered']} 应等于 {total} 节")
+                         f"已登记 {last['registered']} + 对照之后新增 {later} 应等于 {total} 节")
         self.assertEqual(last["registered"], len(data.get("entries") or []),
                          "自报的已登记条数要和 entries 对得上")
         at = dt.date.fromisoformat(last["at"])

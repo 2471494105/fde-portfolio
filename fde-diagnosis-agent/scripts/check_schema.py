@@ -1,6 +1,7 @@
-"""D2 结构与字段契约：十二道闸的聚合入口。
+"""D2 结构与字段契约闸的聚合入口。
 
-十二节（保持原脚本名与顺序）：
+十三节（前十二节保持原脚本名与顺序；`device_station` 是 2026-12-04 新加的一节，
+不在原十二脚本里，见该函数 docstring 的立节理由）：
      1. seed_coverage
      2. data_contract
      3. source_schema
@@ -11,26 +12,31 @@
      8. status_policy
      9. freshness
     10. alarm_ack
-    11. db_floor
-    12. facts
+    11. device_station      # 新增：同一台设备的缺陷记录不得跨出台账工位
+    12. db_floor
+    13. facts
 
 用法：
-    python -X utf8 scripts/check_schema.py                 # 十二节各跑一遍（默认参数）
+    python -X utf8 scripts/check_schema.py                 # 十三节各跑一遍（默认参数）
     python -X utf8 scripts/check_schema.py --only data_contract
     python -X utf8 scripts/check_schema.py --only freshness --dsn=... --no-record
 
-`--only` 之后的其余参数**原样透传**给该节——十二节的参数表本来就不同
+`--only` 之后的其余参数**原样透传**给该节——十三节的参数表本来就不同
 （`--dsn` / `--table` / `--client` / `--skip-db` / `--no-record` / `--today=`
  / `--prefix=` / `--expect=` / `--source=` / `--limit=` / `--now=`），
 统一成一张参数表等于重写判据，不是收口。
 
 退出码：
-    0  十二节全过
+    0  十三节全过
     1  有节判定失败（红是最确定的事实，压过其它状态）
     2  有节没测成（脚本崩了 / 连不上库 / 参数不认识）
     3  有节拒跑（本节明确拒绝给结论，如 S5 的「基准变了」）
 
 判据逐字搬移，未改一字；`--only` 供 `prove_gates` 与单测各自拿独立控制组。
+
+`device_station` 是唯一例外：它不是搬移，是 2026-12-04 新写的判据，因此它在
+`prove_gates` 里还没有「被弄红过」的带库证据（本机首次跑就红 608 行，那是数据
+本身的红，不是证明它抓得住人造脏数据）。**别把它当成有证据的闸**。
 """
 
 from __future__ import annotations
@@ -2381,6 +2387,96 @@ def judge_alarm_ack(rows: list[dict]) -> dict:
     }
 
 
+DSN_device_station = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+
+
+def judge_device_station(dev_rows, log_rows):
+    """台账说它在哪儿，缺陷记录说它在好几个地方。
+
+    语义前提：`devices.station` 是设备安装工位，`defect_logs.station` 是这条缺陷
+    发生时该台设备所在工位。同一台设备不会同时装在两个工位，所以日志里冒出
+    台账之外的工位，只可能是三种情况——设备搬过但台账没更新、日志串了设备、
+    或者工位写法没归一。三种都该被看见，尤其第三种：`产线A-01` / `1号工位` /
+    `产线A第1工位` 三套叫法在本项目里是既成事实（见 ref_integrity 的跳过说明），
+    只要哪天有人拿两套叫法各写一遍，这条判据就会红。
+
+    口径边界：只比字符串相等，不做别名归一。之所以不做，是因为别名映射本身
+    就是待办（工位表的映射还没定案），判据若先替它猜，红绿都会失去含义。
+    """
+    installed = {r["device_id"]: (r["station"] or "").strip() for r in dev_rows}
+    seen = {}
+    for r in log_rows:
+        did = r["device_id"]
+        st = (r["station"] or "").strip()
+        seen.setdefault(did, {})
+        seen[did][st] = seen[did].get(st, 0) + 1
+
+    bad = []
+    for did in sorted(installed):
+        want = installed[did]
+        others = {st: n for st, n in seen.get(did, {}).items() if st and st != want}
+        if others:
+            bad.append({
+                "device_id": did,
+                "installed": want,
+                "others": sorted(others.items(), key=lambda kv: -kv[1]),
+                "rows": sum(others.values()),
+            })
+    return {"devices": len(installed), "bad": bad,
+            "red_rows": sum(b["rows"] for b in bad),
+            "red_ids": [b["device_id"] for b in bad]}
+
+
+def load_device_station(dsn: str):
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute("SELECT device_id, station FROM devices")
+        dev = [dict(r) for r in cur.fetchall()]
+        cur.execute("SELECT device_id, station FROM defect_logs")
+        logs = [dict(r) for r in cur.fetchall()]
+    return dev, logs
+
+
+def main_device_station(argv: list[str]) -> int:
+    dsn, json_out = DSN_device_station, None
+    for a in argv:
+        if a.startswith("--dsn="):
+            dsn = a.split("=", 1)[1]
+        elif a.startswith("--json="):
+            json_out = a.split("=", 1)[1]
+        else:
+            print(f"未知参数 {a!r}", file=sys.stderr)
+            return 2
+    try:
+        dev, logs = load_device_station(dsn)
+    except Exception as e:
+        print(f"[error] 取数失败（{dsn}）：{type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+
+    res = judge_device_station(dev, logs)
+    print(f"观测面 devices/defect_logs @ {dsn.rsplit('/', 1)[-1]}，台账 {res['devices']} 台")
+    status = "fail" if res["bad"] else "ok"
+    if not res["bad"]:
+        print("[ok     ] 设备工位一致：缺陷记录里的工位都落在台账工位内")
+    else:
+        print(f"[fail   ] 设备工位一致性：{len(res['bad'])} 台设备的缺陷记录跨了台账之外的工位"
+              f"（{res['red_rows']} 行）")
+        for b in res["bad"]:
+            detail = " · ".join(f"{st}({n})" for st, n in b["others"])
+            print(f"            {b['device_id']}：台账 {b['installed']!r}，日志另见 {detail}")
+
+    if json_out:
+        summary = {"table": "devices/defect_logs", "rows": res["devices"],
+                   "status": status, "red_rows": res["red_rows"],
+                   "red_ids": res["red_ids"],
+                   "devices": [b["device_id"] for b in res["bad"]]}
+        out = Path(json_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"json → {out}")
+
+    return 0 if status == "ok" else 1
+
+
 def main_alarm_ack(argv: list[str]) -> int:
     dsn, table, json_out = CLIENT_DSN_alarm_ack, DEFAULT_TABLE, None
     record_run = True
@@ -3710,6 +3806,7 @@ SECTIONS = (
     "status_policy",
     "freshness",
     "alarm_ack",
+    "device_station",
     "db_floor",
     "facts",
 )
@@ -3725,6 +3822,7 @@ RUNNERS = {
     "status_policy": main_status_policy,
     "freshness": main_freshness,
     "alarm_ack": main_alarm_ack,
+    "device_station": main_device_station,
     "db_floor": main_db_floor,
     "facts": main_facts,
 }
@@ -3771,7 +3869,7 @@ def main(argv=None) -> int:
     refused = [k for k, v in codes.items() if v == 3]
     print()
     print(
-        f"十二节合计：{len(codes)} 节跑了 / {len(red)} 节红 / "
+        f"{len(todo)} 节合计：{len(codes)} 节跑了 / {len(red)} 节红 / "
         f"{len(unrun)} 节未测成 / {len(refused)} 节拒跑"
     )
     if red:

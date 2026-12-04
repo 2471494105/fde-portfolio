@@ -9,7 +9,10 @@
     "registered": 0,
     "unregistered": 0,
     "one_side_skipped": 14,
-    "verdict": "无差异：一致 16 节；一侧跑不了 14 节（CI 缺 fde_client 的 13 节 + 本机缺 8010 的 1 节，两边不重合，各自的原因逐条在报告里）",
+    "added_after_compare": [
+      "schema.device_station"
+    ],
+    "verdict": "无差异：一致 16 节；一侧跑不了 14 节（CI 缺 fde_client 的 13 节 + 本机缺 8010 的 1 节，两边不重合，各自的原因逐条在报告里）；对照之后新增 1 节（device_station，2026-12-04 立，未经本机-CI 双跑）",
     "how": "python -X utf8 scripts/check_gate_coverage.py --parity <下载的 ci 报告> --emit <产物到仓库外>",
     "why": "entries 为空只有在『有人真跑过一次对照、且没人认领的差异是 0』时才合法。没有这一块，空表和『从没对照』长得一模一样——这正是本表最容易退化成装饰的地方。"
   },

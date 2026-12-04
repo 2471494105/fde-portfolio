@@ -442,6 +442,19 @@
       "consumer": null,
       "due": "2027-03-31",
       "note": "`refs` 里只有 `defect_equip` 一条会出孤儿；`repair_defect` 是 0。"
+    },
+    "device_station": {
+      "ids": [
+        "CX-101",
+        "CX-102",
+        "CX-103",
+        "CX-104",
+        "CX-105"
+      ],
+      "why": "每台设备的缺陷记录跨了台账之外的工位：CX-101/102/103 各 3 个工位、CX-104/105 各 2 个，每台 200 条。是 defect_logs 的记录粒度，不是注入残留——注入改的是 confidence 与 verdict，不动 station。",
+      "consumer": null,
+      "due": "2027-03-31",
+      "note": "登记粒度是设备而非行：608 行逐条登记会把表撑成噪声。要收敛到行级，得先把『defect_logs.station 是设备所在工位，还是缺陷发生工位』这个口径定下来。"
     }
   }
 }

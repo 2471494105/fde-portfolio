@@ -5428,6 +5428,12 @@ class ContractRefactorTest(unittest.TestCase):
                   "result": {"defect": {"by_group": {"batch": [
                       {"key": "B20261109", "count": 8, "false_positive": 1, "rate": 0.125},
                       {"key": "B20261102", "count": 9, "false_positive": 6, "rate": 0.6667}]}}}}]
+    _EV_DEBUGCONF = [{"tool": "check_doc_conflict", "args": {"param_name": "光源亮度设定"},
+                      "result": {"by_param": {"光源亮度设定": {"conflicts": [
+                          {"source": "CV-X系列视觉检测系统操作手册（厂商版·摘录）", "section": "3.2 光源亮度设定", "value": 80},
+                          {"source": "视觉检测作业指导书 WI-QC-015", "section": "2.1 光源亮度设定", "value": 65},
+                          {"source": "现场调试记录 2026-09", "section": "2026-09-15 夜班误判处置", "value": 80},
+                          {"source": "现场调试记录 2026-09", "section": "2026-10-20 光源二次调整", "value": 65}]}}}}]
 
     def test_prompt_has_decision_procedure(self):
         p = nodes.SYSTEM_PROMPT
@@ -5467,16 +5473,16 @@ class ContractRefactorTest(unittest.TestCase):
         from app.graph import claims
         p = nodes.SYSTEM_PROMPT
         names = ("标量", "文本字段", "工位身份键", "按天分组", "冲突配对",
-                 "亮度历史", "手册文本数", "自算", "区间", "区间拆写")
+                 "亮度历史", "手册文本数", "自算", "区间", "区间拆写", "同源配对")
         evs = (self._EV_PROFILE, self._EV_PROFILE, self._EV_STATION, self._EV_DAY,
                self._EV_CONFLICT, self._EV_LIGHT, self._EV_MANUAL,
-               self._EV_PROFILE, self._EV_PROFILE, self._EV_BATCH)
+               self._EV_PROFILE, self._EV_PROFILE, self._EV_BATCH, self._EV_DEBUGCONF)
         got = {}
         for line in p.splitlines():
             m = re.match(r"^   (" + "|".join(names) + r")：(\{.*\})$", line)
             if m:
                 got[m.group(1)] = json.loads(m.group(2))
-        self.assertEqual(set(got), set(names), "prompt 十例齐全且可解析")
+        self.assertEqual(set(got), set(names), "prompt 十一例齐全且可解析")
         for name, ev in zip(names, evs):
             with self.subTest(example=name):
                 doc = {"conclusion": "x", "claims": [got[name]]}
@@ -5536,6 +5542,31 @@ class ContractRefactorTest(unittest.TestCase):
         src = inspect.getsource(nodes.check)
         self.assertIn("分三种情况", src)
         self.assertIn("一条算式只核下界", src)
+
+    def test_items_key_space_segments_pass_paren_hard(self):
+        """D-69：同源多记录靠空白分段 key 消歧；括号粘段配不上（k=3 T1 挂点钉住）。"""
+        from app.graph import claims
+        space = {"conclusion": "x", "claims": [
+            {"text": "光源亮度设定冲突含调试记录：2026-09-15 夜班为 80、2026-10-20 二次调整为 65",
+             "ref": "check_doc_conflict#by_param.光源亮度设定.conflicts",
+             "items": [{"key": "现场调试记录 2026-09 2026-09-15 夜班误判处置", "field": "value", "value": 80},
+                       {"key": "现场调试记录 2026-09 2026-10-20 光源二次调整", "field": "value", "value": 65}]}]}
+        r = claims.verify_final(space, json.dumps(space, ensure_ascii=False), self._EV_DEBUGCONF)
+        self.assertEqual(r["misquoted"], [])
+        self.assertEqual(r["cite_stats"]["multi_bad"], 0)
+        paren = json.loads(json.dumps(space, ensure_ascii=False))
+        for it in paren["claims"][0]["items"]:
+            head, tail = it["key"].split(" 2026-09 ", 1)
+            it["key"] = head + "（" + tail + "）"
+        r2 = claims.verify_final(paren, json.dumps(paren, ensure_ascii=False), self._EV_DEBUGCONF)
+        self.assertTrue(r2["misquoted"], "括号粘段必须配不上")
+
+    def test_prompt_items_key_space_rule(self):
+        """D-69 教学标记：空白分段规则进 P3，容差不再只住在判据注释里。"""
+        p = nodes.SYSTEM_PROMPT
+        self.assertIn("不要加括号", p)
+        self.assertIn("按空白切段", p)
+        self.assertIn("同源配对", p)
 
 
 if __name__ == "__main__":

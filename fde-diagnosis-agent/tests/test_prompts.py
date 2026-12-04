@@ -56,8 +56,14 @@ class PromptRelocationTest(unittest.TestCase):
         s = meta.stamp()
         self.assertIn("prompt_hash", s, "stamp() 没吐 prompt_hash，报告里也存不下来")
         self.assertRegex(s["prompt_hash"], r"^[0-9a-f]{12}$")
-        self.assertNotIn("prompt_hash", getattr(meta, "REQUIRED_AXES", ()),
-                         "prompt_hash 只能是诊断轴：进 REQUIRED_AXES 会让改 prompt 单独作废基线")
+        # 必须是诊断轴，不许是可比较性轴。要核的是 eval 侧那两张真值表——
+        # 第一版写成 getattr(meta, "REQUIRED_AXES", ()) 是空断言：meta 里根本没有
+        # 这个常量，getattr 拿到默认值 ()，永远通过。断言指向不存在的对象＝没有闸。
+        from eval import run_eval, trials
+        self.assertNotIn("prompt_hash", run_eval.REQUIRED_AXES,
+                         "进了可比性轴：改一次 prompt 就能单独宣布基线不可比")
+        self.assertNotIn("prompt_hash", trials.AXES,
+                         "进了横比轴：旧报告缺这个字段会被判不可比")
 
 
 if __name__ == "__main__":

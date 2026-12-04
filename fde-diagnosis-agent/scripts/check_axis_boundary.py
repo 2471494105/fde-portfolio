@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from scripts import check_eval as _ce  # noqa: E402
 from scripts.check_eval import (  # noqa: E402,F401
+    AXIS_TABLE,
     _registry_constants,
     check_axis_boundary,
     find_registries,

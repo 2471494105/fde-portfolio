@@ -59,7 +59,8 @@ from typing import get_type_hints  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.meta import (FIXTURE_FILES, GRADER_FILES, BEHAVIOR_FILES, SEED_FILES)  # noqa: E402
+from app.meta import (FIXTURE_FILES, GRADER_FILES, BEHAVIOR_FILES, SEED_FILES,
+                      PROMPT_FILES, PREFLIGHT_RULE_FILES)  # noqa: E402
 from data.seed_generate import (BAD_BATCH, CX104_CALIBRATIONS, STATIONS)  # noqa: E402
 from eval.trajectories import CRITERION_LITERALS  # noqa: E402
 import hashlib  # noqa: E402
@@ -70,12 +71,19 @@ import tempfile  # noqa: E402
 # 节 axis_boundary：轴的分界线：一个文件不许同时算尺子和考卷，登记册必须住在考卷轴上。
 # （原 scripts/check_axis_boundary.py，判据逐字搬移；只改了跨文件冲突的标识符）
 #
-# 守三件事：
+# 守五件事：
 #
-#     1. `GRADER_FILES` 与 `FIXTURE_FILES` 无交集——一个文件只能属于一根轴；
-#     2. 两轴登记的每个文件都必须存在（登记了不存在的文件，那根轴在算空气）；
+#     1. **可比性轴两两无交集**——一个文件只能属于一根「变了就不能横比」的轴；
+#     2. 各轴登记的每个文件都必须存在（登记了不存在的文件，那根轴在算空气）；
 #     3. **形态级**：全仓模块级常量里，值形如 `{k: {"where": ...}}` 的那种（登记册），
 #        所在文件必须登记在 `FIXTURE_FILES`。不许住在 `GRADER_FILES` 的文件里。
+#     4. 诊断轴与可比性轴的重叠必须逐项写在 `AXIS_OVERLAP_OK` 里并带理由；
+#     5. `AXIS_OVERLAP_OK` 里的项必须真的还落在某个交集里（理由腐烂也红）。
+#
+# 第 1、4、5 条是 2026-12-04（D-84）加的。原来只比 `GRADER_FILES` 与
+# `FIXTURE_FILES` **这一对**，而 `app/meta.py` 已经持六根轴——少比的那几对里，
+# 最贵的一对是 code ↔ grader：`eval/run_eval.py` 曾同时装着判据与跑法，
+# 谁都能被塞进任一根轴而没人红（D-83 记的就是这件事）。
 #
 # 第 3 条是 D-27 的正解。它不是查某个特定名字，而是查一类形态：
 # 「带 `where` 的来源账本」永远不参与 `judge()`，所以它永远属于考卷。
@@ -109,6 +117,40 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 SCAN_DIRS_axis_boundary = ("app", "eval")
+
+# 轴表（2026-12-04，D-84）：名字 → (输入文件, 是不是可比性轴)。
+#
+# 分级只看一件事：**这根轴变了，历史结论还能不能横比**。
+#   能   → 可比性轴（code / seed / grader），彼此必须互斥；
+#   不能 → 诊断轴（fixture / prompt / rules），允许与可比性轴重叠，但必须登记理由。
+#
+# 为什么要这张表而不是继续写 `(GRADER_FILES, FIXTURE_FILES)` 两个参数：
+# `app/meta.py` 已经持六根轴，而守卫只比其中一对。少比的那几对里最贵的是
+# code ↔ grader —— 一个文件同时被登记成「模型看到的东西」和「尺子」时，
+# 改它到底该不该废基线，两张报表都说不出。D-83 记的就是这个形态。
+AXIS_TABLE = (
+    ("code", BEHAVIOR_FILES, True),
+    ("seed", SEED_FILES, True),
+    ("grader", GRADER_FILES, True),
+    ("fixture", FIXTURE_FILES, False),
+    ("prompt", PROMPT_FILES, False),
+    ("rules", PREFLIGHT_RULE_FILES, False),
+)
+
+# 诊断轴与可比性轴的重叠：逐项登记理由。
+#
+# 为什么不是「一律不许重叠」：`prompts.py` 必须同时在 code 与 prompt 两根轴上。
+# `app/meta.py` 的 prompt_hash docstring 写明「prompt_hash 变 ⇒ code_hash 必变」——
+# 它是**定位**，不是**豁免**。把它从 code 轴拿出去，才制造「改了 prompt 而指纹说不清」的静默。
+#
+# 反向约束（不变量5）：表里写了、而实际已无重叠的项同样红 ——
+# 理由腐烂和白名单变垃圾桶是同一件事，只是更难发现。
+AXIS_OVERLAP_OK = {
+    "app/graph/prompts.py":
+        "诊断轴 prompt 与可比性轴 code 刻意重叠：prompt 变了模型看到的东西就变，"
+        "基线必须作废（meta.py 写明「prompt_hash 变 ⇒ code_hash 必变」）；"
+        "prompt_hash 只负责定位「变的是不是提示词」，不构成豁免。",
+}
 
 def _registry_constants(tree):
     """模块级常量里，值形如 {k: {"where": ...}} 的 → {常量名: 条目数}。
@@ -160,32 +202,52 @@ def find_registries():
                 found.append((rel, name, n))
     return found
 
-def check_axis_boundary(grader_files, fixture_files, registries, root=None):
+def check_axis_boundary(grader_files, fixture_files, registries, root=None,
+                        axes=None, overlap_ok=None):
     """纯判定：返回 (broken, unchecked)。
 
     `root` 可注入，供单测指向临时目录；默认用仓库根。
+
+    `axes` 不给时退化成 2026-12-02 的老口径：只比 grader 与 fixture 这一对，
+    且**两者都当可比性轴看**（重叠即红）。旧调用方与旧单测靠这个默认值不变。
+    给了 `axes`（形如 `AXIS_TABLE`）就按全轴判：可比性轴两两互斥、
+    诊断轴与可比性轴的重叠须在 `overlap_ok` 里登记理由。
     """
     root = root or ROOT
     broken, unchecked = [], []
 
-    g, f = set(grader_files), set(fixture_files)
+    if axes is None:
+        axes = (("grader", grader_files, True), ("fixture", fixture_files, True))
+        overlap_ok = {}
+    elif overlap_ok is None:
+        overlap_ok = AXIS_OVERLAP_OK
 
-    # 1) 两轴不许重叠
-    overlap = g & f
-    if overlap:
-        broken.append(
-            "不变量1 破：%r 同时被登记成尺子和考卷——哪个轴变了都说不清"
-            % (sorted(overlap),)
-        )
+    axis_files = {name: set(files) for name, files, _ in axes}
+    comparable = [name for name, _, is_cmp in axes if is_cmp]
 
-    # 2) 登记的文件必须存在
-    for rel in sorted(g | f):
+    # 1) 可比性轴两两不许重叠。
+    #    为什么只在可比性轴之间判：两根轴都声称「变了就不能横比」时，
+    #    同一个文件属于两边，等于让一次改动同时废掉两份结论，却说不清废的是哪一份。
+    for i, a in enumerate(comparable):
+        for b in comparable[i + 1:]:
+            shared = axis_files[a] & axis_files[b]
+            if shared:
+                broken.append(
+                    "不变量1 破：%r 同时属于可比性轴 %s 与 %s——哪个轴变了都说不清"
+                    % (sorted(shared), a, b)
+                )
+
+    # 2) 登记的文件必须存在。
+    for rel in sorted(set().union(*axis_files.values()) if axis_files else set()):
         if not (root / rel).exists():
             broken.append("不变量2 破：轴里登记了不存在的文件 %r" % (rel,))
-    if not g:
-        unchecked.append("未查：GRADER_FILES 为空，这根轴在算空气")
+    if not any(axis_files.get(n) for n in comparable):
+        unchecked.append("未查：%s 全为空，可比性轴在算空气"
+                         % ("/".join(comparable) or "可比性轴"))
 
-    # 3) 登记册必须住在考卷轴
+    # 3) 登记册必须住在考卷轴（D-27 的正解，形态级判定）。
+    g = axis_files.get("grader", set())
+    f = axis_files.get("fixture", set())
     for rel, name, n in registries:
         if rel in g:
             broken.append(
@@ -199,6 +261,32 @@ def check_axis_boundary(grader_files, fixture_files, registries, root=None):
                 "改它则两根轴都不动，等于改了账本没人知道"
                 % (rel, name, n)
             )
+
+    # 4) 诊断轴与可比性轴的重叠，必须逐项写理由（D-84）。
+    #    为什么允许重叠：诊断轴的定义就是「不废基线，只提供定位」。
+    #    它跟可比性轴共享文件是设计内的（prompt_hash 就是这么用的），
+    #    但「设计内」必须有人写下来，否则下一个人会把重叠当成漏登记。
+    seen_overlap = set()
+    for name, _files, is_cmp in axes:
+        if is_cmp:
+            continue
+        for c in comparable:
+            for rel in sorted(axis_files[name] & axis_files[c]):
+                seen_overlap.add(rel)
+                if rel not in overlap_ok:
+                    broken.append(
+                        "不变量4 破：%r 同时属于可比性轴 %s 与诊断轴 %s，"
+                        "却没在 AXIS_OVERLAP_OK 里写理由——"
+                        "诊断轴可以重叠，前提是有人说明白它不是豁免"
+                        % (rel, c, name)
+                    )
+
+    # 5) 登记过的重叠必须真的还在。
+    for rel in sorted(set(overlap_ok) - seen_overlap):
+        broken.append(
+            "不变量5 破：AXIS_OVERLAP_OK 登记了 %r，而它已不落在任何"
+            "「可比性轴 × 诊断轴」交集里——理由腐烂比没理由更坏" % (rel,)
+        )
 
     if not registries:
         unchecked.append(
@@ -215,7 +303,8 @@ def main_axis_boundary(argv):
         return 3
 
     registries = find_registries()
-    broken, unchecked = check_axis_boundary(GRADER_FILES, FIXTURE_FILES, registries)
+    broken, unchecked = check_axis_boundary(GRADER_FILES, FIXTURE_FILES, registries,
+                                            axes=AXIS_TABLE)
 
     if broken:
         print("不一致：")
@@ -231,12 +320,16 @@ def main_axis_boundary(argv):
         return 3
 
     if verbose:
-        print("尺子轴（%d）：%s" % (len(GRADER_FILES), ", ".join(GRADER_FILES)))
-        print("考卷轴（%d）：%s" % (len(FIXTURE_FILES), ", ".join(FIXTURE_FILES)))
+        for name, files, is_cmp in AXIS_TABLE:
+            print("%s轴（%d）：%s"
+                  % (name + ("（可比性）" if is_cmp else "（诊断）"),
+                     len(files), ", ".join(files)))
         for rel, name, n in registries:
             print("登记册：%s 的 %s（%d 条）→ 在考卷轴" % (rel, name, n))
+        for rel, why in sorted(AXIS_OVERLAP_OK.items()):
+            print("已登记重叠：%s" % rel)
 
-    print("一致。两轴无重叠，登记册都在考卷轴上。")
+    print("一致。可比性轴两两无重叠，诊断轴重叠均已登记，登记册都在考卷轴上。")
     return 0
 
 

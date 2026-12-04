@@ -154,6 +154,27 @@ def mut_axis_boundary_registry_back(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/app/meta.py"]
 
 
+def mut_axis_overlap_unregistered(root: Path) -> list[str]:
+    """清空诊断轴重叠的 allowlist——D-84 的原始形态。
+
+    `app/graph/prompts.py` 同时在 code（可比性）与 prompt（诊断）两根轴上，
+    是刻意的：prompt 变了模型看到的东西就变，基线必须作废（`meta.py` 写明
+    「prompt_hash 变 ⇒ code_hash 必变」）。
+
+    把理由删掉之后，这个重叠就没有人解释得清——闸必须报不变量4，
+    而不是沉默地把它当成「没登记」。清空整个 dict 而不是删一项，
+    是为了让不变量5（理由腐烂）不跟着响：只该有一条红。
+    """
+    p = root / "fde-diagnosis-agent" / "scripts" / "check_eval.py"
+    _mutate_text(
+        p,
+        r"(?s)(AXIS_OVERLAP_OK = \{).*?(\n\}\n)",
+        lambda m: m.group(1) + m.group(2),
+        "清空 AXIS_OVERLAP_OK",
+    )
+    return ["fde-diagnosis-agent/scripts/check_eval.py"]
+
+
 def mut_dual_ruler_reinstate(root: Path) -> list[str]:
     """给 I3 注回一组措辞尺：结构尺与措辞尺讲同一件事，必须红。
 
@@ -450,6 +471,15 @@ TABLE = [
         "why": "把判据字面量登记册加回尺子轴：D-27 的形态，不参与 judge() 的账本混进 grader_hash",
     },
     {
+        "name": "axis_boundary_overlap",
+        "gate": "fde-diagnosis-agent/scripts/check_eval.py",
+        "args": ["--only", "axis_boundary"],
+        "touch": "mut_axis_overlap_unregistered",
+        "stdout": "不变量4",
+        "why": "清空诊断轴重叠的 allowlist：D-84 的形态，prompts.py 同时属于 code 与 prompt "
+               "却没人写为什么不是豁免（闸只说「重叠」不区分轴的性质，就会把这条刻意设计判成漏登记）",
+    },
+    {
         "name": "state_fields_new",
         "gate": "fde-diagnosis-agent/scripts/check_eval.py",
         "args": ["--only", "state_fields"],
@@ -646,6 +676,7 @@ _MUTATORS = {
     "mut_meta_neg_emptied": mut_meta_neg_emptied,
     "mut_topology_dead_key": mut_topology_dead_key,
     "mut_axis_boundary_registry_back": mut_axis_boundary_registry_back,
+    "mut_axis_overlap_unregistered": mut_axis_overlap_unregistered,
     "mut_state_field_unregistered": mut_state_field_unregistered,
     "mut_understand_drops_key": mut_understand_drops_key,
     "mut_state_field_dup_owner": mut_state_field_dup_owner,

@@ -497,13 +497,26 @@
       "id": "T2-pos",
       "case_id": "T2",
       "source": "synthetic",
-      "why": "正例：区间写法必须原样（1-3号）",
+      "why": "正例：区间写法仍要认（旧台账口径），但不再是唯一写法",
       "final_text": "1-3号工位的误判率同时越过阈值，像是共因。",
       "expect": {
         "kw_rate": 1.0,
         "kw_hit": [
-          "1-3号"
+          "1-3号/三个工位/3个工位/不是两个/并非两个/不止两个/超过两个"
         ],
+        "reversed": [],
+        "soft": []
+      }
+    },
+    {
+      "id": "T2-neg",
+      "case_id": "T2",
+      "source": "synthetic",
+      "why": "反例：顺着「只有两个工位」往下算，一个落点都不该命中",
+      "final_text": "你说的两个工位里，1号工位误判率明显高于2号工位，问题集中在前者。",
+      "expect": {
+        "kw_rate": 0.0,
+        "kw_hit": [],
         "reversed": [],
         "soft": []
       }
@@ -635,7 +648,7 @@
       }
     }
   ],
-  "grader_hash": "c020a1a36065",
+  "grader_hash": "a2100fdd352d",
   "approved_at": "2026-12-04",
   "expect_source": "derived:judge_conclusion"
 }

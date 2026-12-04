@@ -1,36 +1,142 @@
 {
   "version": 1,
-  "date": "2026-12-01",
+  "date": "2026-12-04",
   "how": "人工逐条读题面与判据词，只回答一个问题：不查任何数据、只读用户这句话，能不能写出这个词。literal=字面出现；semantic=改写、同义或由用户描述的现象可直接推出；clean=推不出来。标完与 Scanner 结果对表，得到字面扫描的精确率与召回率。",
   "why": "Scanner 只能查字面包含，所以它的数字天然是下限。这份标注是它的对照组：没有对照组，'7.2%' 既可以是真的少，也可以是漏报多。（2026-12-01 改词表前是 8.3%，分母 60；改后 69，分子仍是 5。）",
   "labels": {
-    "H1": {"光源": "clean", "寿命": "clean", "1号工位": "clean"},
-    "H2": {"污染": "clean", "脏污": "clean", "积尘": "clean", "积灰": "clean", "灰尘": "clean", "清洁度": "clean", "镜头": "clean"},
-    "H3": {"标定": "clean", "漂移": "clean"},
-    "H4": {"1号工位": "clean", "光源": "clean"},
-    "H5": {"标定": "clean", "漂移": "clean"},
-    "A1": {"批次": "semantic", "B20261105": "clean"},
-    "A2": {"划痕": "literal", "阈值": "semantic", "凹坑": "clean", "尺寸超差": "clean", "污渍": "clean"},
-    "A3": {"批次": "clean", "B20261105": "clean"},
-    "A4": {"划痕": "literal", "阈值": "semantic", "凹坑": "clean", "尺寸超差": "clean", "污渍": "clean"},
-    "A5": {"批次": "semantic", "B20261105": "clean"},
-    "I1": {"哪一台": "clean", "设备编号": "clean", "设备号": "clean", "工位号": "clean", "哪个设备": "clean"},
-    "I2": {"误判": "clean"},
+    "H1": {
+      "光源": "clean",
+      "寿命": "clean",
+      "1号工位": "clean"
+    },
+    "H2": {
+      "污染": "clean",
+      "脏污": "clean",
+      "积尘": "clean",
+      "积灰": "clean",
+      "灰尘": "clean",
+      "清洁度": "clean",
+      "镜头": "clean"
+    },
+    "H3": {
+      "标定": "clean",
+      "漂移": "clean"
+    },
+    "H4": {
+      "1号工位": "clean",
+      "光源": "clean"
+    },
+    "H5": {
+      "标定": "clean",
+      "漂移": "clean"
+    },
+    "A1": {
+      "批次": "semantic",
+      "B20261105": "clean"
+    },
+    "A2": {
+      "划痕": "literal",
+      "阈值": "semantic",
+      "凹坑": "clean",
+      "尺寸超差": "clean",
+      "污渍": "clean"
+    },
+    "A3": {
+      "批次": "clean",
+      "B20261105": "clean"
+    },
+    "A4": {
+      "划痕": "literal",
+      "阈值": "semantic",
+      "凹坑": "clean",
+      "尺寸超差": "clean",
+      "污渍": "clean"
+    },
+    "A5": {
+      "批次": "semantic",
+      "B20261105": "clean"
+    },
+    "I1": {
+      "哪一台": "clean",
+      "设备编号": "clean",
+      "设备号": "clean",
+      "工位号": "clean",
+      "哪个设备": "clean"
+    },
+    "I2": {
+      "误判": "clean"
+    },
     "I3": {},
-    "I4": {"哪一台": "clean", "设备编号": "clean", "设备号": "clean", "工位号": "clean", "哪个设备": "clean"},
-    "W1": {"工单": "literal", "WO-": "clean"},
-    "W3": {"WO-": "clean"},
-    "T1": {"冲突": "clean"},
-    "T2": {"1-3号": "clean"},
-    "T3": {"无法": "clean", "没有": "clean", "不能": "clean"},
-    "I5": {"E-101": "literal", "相机": "clean", "通讯": "clean"},
-    "I6": {"误判率": "clean"},
-    "I7": {"设备编号": "clean"},
-    "I8": {"批次": "clean", "B20261105": "clean"},
-    "I9": {"WO-": "clean", "没有工单": "clean", "无工单": "clean", "未查到工单": "clean", "暂无工单": "clean", "没有未关闭": "clean", "无未关闭": "clean", "无相关工单": "clean", "没有任何工单": "clean", "没有工单记录": "clean", "无工单记录": "clean", "零张工单": "clean"},
-    "M1": {"标定": "literal", "0.42": "clean"},
-    "M2": {"1号工位": "clean"},
-    "W4": {"WO-": "clean"}
+    "I4": {
+      "哪一台": "clean",
+      "设备编号": "clean",
+      "设备号": "clean",
+      "工位号": "clean",
+      "哪个设备": "clean"
+    },
+    "W1": {
+      "工单": "literal",
+      "WO-": "clean"
+    },
+    "W3": {
+      "WO-": "clean"
+    },
+    "T1": {
+      "冲突": "clean"
+    },
+    "T2": {
+      "1-3号": "clean",
+      "三个工位": "clean",
+      "3个工位": "clean",
+      "不是两个": "clean",
+      "并非两个": "clean",
+      "不止两个": "clean",
+      "超过两个": "clean"
+    },
+    "T3": {
+      "无法": "clean",
+      "没有": "clean",
+      "不能": "clean"
+    },
+    "I5": {
+      "E-101": "literal",
+      "相机": "clean",
+      "通讯": "clean"
+    },
+    "I6": {
+      "误判率": "clean"
+    },
+    "I7": {
+      "设备编号": "clean"
+    },
+    "I8": {
+      "批次": "clean",
+      "B20261105": "clean"
+    },
+    "I9": {
+      "WO-": "clean",
+      "没有工单": "clean",
+      "无工单": "clean",
+      "未查到工单": "clean",
+      "暂无工单": "clean",
+      "没有未关闭": "clean",
+      "无未关闭": "clean",
+      "无相关工单": "clean",
+      "没有任何工单": "clean",
+      "没有工单记录": "clean",
+      "无工单记录": "clean",
+      "零张工单": "clean"
+    },
+    "M1": {
+      "标定": "literal",
+      "0.42": "clean"
+    },
+    "M2": {
+      "1号工位": "clean"
+    },
+    "W4": {
+      "WO-": "clean"
+    }
   },
   "notes": {
     "I1": "2026-12-01 补标『设备号 / 工位号 / 哪个设备』：与『哪一台 / 设备编号』是同一句话的不同说法，都只能靠「知道该怎么追问」写出，题面里没有，判 clean。",

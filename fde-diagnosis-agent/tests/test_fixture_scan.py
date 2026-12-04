@@ -133,8 +133,13 @@ class RealFixtureTest(unittest.TestCase):
         # 2026-12-02：I9 补 4 个自然措辞（没有任何工单 / 没有工单记录 / 无工单记录 /
         # 零张工单），词总数 63 → 67。四个词都只能靠查库写出（库里有没有单你事先不知道），
         # 泄漏的仍是 5 条 5 词，比例 7.9% → 7.5% 是分母变大的账，不是白送变少。
-        self.assertEqual(s["n_words"], 67)
-        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 67, 3))
+        # 2026-12-04：T2 由单值 `1-3号` 改成 7 词同义组（DOC-141），词总数 67 → 73。
+        # 新增 6 词都是「指出用户前提错了」的说法（三个工位 / 3个工位 / 不是两个 /
+        # 并非两个 / 不止两个 / 超过两个），题面里一个都不含——
+        # 题面写的是「不是只有两个工位」，"不是"与"两个"不相连，字面扫描抓不到。
+        # 泄漏仍是 5 条 5 词，比例 7.5% → 6.8% 同样是分母变大的账。
+        self.assertEqual(s["n_words"], 73)
+        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 73, 3))
         # 硬闸口径：28 词（2026-12-01 起 A2/A4 由 2 词改 3 词语组），
         # 落在题面的 0 词——A2/A4 原来的「划痕」已从硬闸移到 keywords。
         self.assertEqual(s["n_required"], 28)

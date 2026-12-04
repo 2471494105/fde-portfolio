@@ -41,6 +41,7 @@ from app.graph.nodes import (CONF_OK, STOP_BUDGET_EXHAUSTED,
 from app.meta import (code_hash as _code_hash, seed_hash as _seed_hash,
                       grader_hash as _grader_hash, fixture_hash as _fixture_hash,
                       rules_hash as _rules_hash,
+                      prompt_hash as _prompt_hash,
                       git_commit as _git_commit,
                       HASH_SCHEME as _HASH_SCHEME)  # noqa: E402
 # 8010 的地址只此一份（工具层与指纹核对都从这里取，别抄第二份）
@@ -2167,6 +2168,12 @@ def main():
         # REQUIRED_AXES。加它的理由：改一个阈值，一份此前 ok 的数据翻成 not ok，
         # 而五根轴一格不动——报告继续声称"同一套体检口径"。见 app/meta.py。
         "rules_hash": _rules_hash(),
+        # 第三根诊断轴（D-75，2026-12-04）：prompt 文本的单独指纹。
+        # 它不是豁免：prompts.py 仍在 BEHAVIOR_FILES 里，prompt_hash 变 ⇒ code_hash 必变。
+        # 它解决的是"变了多少、变在哪一层"——code_hash 把 prompt / 校验 / 工具白名单
+        # 混成一个值，改一行 prompt 和改一处阈值在报告上长得一样。
+        # 所以：code_hash 定"能不能横比"，prompt_hash 定"这次差异是否只来自 prompt 文本"。
+        "prompt_hash": _prompt_hash(),
         # 上面三根轴按哪套算法算的。换方案（bytes-v0 → lf-v1）会一次改掉全部值，
         # 没有这个字段就分不清"代码真变了"和"算法换了"，见 app/meta.py 的 HASH_SCHEME。
         "hash_scheme": _HASH_SCHEME,

@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # 判据口径，三者和 prompt 一样能让旧报表失去可比性。
 BEHAVIOR_FILES = (
     "app/graph/nodes.py",
+    # 提示词（2026-12-04，D-75）：三个 prompt 常量从 nodes.py 搬到这一份。
+    # 位置变了、文本一字未改（搬移前后 sha256 相同，PromptRelocationTest 钉住），
+    # 但它**必须留在行为轴里**：prompt 变了模型看到的东西就变，基线要作废。
+    # 抽成文件只为三件事——可读、可 diff、可按文件算 prompt_hash 做诊断；
+    # 不是为了把它从 code_hash 里拿出去。理由见 code_hash() 注释与 prompts.py 头部。
+    "app/graph/prompts.py",
     # 2026-11-30 方案 A（DOC-99）：nodes.py 的判定 / 取数 / 拼装三层搬进了这三份。
     # 不登记就等于"搬出去的那部分改坏了，指纹还说代码没变"——和上一段
     # diagnosis.py 改名是同一个坑，这次提前堵上。
@@ -187,6 +193,19 @@ FIXTURE_FILES = (
     "eval/criterion_literals.py",
 )
 
+# 提示词（2026-12-04，D-75）：只含 prompts.py 一份，用来回答"这次变的是不是 prompt"。
+#
+# 为什么需要这根诊断轴：code_hash 把 nodes / policy / io / compose / build / state /
+# llm / schemas / tools / ds 全压成一个值，改一句 prompt 和改一个 state 字段在 meta
+# 上长得一模一样。有了 prompt_hash，报告能说"行为变了，且变在 prompt 层"。
+#
+# 它是**定位**，不是**豁免**：prompt_hash 变时 code_hash 一定也变，基线照样作废。
+# 刻意不进 REQUIRED_AXES、不进 trials.AXES——缺它不影响两份报告横比，只少一条线索。
+# 与 fixture_hash / rules_hash 同一档：诊断轴。
+PROMPT_FILES = (
+    "app/graph/prompts.py",
+)
+
 # preflight 规则（2026-12-02，D-34）：`app/ds/checks.py` 与 `app/ds/field_checks.py`
 # 读的这两份 json 决定「这份数据健不健康、能不能开跑」。
 #
@@ -338,10 +357,14 @@ def _hash_files(files, reader=None) -> str:
 def code_hash() -> str:
     """决定模型行为的文件指纹（12 位）。
 
-    刻意不单抽 prompt 常量：正则会因为改个变量名就失效，而漏掉的部分
-    （schemas 的 enum、workorder 的枚举白名单）本来也是模型可见行为——
-    枚举写错会改幂等键，同一张单会被建两次。整文件 hash 覆盖更全，
-    代价是改注释也会变：宁可误报"代码变了"，也不要漏报"prompt 被改过"。
+    整文件 hash，不按常量或正则抽子集：正则会因为改个变量名就失效，而漏掉的
+    部分（schemas 的 enum、workorder 的枚举白名单）本来也是模型可见行为——
+    枚举写错会改幂等键，同一张单会被建两次。代价是改注释也会变：
+    宁可误报"代码变了"，也不要漏报"prompt 被改过"。
+
+    2026-12-04（D-75）起 prompt 单独成文件 `prompts.py`，但它**仍在本轴内**，
+    只是另配一根诊断轴 prompt_hash 用来定位"变的是不是 prompt"。把 prompt
+    移出本轴会制造"改了 prompt 而 code_hash 不动"的静默——不做。
     """
     return _hash_files(BEHAVIOR_FILES)
 
@@ -394,6 +417,23 @@ def fixture_hash() -> str:
 
 
 @functools.lru_cache(maxsize=1)
+def prompt_hash() -> str:
+    """模型提示词指纹（12 位，诊断轴）：这一轮模型看到的字是哪一版。
+
+    它回答 code_hash 答不了的问题：**这次行为变化，源头在 prompt 还是在别处**。
+    code_hash 覆盖十几份文件，改一句措辞和改一个 state 字段在它眼里没有区别；
+    D-66 那次 156 行 prompt 重构，事后只能靠翻 commit 才知道动的是提示词。
+
+    反向约束写在前面：**prompt_hash 变 ⇒ code_hash 必变**。它不是豁免通道，
+    只是把"变在哪一层"从 commit 日志搬进报告 meta。若哪天有人让 prompt 改动
+    只动 prompt_hash、不动 code_hash，那就是把这套体系最怕的静默又请回来了。
+
+    取不到文件时退化成文件名 hash，与其余各轴一致。
+    """
+    return _hash_files(PROMPT_FILES)
+
+
+@functools.lru_cache(maxsize=1)
 def rules_hash() -> str:
     """preflight 体检口径指纹（12 位，诊断轴）：这轮数据体检用哪套尺子。
 
@@ -426,5 +466,5 @@ def stamp() -> dict:
     commit = git_commit()
     return {"commit": commit, "code_hash": code_hash(), "seed_hash": seed_hash(),
             "grader_hash": grader_hash(), "fixture_hash": fixture_hash(),
-            "rules_hash": rules_hash(),
+            "rules_hash": rules_hash(), "prompt_hash": prompt_hash(),
             "hash_scheme": HASH_SCHEME}

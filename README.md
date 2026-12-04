@@ -8,26 +8,26 @@
 
 ## 核心数字
 
-2026-12-04 基线（`fde-diagnosis-agent/eval/report_20261204_2216_412ffe4.json`，27 条用例单次全量串行，deepseek-flash；`temperature=0` 写死在 `app/graph/nodes.py`，报告本身不记这个字段）
+2026-12-04 基线（`fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json`，27 条用例单次全量串行，deepseek-flash；`temperature=0` 写死在 `app/graph/nodes.py`，报告本身不记这个字段）
 
-> 这一组数字属于**当前工作区**：判据锚定规范落地（DOC-142）之后重跑的全量（`code_hash c557f18d43fc` / `grader_hash 2aec75747350` / `cases_hash 9e65f9634650`），报告 meta 记的 commit 是跑那一刻的 HEAD `412ffe4`。它**不能和上一代**横比：D-76 那一代（`report_20261204_2140_0b6dc21.json`，27/27，`grader a2100fdd352d`、`cases 8ba7c0d24a46`）与本代 `grader` 与 `cases` 两根轴都不同——本代换的是 11 条判据的锚（点名具体字面值 → 点名概念、结构或格式）。`code_hash` 未变，因为 `eval/` 不在行为轴里。上一代的来由见 `fde-diagnosis-agent/eval/报告状态.md` 的 D-76 节，此处不重复；旧基线**留作历史对照、不标作废**。
+> 这一组数字属于**当前工作区**：判据锚定规范落地（DOC-142）之后跑的全量（`code_hash c557f18d43fc` / `grader_hash 2aec75747350` / `cases_hash 9e65f9634650`），报告 meta 记的 commit 与当前 HEAD 一致，都是 `544e74b`。**同一套指纹跑了两份**：`report_20261204_2216_412ffe4.json`（382.1 s、322/331）与本份（340.1 s、320/329），两份都是 27/27，差的那几条是引用成色与设备事实的采样波动，不是代码变化——要核波动区间就去对比这两份。它**不能和上一代**横比：D-76 那一代（`report_20261204_2140_0b6dc21.json`，27/27，`grader a2100fdd352d`、`cases 8ba7c0d24a46`）与本代 `grader` 与 `cases` 两根轴都不同——本代换的是 11 条判据的锚（点名具体字面值 → 点名概念、结构或格式）。`code_hash` 未变，因为 `eval/` 不在行为轴里。上一代的来由见 `fde-diagnosis-agent/eval/报告状态.md` 的 D-76 节，本代见 D-77；旧基线**留作历史对照、不标作废**。
 
 | 指标 | 结果 |
 |---|---|
 | 语义正确率 | 27/27 |
-| 明确出处率 | 322/331 = 97.3% |
-| 可核验率（含算式复算） | 331/331 = 100% |
-| 未溯源数字 | 0/331 |
+| 明确出处率 | 320/329 = 97.3% |
+| 可核验率（含算式复算） | 329/329 = 100% |
+| 未溯源数字 | 0/329 |
 | 引文逐字核对 | 6 处命中 / 0 处不符 |
-| 设备事实回指 | 33 条设备事实全部指回 facts 行，0 条指不回（回指清单 203 条） |
+| 设备事实回指 | 29 条设备事实全部指回 facts 行，0 条指不回（回指清单 196 条） |
 | 结论要点覆盖 | 100%（26 条有措辞判据，0 条未满；I3 不设措辞判据，改由结构事实判，见 DOC-113） |
-| 单次全量耗时 | 382.1 s，平均 14.2 s/条 |
+| 单次全量耗时 | 340.1 s，平均 12.6 s/条 |
 | 单元测试 | 1373 条全绿，21 s |
-| 四轴指纹 | code_hash `c557f18d43fc` / seed_hash `2822fbbb87d9` / grader_hash `2aec75747350` / cases_hash `9e65f9634650` / commit `412ffe4` |
+| 四轴指纹 | code_hash `c557f18d43fc` / seed_hash `2822fbbb87d9` / grader_hash `2aec75747350` / cases_hash `9e65f9634650` / commit `544e74b` |
 
 > 上表与**当前代码同代**：本轮只在 `eval/` 与 `tests/` 下改判据、标注与断言，`code_hash` 一个字符没动。两个不参与横比的诊断轴：`prompt_hash b9c56222bf71`（prompt 文本单独指纹）与 `fixture_hash 32a844c7952c`（判据的考卷补到第几条反例）——它们改变不影响数字能不能比，只说明这把尺子验到什么程度。
 
-**引用软失不否决 pass**（本代报告：`path_near_n` 10 条、`path_other_n` 89 条、`cite_cut` 0 条）：`cite_locate_off` / `cite_shape_off` 的旧样本取自 12-03 那一代（H1 把证据里的数字写到结论上而正文没落出处；T1 把 `value=5` 指向 `calibration.records` 的 5 条记录），本代没有逐条重看这两个类的构成，只报总数；机制与真样本验证见 `fde-diagnosis-agent/eval/FIXTURES.md` §7.2。`cite_rate` 按 97.3% 计入，不因为「软」就把分母摘掉。
+**引用软失不否决 pass**（本代报告：`path_near_n` 7 条、`path_other_n` 86 条、`cite_cut` 0 条）：`cite_locate_off` / `cite_shape_off` 的旧样本取自 12-03 那一代（H1 把证据里的数字写到结论上而正文没落出处；T1 把 `value=5` 指向 `calibration.records` 的 5 条记录），本代没有逐条重看这两个类的构成，只报总数；机制与真样本验证见 `fde-diagnosis-agent/eval/FIXTURES.md` §7.2。`cite_rate` 按 97.3% 计入，不因为「软」就把分母摘掉。
 
 **下标是位置，不是身份**（D-60 批 1，判据侧；括号内数字属 12-03 那一代报告：399 条带 `ref` 的 claim 里 145 条（36%）把身份锚在 `[0]`、`[3]` 这种数组下标上，用 `{字段=值}` 选择器的 0 条；本代终端显示「引用用下标 0 条」，即这一批样本里没有入口）。下标一旦随排序或数据增减变化，「值对」就只剩运气。
 

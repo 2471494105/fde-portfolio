@@ -188,12 +188,33 @@ def judge_conclusion(kws, reversed_phrases, flat):
     return kw_hit, kw_rate, rev_hit, rev_soft
 
 
+# 格式锚前缀（2026-12-04，DOC-142）。`re:` 开头 = "这个形状必须出现"，不绑具体值。
+#
+# 为什么需要第三种写法：M1 原来 required=["0.42"]，绑的是"最近一条标定记录"的漂移量。
+# 往 calibrations 追加一条日期更新的记录，正确答案就换人了，判据却还要求旧数
+# （规范第五条：不许把位置当锚）。但"必须给出一个数"这个约束本身是对的——
+# 它是证据级要求（D-37 的两级工具观的结论侧）。缺的只是"要数、但不要特定数"。
+#
+# 为什么用显式前缀而不是自动识别：Python 里 "0.42" 与 "\d+" 都是 str，
+# 靠内容猜会把 "1号工位" 这类含数字的字面量误判成正则。前缀让"这是形状、
+# 不是值"成为声明，而不是推断。
+#
+# 失效条件：正则里夹带具体数字（如 `80|65`）就退回绑值，那不是格式锚。
+# 静态闸在 tests/test_criterion_bindings.py 的 _bare_numbers()。
+_RE_ANCHOR = "re:"
+
+
 def req_miss(req, flat):
     """硬闸的缺失项。`flat` 必须已经过 `norm()`。
 
-    两种写法：
+    三种写法：
     - "0.42"                      单词，必须在结论里出现
     - ["凹坑","尺寸超差","污渍"]   词组，出现任意一个即算命中
+    - "re:\\d+\\.\\d{2}(mm|毫米)"  格式锚，正则命中即算出现（不绑具体值）
+
+    **`flat` 已去掉全部空白**（`norm`），所以格式锚里的正则不能依赖空白：
+    写 `\\d+(mm|毫米)`，不要写 `\\d+\\s*mm`。后者不会报错，只会静默匹配不上，
+    让闸永远判红——这类错没有任何测试会替你发现，只能靠这条注释。
 
     词组是给"结论落点"用的：A2/A4 原来要求 ["划痕","阈值"]，两个词都能从
     题面推出来（用户说"其他缺陷倒还好"、"一点点就判不良"），硬闸等于白送。
@@ -212,6 +233,17 @@ def req_miss(req, flat):
         else:
             alts = [a for a in (w or []) if isinstance(a, str)]
         if not alts:
+            continue
+        # 格式锚只允许"单元素 + re: 前缀"。词组里混一个 re: 不算格式锚——
+        # 那会把"任选其一"与"形状必须出现"两种语义挤进一个组，判不清按哪条算。
+        if len(alts) == 1 and alts[0].startswith(_RE_ANCHOR):
+            pat = alts[0][len(_RE_ANCHOR):]
+            try:
+                ok = re.search(pat, flat) is not None
+            except re.error:
+                ok = False      # 正则写错按"未命中"报，由对账闸指出写法问题
+            if not ok:
+                miss.append(alts[0])
             continue
         if not any(norm(a) in flat for a in alts):
             miss.append("/".join(alts))

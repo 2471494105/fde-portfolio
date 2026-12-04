@@ -1615,6 +1615,12 @@ def compare(seed_cal, db_map, has_batch, db_stations, registry):
     db_drifts = {_fmt(v) for v in db_map.values()}
     for value, spec in registry.items():
         where = spec.get("where") or ""
+        # 格式锚（where="shape"）：绑的是形状不是值，没有"库里有没有"这回事。
+        # 它的看守在单测侧 `_bare_numbers()`——正则夹带具体数字就红。
+        # 这里显式跳过而不是落到 else 报"无从对账"：形状锚是**合法的**登记类型，
+        # 报错会让每次加一个格式锚都要顺手改一次这个脚本。
+        if where == "shape":
+            continue
         if where.endswith("CX104_CALIBRATIONS"):
             ok = value in db_drifts
         elif where.endswith("BAD_BATCH"):

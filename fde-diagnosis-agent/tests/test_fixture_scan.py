@@ -121,7 +121,7 @@ class RealFixtureTest(unittest.TestCase):
         s = fixture_scan.summary(TRAJECTORIES)
         self.assertEqual(s["n_cases"], 27)
         self.assertEqual(s["n_flagged"], 5, "命中条数变了：要么改了题面，要么改了判据")
-        self.assertEqual(s["n_words_leaked"], 5)
+        self.assertEqual(s["n_words_leaked"], 7)
         # 2026-12-01：I1/I3/I4 的判据词由扁平写法（2/3/2 个必中落点）改成
         # 同义组（每组多列几种同义说法），词总数 60 → 69；落在题面的仍是 5 个，
         # 所以比例从 8.3% 降到 7.2%。这不是"题变便宜了"，是分母变大了——
@@ -138,21 +138,34 @@ class RealFixtureTest(unittest.TestCase):
         # 并非两个 / 不止两个 / 超过两个），题面里一个都不含——
         # 题面写的是「不是只有两个工位」，"不是"与"两个"不相连，字面扫描抓不到。
         # 泄漏仍是 5 条 5 词，比例 7.5% → 6.8% 同样是分母变大的账。
-        self.assertEqual(s["n_words"], 73)
-        self.assertAlmostEqual(s["word_leak_ratio"], round(5 / 73, 3))
-        # 硬闸口径：28 词（2026-12-01 起 A2/A4 由 2 词改 3 词语组），
-        # 落在题面的 0 词——A2/A4 原来的「划痕」已从硬闸移到 keywords。
-        self.assertEqual(s["n_required"], 28)
+        #
+        # 2026-12-04 晚（DOC-142 判据锚定批）：H1/H4/M2/A2/A4/M1/T3/I5/I6/I7 十道题的
+        # 判据改写成概念组 + 反向断言，词总数 73 → 162。泄漏从 5 词涨到 **7** 词，
+        # 涨的两个是 A2 的『其他缺陷』（题面原句有）与 M1 的『漂移』（第 2 轮题面有）
+        # ——两者都在 **keywords**，不在硬闸：前者是泛称组的一员（正因为它白送，
+        # 泛称不许进硬闸，见 trajectories.py A2 注释），后者是题面术语。
+        # 比例 6.8% → 4.3% 主要是分母从 73 涨到 162 的账，但泄漏词多 2 个是事实，
+        # 不要把它读成"白送变少了"。
+        self.assertEqual(s["n_words"], 160)
+        self.assertAlmostEqual(s["word_leak_ratio"], round(7 / 160, 3))
+        # 硬闸口径：34 词（A2/A4 各 3 词 + M1 的格式锚 + H1/H4/M2 的概念组 + …），
+        # 落在题面的仍是 0 词——这是全卷最该守的那条线。
+        self.assertEqual(s["n_required"], 34)
         self.assertEqual(s["n_required_leaked"], 0)
 
     def test_m1_hard_gate_is_no_longer_free(self):
-        """M1 修过：原来 keywords/required 都是题面里的「标定」「漂移」。
+        """M1 修过两次，两次都是"硬闸别退回题面词"。
 
-        现在硬闸换成只有查 calibration 才拿得到的 0.42，这条钉住"别再退回去"。
+        2026-12-01：keywords/required 都是题面里的「标定」「漂移」→ 硬闸改成 0.42。
+        2026-12-04（DOC-142）：0.42 绑的是"最近一条标定记录"这个位置，追加一条就失效
+        → 硬闸换成格式锚（毫米级两位小数）。两个题面词退回 keywords 做软计分，
+        所以 leaked 从 ["标定"] 变成 ["标定","漂移"]——但 required_leaked 仍是空，
+        硬闸一个题面词都没有。
         """
         hits = {h["id"]: h for h in fixture_scan.scan(TRAJECTORIES)}
         self.assertIn("M1", hits)
-        self.assertEqual(hits["M1"]["leaked"], ["标定"], "只剩『标定』这一半弱词")
+        self.assertEqual(hits["M1"]["leaked"], ["标定", "漂移"],
+                         "两个词都在 keywords 里软计分，不进硬闸")
         self.assertEqual(hits["M1"]["required_leaked"], [])
         self.assertFalse(fixture_scan._req_gate_free(hits["M1"]))
 

@@ -65,6 +65,12 @@ def _words(field):
 
 def _resolve(where, at, sources):
     """返回 (可选值集合, 问题说明)。问题说明非空表示来源没法回答。"""
+    if where == "shape":
+        # 格式锚（`re:` 开头）不绑值：没有"来源里有没有这个值"这回事。
+        # 它的看守换成 _bare_numbers——正则里夹带具体数字就退回绑值。
+        # 返回空集的另一个效果：调用方必须走 shape 分支跳过值对账，
+        # 否则会报"来源里现在是 []"，把正确的登记判成错的。
+        return set(), ""
     src = sources.get(where or "")
     if src is None:
         return set(), f"来源 {where!r} 不认识"
@@ -77,6 +83,20 @@ def _resolve(where, at, sources):
     if isinstance(src, (set, frozenset, list, tuple)):
         return {_fmt(x) for x in src}, ""
     return {_fmt(src)}, ""
+
+
+# 格式锚里"裸的十进制常数"。去掉 `\d` / `\d{2}` / `\w` 这类转义序列与量词之后，
+# 还剩 ≥2 位数字，就说明这个正则夹带了具体值——那已经不是形状锚了。
+#
+# 为什么阈值是"≥2 位"：单数字（如 `\d` 外的 `0`）经常出现在计数类断言里，
+# 而本项目关心的绑值（批号、漂移量、设备号）都是多位数。
+# 失效条件：有人用 `7` 这种单数字绑一个业务常量（比如"7 天一档"），闸看不见，
+# 那时应该把它写进 CRITERION_LITERALS，而不是放进正则。
+def _bare_numbers(rx):
+    s = re.sub(r"\\[dDwWsSbB](\{[^}]*\})?", "", rx)   # \d \d{2} \w 等
+    s = re.sub(r"\\x[0-9a-fA-F]{2}", "", s)           # \x41
+    s = re.sub(r"\{[^}]*\}", "", s)                    # 裸量词 {2,5}
+    return re.findall(r"\d{2,}", s)
 
 
 def check_bindings(trajs, literals=None, sources=None):
@@ -103,13 +123,28 @@ def check_bindings(trajs, literals=None, sources=None):
                 used.add(w)
 
     for value, spec in reg.items():
-        vals, why = _resolve(spec.get("where"), spec.get("at"), srcs)
-        if why:
-            problems.append(f"登记 {value!r}: {why}")
-        elif value not in vals:
+        where = spec.get("where")
+        # 两个方向都要拦，否则"格式锚"会变成一条绕过值对账的后门：
+        #   re: 前缀必须配 where="shape"（不许拿它去冒充有来源的字面量）
+        #   where="shape" 必须带 re: 前缀（不许拿 shape 藏一个具体值）
+        if value.startswith("re:") != (where == "shape"):
             problems.append(
-                f"登记 {value!r}: 来源里现在是 {sorted(vals)[:4]}——"
-                f"改判据或改种子，二者必居其一")
+                f"登记 {value!r}: re: 前缀与 where='shape' 必须同时出现——"
+                f"缺一个就是在用另一种形状绕开值对账")
+        if where == "shape":
+            bare = _bare_numbers(value[len("re:"):] if value.startswith("re:") else value)
+            if bare:
+                problems.append(
+                    f"登记 {value!r}: 格式锚里夹了具体数字 {bare}——"
+                    f"那不是形状，是绑值；改成 \\d 或把值单独登记来源")
+        else:
+            vals, why = _resolve(where, spec.get("at"), srcs)
+            if why:
+                problems.append(f"登记 {value!r}: {why}")
+            elif value not in vals:
+                problems.append(
+                    f"登记 {value!r}: 来源里现在是 {sorted(vals)[:4]}——"
+                    f"改判据或改种子，二者必居其一")
         if value not in used:
             problems.append(
                 f"登记 {value!r}: 没有任何判据再用它——过期登记，删掉它，"
@@ -163,6 +198,38 @@ class BindingCheckTest(unittest.TestCase):
         p = check_bindings([{"id": "X", "final_required": ["B20261105"]}],
                            literals={"B20261105": {"where": "data.seed_generate:BAD_BATCH"}})
         self.assertEqual(p, [])
+
+
+class ShapeAnchorTest(unittest.TestCase):
+    GATE = "格式锚不许夹带具体数字：否则它就成了绕过值对账的后门"
+
+    RAW = r"re:\d+\.\d{2}(mm|毫米)"
+
+    def test_shape_anchor_passes(self):
+        p = check_bindings([{"id": "X", "final_required": [self.RAW]}],
+                           literals={self.RAW: {"where": "shape"}})
+        self.assertEqual(p, [])
+
+    def test_shape_anchor_with_concrete_number_is_caught(self):
+        bad = r"re:0\.42|0\.38"
+        p = check_bindings([{"id": "X", "final_required": [bad]}],
+                           literals={bad: {"where": "shape"}})
+        self.assertTrue(any("夹了具体数字" in x for x in p), p)
+
+    def test_re_prefix_requires_shape_where(self):
+        p = check_bindings([{"id": "X", "final_required": [self.RAW]}],
+                           literals={self.RAW: {"where": "data.seed_generate:BAD_BATCH"}})
+        self.assertTrue(any("必须同时出现" in x for x in p), p)
+
+    def test_shape_where_requires_re_prefix(self):
+        p = check_bindings([{"id": "X", "final_required": ["0.42"]}],
+                           literals={"0.42": {"where": "shape"}})
+        self.assertTrue(any("必须同时出现" in x for x in p), p)
+
+    def test_bare_number_ignores_escapes_and_quantifiers(self):
+        self.assertEqual(_bare_numbers(r"\d+\.\d{2}(mm|毫米)"), [])
+        self.assertEqual(_bare_numbers(r"\d{3,5}"), [])
+        self.assertEqual(_bare_numbers(r"80|65"), ["80", "65"])
 
 
 class LiveCompareTest(unittest.TestCase):

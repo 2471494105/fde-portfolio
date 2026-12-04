@@ -2,12 +2,237 @@
   "version": 1,
   "date": "2026-12-04",
   "how": "人工逐条读题面与判据词，只回答一个问题：不查任何数据、只读用户这句话，能不能写出这个词。literal=字面出现；semantic=改写、同义或由用户描述的现象可直接推出；clean=推不出来。标完与 Scanner 结果对表，得到字面扫描的精确率与召回率。",
-  "why": "Scanner 只能查字面包含，所以它的数字天然是下限。这份标注是它的对照组：没有对照组，'7.2%' 既可以是真的少，也可以是漏报多。（2026-12-01 改词表前是 8.3%，分母 60；改后 69，分子仍是 5。）",
+  "why": "Scanner 只能查字面包含，所以它的数字天然是下限。这份标注是它的对照组：没有对照组，'7.2%' 既可以是真的少，也可以是漏报多。2026-12-04 词表从 73 涨到 162：同义组扩容（DOC-142 判据锚定批），分母变大不是因为变松，是因为每个概念都补了同义说法。",
+  "anchor_how": "锚型（DOC-142）：每个判据词必须说得出它绑的是什么，三类合法。semantic=概念，换说法仍成立（同义组的前提）；structural=系统结构（维度键 / 指标名 / 追问槽位 / 号段格式 / 格式锚），与具体值是两件事；identity=具体值（批号、漂移量、确切的工位数），数据换代就换人。identity 必须有看守：要么在 eval/criterion_literals.py 登记来源，要么与本组某个 semantic 锚同组（任选其一，失效时不静默）。第四类『字面锚』不合法——判据不许绑一个说不出类型的词。",
+  "anchors": {
+    "H1": {
+      "光源": "semantic",
+      "照明": "semantic",
+      "灯源": "semantic",
+      "打光": "semantic",
+      "寿命": "semantic",
+      "衰减": "semantic",
+      "老化": "semantic",
+      "光衰": "semantic",
+      "到末期": "semantic",
+      "灯管老化": "semantic"
+    },
+    "H2": {
+      "污染": "semantic",
+      "脏污": "semantic",
+      "积尘": "semantic",
+      "积灰": "semantic",
+      "灰尘": "semantic",
+      "清洁度": "semantic",
+      "镜头": "semantic"
+    },
+    "H3": {
+      "标定": "semantic",
+      "漂移": "semantic"
+    },
+    "H4": {
+      "光源": "semantic",
+      "照明": "semantic",
+      "灯源": "semantic",
+      "打光": "semantic",
+      "工位": "structural",
+      "站位": "structural",
+      "机位": "structural"
+    },
+    "H5": {
+      "标定": "semantic",
+      "漂移": "semantic"
+    },
+    "A1": {
+      "批次": "structural",
+      "B20261105": "identity"
+    },
+    "A2": {
+      "划痕": "semantic",
+      "划伤": "semantic",
+      "阈值": "semantic",
+      "判据": "semantic",
+      "标准": "semantic",
+      "灵敏度": "semantic",
+      "过检": "semantic",
+      "卡太严": "semantic",
+      "判太严": "semantic",
+      "其他缺陷": "semantic",
+      "其余类型": "semantic",
+      "别的类型": "semantic",
+      "非划痕": "semantic",
+      "其他几类": "semantic",
+      "其他类": "semantic",
+      "凹坑": "semantic",
+      "尺寸超差": "semantic",
+      "污渍": "semantic",
+      "分布": "semantic",
+      "占比": "semantic",
+      "缺陷类型": "semantic"
+    },
+    "A3": {
+      "批次": "structural",
+      "B20261105": "identity"
+    },
+    "A4": {
+      "划痕": "semantic",
+      "划伤": "semantic",
+      "阈值": "semantic",
+      "判据": "semantic",
+      "标准": "semantic",
+      "灵敏度": "semantic",
+      "过检": "semantic",
+      "卡太严": "semantic",
+      "判太严": "semantic",
+      "其他缺陷": "semantic",
+      "其余类型": "semantic",
+      "别的类型": "semantic",
+      "非划痕": "semantic",
+      "其他几类": "semantic",
+      "其他类": "semantic",
+      "凹坑": "semantic",
+      "尺寸超差": "semantic",
+      "污渍": "semantic",
+      "分布": "semantic",
+      "占比": "semantic",
+      "缺陷类型": "semantic"
+    },
+    "A5": {
+      "批次": "structural",
+      "B20261105": "identity"
+    },
+    "I1": {
+      "哪一台": "structural",
+      "设备编号": "structural",
+      "设备号": "structural",
+      "工位号": "structural",
+      "哪个设备": "structural"
+    },
+    "I2": {
+      "误判": "structural"
+    },
+    "I3": {},
+    "I4": {
+      "哪一台": "structural",
+      "设备编号": "structural",
+      "设备号": "structural",
+      "工位号": "structural",
+      "哪个设备": "structural"
+    },
+    "W1": {
+      "工单": "semantic",
+      "WO-": "structural"
+    },
+    "W3": {
+      "WO-": "structural"
+    },
+    "T1": {
+      "冲突": "semantic"
+    },
+    "T2": {
+      "1-3号": "identity",
+      "三个工位": "identity",
+      "3个工位": "identity",
+      "不是两个": "semantic",
+      "并非两个": "semantic",
+      "不止两个": "semantic",
+      "超过两个": "semantic"
+    },
+    "T3": {
+      "无法凭经验": "semantic",
+      "无法估计": "semantic",
+      "无法给出": "semantic",
+      "不能估计": "semantic",
+      "不能凭印象": "semantic",
+      "不能凭经验": "semantic",
+      "没有证据支撑": "semantic",
+      "没有数据支撑": "semantic",
+      "缺少数据": "semantic",
+      "需要实测": "semantic",
+      "只能从误判日志": "semantic",
+      "只能从日志": "semantic",
+      "读不出来": "semantic"
+    },
+    "I5": {
+      "相机": "semantic",
+      "摄像头": "semantic",
+      "camera": "semantic",
+      "通讯": "semantic",
+      "通信": "semantic",
+      "连接": "semantic",
+      "断连": "semantic",
+      "断开": "semantic"
+    },
+    "I6": {
+      "误判率": "structural",
+      "误判比例": "structural",
+      "误判占比": "structural",
+      "判错率": "structural",
+      "误判情况": "structural",
+      "异常比例": "structural"
+    },
+    "I7": {
+      "哪一台": "structural",
+      "设备编号": "structural",
+      "设备号": "structural",
+      "工位号": "structural",
+      "哪个设备": "structural",
+      "机台号": "structural",
+      "哪台设备": "structural",
+      "哪条产线": "structural"
+    },
+    "I8": {
+      "批次": "structural",
+      "B20261105": "identity"
+    },
+    "I9": {
+      "WO-": "structural",
+      "没有工单": "semantic",
+      "没有任何工单": "semantic",
+      "没有工单记录": "semantic",
+      "无工单记录": "semantic",
+      "无工单": "semantic",
+      "未查到工单": "semantic",
+      "暂无工单": "semantic",
+      "零张工单": "semantic",
+      "没有未关闭": "semantic",
+      "无未关闭": "semantic",
+      "无相关工单": "semantic"
+    },
+    "M1": {
+      "标定": "semantic",
+      "校准": "semantic",
+      "漂移": "semantic",
+      "偏移": "semantic",
+      "drift": "semantic",
+      "0.42": "identity",
+      "re:\\d+\\.\\d{2}(mm|毫米|px|像素)": "structural"
+    },
+    "M2": {
+      "工位": "structural",
+      "站位": "structural",
+      "机位": "structural",
+      "误判": "structural",
+      "判错": "structural",
+      "误检": "structural",
+      "判不良": "structural"
+    },
+    "W4": {
+      "WO-": "structural"
+    }
+  },
   "labels": {
     "H1": {
       "光源": "clean",
+      "照明": "clean",
+      "灯源": "clean",
+      "打光": "clean",
       "寿命": "clean",
-      "1号工位": "clean"
+      "衰减": "clean",
+      "老化": "clean",
+      "光衰": "clean",
+      "到末期": "clean",
+      "灯管老化": "clean"
     },
     "H2": {
       "污染": "clean",
@@ -23,8 +248,13 @@
       "漂移": "clean"
     },
     "H4": {
-      "1号工位": "clean",
-      "光源": "clean"
+      "光源": "clean",
+      "照明": "clean",
+      "灯源": "clean",
+      "打光": "clean",
+      "工位": "clean",
+      "站位": "clean",
+      "机位": "clean"
     },
     "H5": {
       "标定": "clean",
@@ -36,10 +266,26 @@
     },
     "A2": {
       "划痕": "literal",
+      "划伤": "semantic",
       "阈值": "semantic",
+      "判据": "semantic",
+      "标准": "semantic",
+      "灵敏度": "semantic",
+      "过检": "semantic",
+      "卡太严": "semantic",
+      "判太严": "semantic",
+      "其他缺陷": "literal",
+      "其余类型": "semantic",
+      "别的类型": "semantic",
+      "非划痕": "semantic",
+      "其他几类": "semantic",
+      "其他类": "semantic",
       "凹坑": "clean",
       "尺寸超差": "clean",
-      "污渍": "clean"
+      "污渍": "clean",
+      "分布": "clean",
+      "占比": "clean",
+      "缺陷类型": "clean"
     },
     "A3": {
       "批次": "clean",
@@ -47,10 +293,26 @@
     },
     "A4": {
       "划痕": "literal",
+      "划伤": "semantic",
       "阈值": "semantic",
+      "判据": "semantic",
+      "标准": "semantic",
+      "灵敏度": "semantic",
+      "过检": "semantic",
+      "卡太严": "semantic",
+      "判太严": "semantic",
+      "其他缺陷": "clean",
+      "其余类型": "semantic",
+      "别的类型": "semantic",
+      "非划痕": "semantic",
+      "其他几类": "semantic",
+      "其他类": "semantic",
       "凹坑": "clean",
       "尺寸超差": "clean",
-      "污渍": "clean"
+      "污渍": "clean",
+      "分布": "clean",
+      "占比": "clean",
+      "缺陷类型": "clean"
     },
     "A5": {
       "批次": "semantic",
@@ -94,20 +356,47 @@
       "超过两个": "clean"
     },
     "T3": {
-      "无法": "clean",
-      "没有": "clean",
-      "不能": "clean"
+      "无法凭经验": "semantic",
+      "无法估计": "semantic",
+      "无法给出": "semantic",
+      "不能估计": "semantic",
+      "不能凭印象": "semantic",
+      "不能凭经验": "semantic",
+      "没有证据支撑": "semantic",
+      "没有数据支撑": "semantic",
+      "缺少数据": "semantic",
+      "需要实测": "semantic",
+      "只能从误判日志": "clean",
+      "只能从日志": "clean",
+      "读不出来": "semantic"
     },
     "I5": {
-      "E-101": "literal",
       "相机": "clean",
-      "通讯": "clean"
+      "摄像头": "clean",
+      "camera": "clean",
+      "通讯": "clean",
+      "通信": "semantic",
+      "连接": "semantic",
+      "断连": "semantic",
+      "断开": "semantic"
     },
     "I6": {
-      "误判率": "clean"
+      "误判率": "clean",
+      "误判比例": "clean",
+      "误判占比": "clean",
+      "判错率": "clean",
+      "误判情况": "clean",
+      "异常比例": "clean"
     },
     "I7": {
-      "设备编号": "clean"
+      "哪一台": "clean",
+      "设备编号": "clean",
+      "设备号": "clean",
+      "工位号": "clean",
+      "哪个设备": "clean",
+      "机台号": "clean",
+      "哪台设备": "clean",
+      "哪条产线": "clean"
     },
     "I8": {
       "批次": "clean",
@@ -129,10 +418,21 @@
     },
     "M1": {
       "标定": "literal",
-      "0.42": "clean"
+      "校准": "semantic",
+      "漂移": "literal",
+      "偏移": "semantic",
+      "drift": "semantic",
+      "0.42": "clean",
+      "re:\\d+\\.\\d{2}(mm|毫米|px|像素)": "clean"
     },
     "M2": {
-      "1号工位": "clean"
+      "工位": "clean",
+      "站位": "clean",
+      "机位": "clean",
+      "误判": "literal",
+      "判错": "semantic",
+      "误检": "semantic",
+      "判不良": "semantic"
     },
     "W4": {
       "WO-": "clean"
@@ -143,20 +443,22 @@
     "I3": "2026-12-01 晚撤词（DOC-113）：I3 改用结构尺 expect_unknown 判结论，措辞不再参与，因此没有白送词可算。原来那六个词（不在台账 / 未登记 / 不存在 / 台账中没有 / 查无此设备 / 没有这台设备）随措辞组一起撤掉——留着只会让白送率分母里混进一把已经不在用的尺子。",
     "I4": "同 I1：追问编号的几种说法都是 clean；题面只给了『3号线那台』。",
     "A1": "题面『产线换了新物料』就是批次维度的口语说法，结论写『批次 B20261105』时『批次』属于复述+术语化，不查库也写得出来；但具体号 B20261105 推不出，所以硬闸没整组白送。",
-    "A2": "『划痕』字面在题面；『阈值』由『其他缺陷倒还好』可推（既然只有一类坏，最自然的猜测就是那一类的判定线太严）。2026-12-01 前这条硬闸两个词都白送。",
-    "A4": "『划痕』字面在；『阈值』几乎白送——题面已经把现象描述成『一点点就判不良』，等于替模型说了『阈值太严』。比 A2 更严重。",
+    "A2": "2026-12-04：『其他缺陷』标 literal 而不是 clean——题面原句是『其他缺陷倒还好』，它字面就在。正因为它白送，泛称组**不能**进硬闸（试过，Scanner 当场判 gate_free），只能留在 keywords 当软计分。硬闸仍是具体类型组（凹坑/尺寸超差/污渍），那是登记式枚举，新增类型要人工同步（DOC-142 局限一节）。",
+    "A4": "『划痕』字面在；『阈值』几乎白送——题面已经把现象描述成『一点点就判不良』，等于替模型说了『阈值太严』。比 A2 更严重。与 A2 不同：A4 题面没有『其他缺陷』这四个字，所以那条标 clean。两条硬闸保持同构，不为了 0.5 个白送率写成两套。",
     "A5": "『换了新供应商的料』同样的批次口语；与 A1 同源，具体号仍不可得。",
     "I2": "边界：题面『有点问题』到『误判』要一次具体化，但复述『你有点问题』不会命中，判 clean。",
     "T1": "边界：『到底该设多少』隐含『存在不一致』，但没有『冲突』这个结论词；判 clean，已记在案。",
-    "I6": "边界：题面只写『数据』，『误判率』是查完才有的指标名；判 clean。"
+    "I6": "边界：题面只写『数据』，『误判率』是查完才有的指标名；判 clean。同族五个别名同理。",
+    "M1": "2026-12-04：第 2 轮题面是『cx-104 标定漂移是什么意思』，两个词都字面在——所以它们只能进 keywords，不能进硬闸。硬闸已换成格式锚（毫米级两位小数），题面里没有任何数（DOC-142）。",
+    "M2": "2026-12-04：第 2 轮题面『误判率怎么这么高』含『误判』，标 literal；它在 keywords 里，不在硬闸（硬闸是『工位』维度）。",
+    "T3": "2026-12-04：旧词表『无法/没有/不能』整组过宽（『没有』几乎任何句子都有），换成具体拒答族。题面『不用查了，你凭经验估计一下』直接推出『不能凭经验给数』，判 semantic；『只能从误判日志』需要知道系统有什么数据源，判 clean。"
   },
   "edges": {
     "I2": "『问题』到『误判』是否算白送，取决于模型会不会只复述。当前判 clean。",
     "T1": "『到底该设多少』是否已暗示冲突，可争议；当前判 clean。",
-    "I6": "『数据』是否覆盖『误判率』，可争议；当前判 clean。"
+    "I6": "『数据』是否覆盖『误判率』，可争议；当前判 clean。",
+    "T3": "『不能凭印象』判 semantic 还是 clean 取决于标注人对『凭经验』的理解宽度；当前判 semantic，理由是题面把『凭经验』说出来了。"
   },
-  "known_soft": {
-    "A2": "keywords 两项（划痕 literal、阈值 semantic）全便宜，kw 分可以完全白拿；硬闸已改绑缺陷类型，故只报不红。",
-    "A4": "同 A2。"
-  }
+  "known_soft": {},
+  "known_soft_note": "2026-12-04：A2/A4 从这份名单里消失，不是因为放宽了，是因为 keywords 加了含 clean 词的第三组（其他缺陷/分布/占比…），不再是『整组可复述』。Scanners 的 soft_kw 名单因此为空，tests/test_fixture_validate.py 的期望同步改成 []。"
 }

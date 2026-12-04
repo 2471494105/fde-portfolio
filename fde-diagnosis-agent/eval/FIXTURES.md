@@ -162,12 +162,20 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 - 真样本验证不只靠夹具：用 `nodes.verify`（生产同一条装配路径）对 `eval/replays/20261203_1938` 的 24 条**经过 verify 的**用例重跑一遍 claims 层，旧 22/24 → 新 23/24，**唯一翻转的就是 `T1`（fail → pass，`shape_off=1`、`cite_shape_off_n=1`、`hard_fail=[]`）**。另外 3 条（`I1`/`I4`/`I7`）快照里 `cite_stats` 为空、全量里压根没走 verify（反问类在图上提前结束），跳过不算——强行补跑会造出一条全量不会有的判定。
 - **`eval/rejudge.py` 重判不了这一批**：它只重跑 `judge()`，读的是快照里存的 `misquoted` / `cite_fail` / `cite_stats`（当时的 claims 层结果）。改 claims 层时它报"0 翻转"是必然的，别拿它当"改动没生效"或"改动没副作用"的证据。要重判 claims 层就走 `nodes.verify` 重放，上面那段就是这么做的。
 
+**2026-12-04 补笔（D-73）：`18 → 23` 条分支，夹具 `25 → 28`。** 补齐 §7.3 登记的三个缺口（range_bad / cite_cut / 定性三态），D-71 范式：只动判据登记与夹具，`claims.py` 一行未动。
+
+- 新登记 5 条：`range:bad`（红，三触发各一条 claim）、`cite:cut`（灰）、`qual:ok`（绿）/ `qual:bad`（红）/ `qual:unsourced`（灰）。扫描发现 `qual_ok` 已由 H2 真实样本走到（同 D-71 的 range_ok），补标签即可；红/灰两侧合成。
+- 新夹具 3 条：`D-range-bad` / `D-qual` / `D-cite-cut`，expect 先手写再复算零差异。探针挖出一条契约细节：**ref 字段整条漏写 ≠ ref:null**——漏写判契约违规红，显式 null 才走 qual_unsourced 灰。
+- `rebuild_ev` 支持对象条目 `{"raw", "truncated"}`：生产 evidence 带 truncated 标记（nodes.py 1188-1190），纯字符串装不下，cite_cut 分支此前在夹具里**结构性走不到**。
+- `check()` 比对 tuple 补六个计数器（range_ok / range_bad / cite_cut / qual_ok / qual_bad / qual_unsourced）——只登记分支不比对计数器，期望值那一半就是手写自我声明（D-60 批 1 同款修法）。H2 expect 补 `qual_ok: 1`。
+- 验证：check_criteria 30/30（23 分支）、单测 1295 全绿、文档四闸绿。`claims.py` 未动 → code_hash 不变，旧 25 条 expect 未改且全过；**未跑全量**，以确定性复算代替（D-71 同范式）。变异体表仍 14 条，新分支无专属变异体（夹具本身是已知错样本，红得出来）；为三个 range 红触发加变异体留作后续。
+
 ### 7.3 这套东西盖不住什么
 
-- **未覆盖分支**：`range_bad`（区间判红）、`cite_cut`（引用被裁断）、`qual_ok` / `qual_bad` / `qual_unsourced`（定性断言三态）——今天没有一条样本走到。这不是"已覆盖"，是缺口，写在 `check_criteria.py` 的 docstring 里，别让下一个人以为表里登记的就是全部。
-- **区间判绿 `range_ok` 已覆盖（D-71）**：H1 的「误判率通常上升 10%-25%」是区间文字 claim（`value=10`、`value_max=25`、`ref=query_light_usage#degradation_estimate`），原文两端 10 与 25 都能找到，`nodes.verify` 复算即 `range_ok>0`。此前全量三轮里 `range_ok` 时 2 时 0，只是模型选不选区间写法的波动，不是分支没被验证；登记成 `range:ok` 后由夹具确定性钉住，不再依赖模型当轮心情。`range_bad`（区间指到数值字段 / 两端对不上 / 上下界写反）仍无样本，保留为缺口。
-- **样本分布不代表真实分布**：23 条里 10 条来自真实 replay、13 条是合成。合成句是我按判据反推的，只能证明「这一支判得对」，不能估「这类错在真实输出里占多少」。
-- **单样本分支**：`path:miss`、`path:shape-off`、`ref:format`、`ref:ambiguous`、`cite:oob`、`quote:bad`、`multi:bad`、`derived:bad`、`unsourced` 各 1 条。够报警，不够定标。
+- **未覆盖分支**：`ref:ambiguous` 的真歧义口径（值恰好等于两次返回的同一个数，需指纹才能解）——改判法属行为轴，D-70 冻结中，保留为缺口。`range_bad` / `cite_cut` / 定性三态已于 D-73 补齐（见 §7.2 补笔），不再是缺口。
+- **区间判绿 `range_ok` 已覆盖（D-71）**：H1 的「误判率通常上升 10%-25%」是区间文字 claim（`value=10`、`value_max=25`、`ref=query_light_usage#degradation_estimate`），原文两端 10 与 25 都能找到，`nodes.verify` 复算即 `range_ok>0`。此前全量三轮里 `range_ok` 时 2 时 0，只是模型选不选区间写法的波动，不是分支没被验证；登记成 `range:ok` 后由夹具确定性钉住，不再依赖模型当轮心情。`range_bad` 已于 D-73 登记（`D-range-bad`，三触发各一条 claim）。
+- **样本分布不代表真实分布**：28 条里 10 条来自真实 replay、18 条是合成。合成句是我按判据反推的，只能证明「这一支判得对」，不能估「这类错在真实输出里占多少」。
+- **单样本分支**：`path:miss`、`path:shape-off`、`ref:format`、`ref:ambiguous`、`cite:oob`、`quote:bad`、`multi:bad`、`derived:bad`、`unsourced`、`range:bad`、`cite:cut`、`qual:bad`、`qual:unsourced` 各 1 条。够报警，不够定标。
 - **`ref:ambiguous` 的口径偏窄**：现在的判法是"同工具多组参数、`ref` 没指纹、值对不上任何一次"。如果值恰好同时等于两次返回里的同一个数，这条不会红——那是真歧义，需要指纹才能解，但今天没有这种样本。
 
 ### 7.4 代价：判据指纹换代
@@ -179,3 +187,5 @@ P1/P2 不动判据代码，只动夹具与脚本 → 不动 `grader_hash`，但�
 **2026-12-03 再换（D-59，同一天第二刀）**：`claims.py`（行为轴）+ `run_eval.py` / `check_criteria.py`（判据轴）又同时动。`code_hash 874b7b600ae8 → b15dc0d29266`，`grader_hash db40b12cbc10 → cc3b88c0a871`（中途 `dc74855526f1` 是 `terminal_claim` 作用域那一刀的中间态，`path:shape-off` 进 `BRANCHES` 后落到 `cc3b88c0a871`），`fixture_hash → dacb56082bee`。`verdict_cases` 40 条 expect **0 处漂移**，只重批头字段；`check_criteria` 21/21（19 条夹具 + 2 元检查）、分支 15 条；单测 1235 条全绿。同代全量 `report_20261203_2000_7b3daa4.json` 作新基线（27/27、`cite_rate 0.9818`）；**它与 `1913_0f391e4`（26/27）不同代，两份不可横比**。
 
 **2026-12-03 三换（D-60 批 1，同一天第三刀）**：`claims.py`（行为轴）+ `run_eval.py` / `check_criteria.py`（判据轴）再动，判据侧这一刀**零模型重跑**。`code_hash b15dc0d29266 → 0ad3a6be16a4`，`grader_hash cc3b88c0a871 → 6deefcc0e8d4`，`fixture_hash dacb56082bee → 7e945212ea6d`。`verdict_cases` 40 条 expect **0 处漂移**，只重批头字段；`check_criteria` **25/25**（23 条夹具 + 2 元检查）、分支 **17** 条；单测 **1249** 条全绿。证据是离线重放 `replays/20261203_1955` 的 24 条（跳过 `I1/I4/I7`）：通过率 24/24 → 24/24、**翻转 0 条**，`index_ref` 合计 138。这一代**没有新全量报告**——它的通过率仍是 `report_20261203_2000_7b3daa4`（27/27），但那已是旧 `code_hash`，不能再当作批 1 的结论。
+
+**2026-12-04（D-73，夹具缺口补齐）**：只动 `eval/check_criteria.py`（**不在 `GRADER_FILES`**，探针核对）与 `eval/fixtures/criteria_cases.json`（`FIXTURE_FILES`）→ `code_hash` / `grader_hash` / `cases_hash` 三件不变，`fixture_hash` 变。按第四节口径夹具轴不是可比性轴，**不换基线**；`claims.py` 未动，判法对旧输入逐条不变（旧 25 条 expect 未改且全过），以确定性复算代替全量（D-71 同范式）。`check_criteria` **30/30**（28 条夹具 + 2 元检查）、分支 **23** 条；单测 **1295** 条全绿。

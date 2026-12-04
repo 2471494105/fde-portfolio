@@ -29,11 +29,14 @@ DOC-95 修复①把这条判据链从 nodes.py 整体抽成了 claims.py，抽�
 - 覆盖：单值/多值/引文命中、值不符、字段缺失、出处格式错、引用歧义、
   工具返回不在视野（cite_oob）、派生算式成立/不成立、未溯源；
   每个分支至少一条样本，且样本声明的分支必须真的落在那个计数器上。
-- 不覆盖：区间判红（range_bad）、证据被压缩（cite_cut）、
-  定性 unsourced（qual_ok / qual_bad / qual_unsourced）。
-  这几类今天没有样本，缺口写在 eval/FIXTURES.md §七，不靠"表里没登记"假装覆盖。
-  区间判绿（range_ok）已于 D-71 登记：H1 的「上升 10%-25%」区间文字 claim
+- 区间判绿（range_ok）已于 D-71 登记：H1 的「上升 10%-25%」区间文字 claim
   指 degradation_estimate 文本、两端都能找到，复算即 range_ok>0。
+  区间判红（range_bad）、证据被压缩（cite_cut）、定性三态（qual_ok /
+  qual_bad / qual_unsourced）已于 D-73 登记：D-range-bad / D-cite-cut /
+  D-qual 三条合成样本 + H2 的定性 claim，expect 先手写再复算零差异。
+- 仍不覆盖：ref:ambiguous 的真歧义口径（值恰好等于两次返回的同一个数）——
+  改判法属行为轴，D-70 冻结中；缺口写在 eval/FIXTURES.md §七，
+  不靠"表里没登记"假装覆盖。
 """
 
 import json
@@ -102,8 +105,30 @@ BRANCHES = {
     # 与 quote:ok 的区别——这里核的是区间两个端点数值都落在原文，不是逐字引文。
     # 见证条件同绿分支：range_ok > 0。H1 的「上升 10%-25%」指 degradation_estimate。
     # 失效条件：claims.py 把区间双端匹配（_value_match 两端）改成单端或放宽，
-    # 这条闸立刻红。区间判红 range_bad 仍无样本，见 FIXTURES.md §七。
+    # 这条闸立刻红。区间判红 range_bad 已于 D-73 登记（D-range-bad）。
     "range:ok": ("区间文字两端都在 ref 指向的原文里找到 → 可核验", "range_ok", "green"),
+    # 区间判红：三条触发各一条 claim（上下界写反 / ref 指数值字段 / 两端对不上）。
+    # 来源：claims.py 的三个 _fail（range_inverted / range_ref_numeric /
+    # range_mismatch）；依据：与 range:ok 成对（balanced problem sets）——
+    # 只钉判绿不钉判红，把双端匹配放宽时闸不会红。
+    # 失效条件：claims.py 改区间判红触发（新增/合并 _fail 名）时同步改夹具。
+    "range:bad": ("区间上下界写反 / ref 指数值字段 / 两端与原文对不上 → 判红",
+                  "range_bad", "red"),
+    # 证据被压缩：工具真实存在、返回体过大被裁，字段没保留 → 标灰放行不判死。
+    # 来源：claims.py 两处 any_truncated 分支；生产证据带 truncated 标记
+    # （nodes.py 1188-1190），夹具 evidence 用对象条目 {"raw","truncated"} 还原。
+    # 失效条件：压缩标记改存法（如移进 result 文本）时 rebuild_ev 必须同步。
+    "cite:cut": ("证据返回体被压缩、字段未保留 → 标灰放行（不是模型写错）",
+                 "cite_cut", "gray"),
+    # 定性三态：没有数字/items/引文的 claim，ref 是唯一凭据。
+    # 来源：claims.py 无 ref→灰 / ref 取不到→红 / 指得到→绿（计入 path_ok）。
+    # 依据：qual_ok 已由 H2 真实样本走到（D-73 扫描确认），补标签即可；
+    # 红/灰两侧用合成样本钉住。注意 ref 字段整条漏写 ≠ ref:null：
+    # 漏写判契约违规红（探针实测），显式 null 才走灰。
+    # 失效条件：定性判定改口径（如引入新字段互斥规则）时三态样本须重核。
+    "qual:ok": ("定性 claim 的 ref 指得到 → 可核验（计入 path_ok）", "qual_ok", "green"),
+    "qual:bad": ("定性 claim 的 ref 取不到 → 结论悬空，判红", "qual_bad", "red"),
+    "qual:unsourced": ("定性 claim 显式 ref:null → 标灰不判死", "qual_unsourced", "gray"),
     "unsourced": ("有数字、没 ref、也没算式", "unsourced", "gray"),
 }
 
@@ -138,6 +163,13 @@ def rebuild_ev(strings):
     """
     ev = []
     for s in strings:
+        # D-73：允许对象条目 {"raw": "[工具名{指纹}] {json}", "truncated": true}。
+        # 生产 evidence 是带 truncated 标记的 dict（nodes.py 1188-1190），
+        # 纯字符串装不下这个标记；cite_cut 分支必须靠它才走得到。
+        truncated = False
+        if isinstance(s, dict):
+            truncated = bool(s.get("truncated"))
+            s = s["raw"]
         i = s.find("}] ")
         if i < 0:
             continue
@@ -147,7 +179,8 @@ def rebuild_ev(strings):
         # group_by=station 变成 group_by=statio，与真实指纹永远匹配不上，
         # 指纹收窄整层静默失效，全靠"值比较 + 逐数组试"兜着，验的就不是生产行为。
         ev.append({"tool": tool, "sig": head[len(tool) + 1:],
-                   "result": f"[{tool}] {body}", "turn": 1})
+                   "result": f"[{tool}] {body}", "turn": 1,
+                   "truncated": truncated})
     return ev
 
 
@@ -183,7 +216,11 @@ def check(case):
               "ref_bad", "ref_ambiguous",
               "qty", "cited_ok", "derived_ok", "derived_bad", "unsourced",
               "quote_ok", "quote_bad", "cite_oob",
-              "index_ref", "ref_dup_key"):
+              "index_ref", "ref_dup_key",
+              # D-73：区间/压缩/定性六个计数器进比对。只登记分支不比对计数器，
+              # 期望值那一半就是手写的自我声明（D-60 批 1 对 index_ref 的同款修法）。
+              "range_ok", "range_bad", "cite_cut",
+              "qual_ok", "qual_bad", "qual_unsourced"):
         if k in exp and stats[k] != exp[k]:
             fails.append(f"{k}={stats[k]}，期望 {exp[k]}")
     if "misquoted_count" in exp and len(misquoted) != exp["misquoted_count"]:

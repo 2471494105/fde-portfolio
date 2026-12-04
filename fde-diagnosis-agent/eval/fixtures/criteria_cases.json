@@ -1,5 +1,5 @@
 {
-  "note": "判据回归夹具：10 条真实样本 + 9 条合成样本（只为补没走到的判据分支）。期望值：真实样本人工核对 evidence 原文；合成样本按「这条该落哪条分支」先写死，再用 check_criteria 复算——与判据的差别必须能解释，不能拿复算结果当答案。覆盖按「判据分支」算（eval/check_criteria.py 的 BRANCHES）：每条夹具要声明 branches，且必须真的落在那个计数器上；每个登记分支至少一条样本。动 app/graph/claims.py 的判据相关代码前先跑 eval/check_criteria.py。",
+  "note": "判据回归夹具：10 条真实样本 + 18 条合成样本（只为补没走到的判据分支）。期望值：真实样本人工核对 evidence 原文；合成样本按「这条该落哪条分支」先写死，再用 check_criteria 复算——与判据的差别必须能解释，不能拿复算结果当答案。覆盖按「判据分支」算（eval/check_criteria.py 的 BRANCHES）：每条夹具要声明 branches，且必须真的落在那个计数器上；每个登记分支至少一条样本。动 app/graph/claims.py 的判据相关代码前先跑 eval/check_criteria.py。",
   "cases": [
     {
       "id": "H2",
@@ -31,12 +31,14 @@
         "multi_bad": 0,
         "path_bad": 0,
         "ref_ambiguous": 0,
+        "qual_ok": 1,
         "misquoted_count": 0,
         "misquoted_has": []
       },
       "branches": [
         "path:ok",
-        "multi:ok"
+        "multi:ok",
+        "qual:ok"
       ]
     },
     {
@@ -816,6 +818,77 @@
       },
       "branches": [
         "path:dup-key"
+      ]
+    },
+    {
+      "id": "D-range-bad",
+      "source": "合成（D-73）",
+      "covers": "区间判红三触发：上下界写反 / ref 指数值字段 / 两端与原文对不上",
+      "why": "range:ok（D-71）只钉了判绿一侧；把双端匹配放宽成单端时闸不会红。这条与 H1 成对（balanced problem sets），三个 _fail 各一条 claim。expect 先手写再复算零差异（探针 2026-12-04）。",
+      "fixed_by": "D-73（2026-12-04，夹具缺口补齐）",
+      "final": "{\n  \"conclusion\": \"合成样本：区间判红三触发（D-73）\",\n  \"claims\": [\n    {\"text\": \"误判率上升 25%-10%\", \"value\": 25, \"value_max\": 10, \"unit\": \"%\", \"ref\": \"query_light_usage#degradation_estimate\"},\n    {\"text\": \"误判率上升 10%-25%\", \"value\": 10, \"value_max\": 25, \"unit\": \"%\", \"ref\": \"query_light_usage#cumulative_hours\"},\n    {\"text\": \"误判率上升 30%-50%\", \"value\": 30, \"value_max\": 50, \"unit\": \"%\", \"ref\": \"query_light_usage#degradation_estimate\"}\n  ],\n  \"advice\": []\n}",
+      "evidence": [
+        "[query_light_usage{device_id=CX-101}] {\"device_id\": \"CX-101\", \"cumulative_hours\": 8620, \"rated_life_hours\": 8000, \"degradation_estimate\": \"已超额定寿命，亮度衰减显著，误判率通常上升 10%-25%\"}"
+      ],
+      "expect": {
+        "qty": 3,
+        "cited_ok": 0,
+        "path_ok": 0,
+        "path_bad": 0,
+        "path_miss": 0,
+        "range_ok": 0,
+        "range_bad": 3,
+        "misquoted_count": 3,
+        "misquoted_has": ["上下界写反", "撑不住区间", "对不上"]
+      },
+      "branches": [
+        "range:bad"
+      ]
+    },
+    {
+      "id": "D-qual",
+      "source": "合成（D-73）",
+      "covers": "定性三态：ref 指得到（绿）/ 取不到（红）/ 显式 null（灰）",
+      "why": "定性 claim 没有数字可比，ref 是唯一凭据。qual_ok 已由 H2 真实样本走到（补标签）；红/灰两侧此前无样本。注意第三条必须显式 ref:null——整条漏写 ref 字段判契约违规红，不是灰（探针实测差异，已解释）。",
+      "fixed_by": "D-73（2026-12-04，夹具缺口补齐）",
+      "final": "{\n  \"conclusion\": \"合成样本：定性三态（D-73）\",\n  \"claims\": [\n    {\"text\": \"最近一次标定结果通过\", \"ref\": \"query_calibration#records[0].result\"},\n    {\"text\": \"标定趋势平稳\", \"ref\": \"query_calibration#trend_summary\"},\n    {\"text\": \"标定不是本次主因\", \"ref\": null}\n  ],\n  \"advice\": []\n}",
+      "evidence": [
+        "[query_calibration{device_id=CX-101}] {\"device_id\": \"CX-101\", \"days_since_last\": 15, \"records\": [{\"date\": \"2026-10-30\", \"drift_px\": 0.467, \"result\": \"通过\"}]}"
+      ],
+      "expect": {
+        "qty": 0,
+        "qual_ok": 1,
+        "qual_bad": 1,
+        "qual_unsourced": 1,
+        "path_ok": 1,
+        "misquoted_count": 1,
+        "misquoted_has": ["取不到"]
+      },
+      "branches": [
+        "qual:ok",
+        "qual:bad",
+        "qual:unsourced"
+      ]
+    },
+    {
+      "id": "D-cite-cut",
+      "source": "合成（D-73）",
+      "covers": "证据返回体被压缩、字段未保留 → cite_cut 标灰放行",
+      "why": "工具真实存在但返回被压缩，字段没保留——判模型写错是误判，必须与 path_miss 分开。生产证据带 truncated 标记（nodes.py 1188-1190），字符串形态装不下，故本条 evidence 用对象条目 {raw, truncated}，rebuild_ev 已支持（D-73）。",
+      "fixed_by": "D-73（2026-12-04，夹具缺口补齐）",
+      "final": "{\n  \"conclusion\": \"合成样本：压缩证据（D-73）\",\n  \"claims\": [\n    {\"text\": \"1号工位误判率 58.82%\", \"value\": 58.82, \"unit\": \"%\", \"ref\": \"query_defect_log{group_by=station}#groups[0].rate\"}\n  ],\n  \"advice\": []\n}",
+      "evidence": [
+        {"raw": "[query_defect_log{group_by=station}] {\"false_positive_rate\": 23.89}", "truncated": true}
+      ],
+      "expect": {
+        "qty": 1,
+        "cited_ok": 0,
+        "cite_cut": 1,
+        "path_miss": 0,
+        "misquoted_count": 0
+      },
+      "branches": [
+        "cite:cut"
       ]
     }
   ]

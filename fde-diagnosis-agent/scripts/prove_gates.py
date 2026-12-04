@@ -26,6 +26,22 @@
    所以每条还带 `stdout_has`——红的时候必须打出预期的那个词，否则算没证明。
 3. **在真实工作区里弄坏**：绝不在仓库里改。副本建在系统临时目录，退出时删。
 
+第四个坑：控制组不可能是绿的
+----------------------------
+`time_alignment` 这类闸对着真实数据，而真实数据本身就是错的（工单 1 月、缺陷 4 月、
+告警 6 月，消费面 11-18~12-01，五个时间线互不重叠）。控制组永远红，于是
+「变异后也红」什么都没证明——它可能红在数据上，也可能红在任何别的地方。
+
+所以条目可以带 `pre`：**先把副本修成绿的**（换一张跟参考线自比的表，必然 100% 落入窗口），
+控制组因此成立，再拿 touch 把它弄坏。pre 和 touch 都记进 `touched`，一起还原；
+pre 没落到文件上同样当场 raise。
+
+代价必须写出来，不然这条会被读成「它已经证明自己会响」：
+- 它证明的是**判定逻辑会红**，不是**当前数据会让它红**。后者由闸每个真实轮次的
+  输出自己回答，且当前答案是「会，三张 disjoint」。
+- 它用的是改登记表、不是改库。「库读不出来时会不会红」不在这条变异的射程内，
+  那条由 `unmeasured` 分支和 tests/test_time_alignment.py 的纯函数用例管。
+
 覆盖边界（写出来，免得「表里有 N 条」被读成「N 个闸都安全」）
 - 只证明「能被这条变异弄红」，不证明「能抓住所有缺陷」——一张变异表不是
   完备性证明，它是「至少有一种坏法它会叫」。
@@ -522,6 +538,19 @@ TABLE = [
         "stdout": "摘要没有进 prompt",
         "why": "摘要不再注入提示：这条闸 2026-12-03 前一直崩在调用点过期，从没红过一次",
     },
+    {
+        # 2026-12-04：第十五节落地时它天然是红的（真实数据五个时间线互不重叠），
+        # 控制组不可能绿。所以这条带 pre：先把副本改成自比表修绿，再变异成三个月前的工单。
+        # `--no-record` 不能省：那一节默认往真库运行台账写一行，副本跑出来的假 fail
+        # 会混进 gate_coverage 读的历史里——比变异本身更容易骗人。
+        "name": "time_alignment",
+        "gate": "fde-diagnosis-agent/scripts/check_schema.py",
+        "args": ["--only", "time_alignment", "--no-record"],
+        "pre": "pre_time_alignment_self_compare",
+        "touch": "mut_time_alignment_out_of_window",
+        "stdout": "错位",
+        "why": "自比表换成三个月前的工单：零行重叠必须判 disjoint，不许安静通过",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -553,6 +582,59 @@ def mut_hygiene_secret(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
 
 
+def _rewrite_time_tables(root: Path, tables: list[dict], what: str) -> list[str]:
+    """改 time_alignment 登记表里的被检集合，并断言真的改了。
+
+    不写死任何 id：写成「把 tables[0] 换成 X」的话，登记表哪天调整顺序，
+    这个变异就静默落到另一张表上，红/绿都变成运气。
+    """
+    rel = "fde-diagnosis-agent/data/mapping/time_alignment.json"
+    p = root / rel
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    before = json.dumps(doc.get("tables"), ensure_ascii=False, sort_keys=True)
+    after = json.dumps(tables, ensure_ascii=False, sort_keys=True)
+    if before == after:
+        raise RuntimeError(f"变异没落到文件上（{what}）：tables 与原文一致")
+    doc["tables"] = tables
+    p.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
+                 encoding="utf-8", newline="\n")
+    return [rel]
+
+
+def pre_time_alignment_self_compare(root: Path) -> list[str]:
+    """前置：把它先修成绿的——只留一张跟参考线同一张表，自己跟自己比。
+
+    为什么需要前置：这条闸对着真实数据，而真实数据就是错位的（工单 1 月、缺陷 4 月、
+    告警 6 月 vs 消费面 11-18~12-01）。不对副本做任何处理，控制组必红，
+    后面的「变异后也红」就证明不了任何事。
+
+    自比为什么必然 100%：参考窗口就是它自己的 [min,max]，每一行都在里面。
+    """
+    return _rewrite_time_tables(root, [{
+        "id": "rag.defect_logs",
+        "dsn": "fde_rag",
+        "table": "defect_logs",
+        "time_column": "ts",
+        "why": "变异前置：参考线自己跟自己比，必然 100% 落在窗口内——用来把这条闸修成绿的控制组。",
+    }], "自比表")
+
+
+def mut_time_alignment_out_of_window(root: Path) -> list[str]:
+    """把自比表换成一张三个月前的业务表：与参考窗口零行重叠，必须判 disjoint。
+
+    挑工单而不是别的：`opened_at` 是业务发生时间，不是资产属性——换成
+    `md_device`/`light_usage` 这类会被 excluded 的理由挡回来，那测的是登记表，
+    不是判定逻辑。工单全在 1 月，跟 11-18~12-01 一行都不沾，是最干净的错位。
+    """
+    return _rewrite_time_tables(root, [{
+        "id": "client.work_order",
+        "dsn": "fde_client",
+        "table": "biz_work_order",
+        "time_column": "opened_at",
+        "why": "变异：故意拿一张三个月前的表对今天的窗口",
+    }], "错位表")
+
+
 _MUTATORS = {
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
     "mut_summary_drops_injection": mut_summary_drops_injection,
@@ -573,6 +655,8 @@ _MUTATORS = {
     "mut_ledger_status_flip": mut_ledger_status_flip,
     "mut_doc_refs_out_of_range": mut_doc_refs_out_of_range,
     "mut_hygiene_secret": mut_hygiene_secret,
+    "pre_time_alignment_self_compare": pre_time_alignment_self_compare,
+    "mut_time_alignment_out_of_window": mut_time_alignment_out_of_window,
     "_mutate_broken": _mutate_broken,
 }
 
@@ -595,27 +679,41 @@ def _run_gate(copy_root: Path, entry: dict, timeout: int = 600) -> subprocess.Co
 
 
 def run_one(copy_root: Path, entry: dict) -> dict:
-    """控制组 + 变异组。返回 {name, ok, why_fail, control_rc, mutant_rc}。"""
+    """前置（可选）+ 控制组 + 变异组。返回 {name, ok, why_fail, control_rc, mutant_rc}。"""
     res = {"name": entry["name"], "gate": entry["gate"], "ok": False, "why_fail": ""}
 
-    ctrl = _run_gate(copy_root, entry)
-    res["control_rc"] = ctrl.returncode
-    allow = entry.get("allow_control_rc")
-    if ctrl.returncode != 0 and ctrl.returncode != allow:
-        # 控制组红：副本里的副本本身就不干净，这条变异证明不了任何事
-        res["why_fail"] = (f"控制组就红了（退出码 {ctrl.returncode}）："
-                           f"{_tail(ctrl)}——先修副本，别拿它当证据")
-        return res
-
-    fn = _MUTATORS[entry["touch"]]
+    # touched 同时装 pre 与 touch 改过的文件：两者都要还原，否则会污染下一条的控制组。
     touched: list[str] = []
     try:
+        pre = entry.get("pre")
+        if pre:
+            try:
+                touched = list(_MUTATORS[pre](copy_root))
+            except Exception as exc:
+                res["why_fail"] = f"前置失败：{type(exc).__name__}: {exc}"
+                return res
+            if not touched:
+                res["why_fail"] = "前置没落到文件上（控制组因此不可能绿）"
+                return res
+
+        ctrl = _run_gate(copy_root, entry)
+        res["control_rc"] = ctrl.returncode
+        allow = entry.get("allow_control_rc")
+        if ctrl.returncode != 0 and ctrl.returncode != allow:
+            # 控制组红：副本里的副本本身就不干净，这条变异证明不了任何事
+            res["why_fail"] = (f"控制组就红了（退出码 {ctrl.returncode}）："
+                               f"{_tail(ctrl)}——先修副本，别拿它当证据")
+            return res
+
+        fn = _MUTATORS[entry["touch"]]
         try:
-            touched = fn(copy_root)
+            touched.extend(fn(copy_root))
         except Exception as exc:
             res["why_fail"] = f"变异失败：{type(exc).__name__}: {exc}"
             return res
-        if not touched:
+        # 只看 touch 落在哪儿，不能把 pre 的路径算成「变异落了地」——
+        # 那样一次根本没匹配上的变异也会被当成功。
+        if len(touched) == (1 if pre else 0):
             res["why_fail"] = "变异没落到文件上（改完内容与原文一致）"
             return res
 
@@ -638,7 +736,8 @@ def run_one(copy_root: Path, entry: dict) -> dict:
     finally:
         # 一定要还原：副本是全表共用的，上一条的变异留着会让下一条的控制组
         # 红在一个跟它无关的地方——「控制组就红了」的第一版就是这么来的。
-        for rel in touched:
+        # pre 与 touch 可能改同一个文件（time_alignment 就是），去重后只还原一次。
+        for rel in dict.fromkeys(touched):
             src, dst = REPO / rel, copy_root / rel
             if src.exists():
                 dst.parent.mkdir(parents=True, exist_ok=True)

@@ -41,8 +41,12 @@
   .head{display:grid;grid-template-columns:1fr auto;gap:8px 18px;align-items:start}
   .title{font-size:18px;font-weight:700;letter-spacing:-.2px}
   .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:12px;color:var(--ink-2)}
-  .chip{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:var(--r-sm);
-    background:var(--panel-2);color:var(--ink-2);font-size:11px}
+  /* 状态标签：点 + 文字。点取 currentColor，换状态色时点自动跟着变。 */
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;
+    border:1px solid var(--line);border-radius:var(--r-sm);font-size:11.5px;line-height:1.35;
+    background:var(--panel-2);color:var(--ink-2);white-space:nowrap;vertical-align:1px}
+  .chip::before{content:"";width:5px;height:5px;border-radius:50%;
+    background:currentColor;flex:none;opacity:.85}
   .chip.red{color:var(--danger);border-color:var(--danger-line);background:var(--danger-soft)}
   .chip.amber{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
   .chip.cyan{color:var(--accent);border-color:var(--brand-line);background:var(--brand-soft)}
@@ -69,7 +73,8 @@
   th{text-align:left;color:var(--ink-3);font-weight:600;padding:6px 8px;
     border-bottom:1px solid var(--line-2);white-space:nowrap;background:var(--panel-2)}
   td{padding:5px 8px;border-bottom:1px solid var(--line-2);vertical-align:top}
-  td.blank{color:var(--ink-3);font-style:italic}
+  /* 空值不用斜体：斜体表示引语或强调，拿来标「这格是空的」会让读者以为这格出了问题。 */
+  td.blank{color:var(--ink-3)}
   td a{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--brand-line)}
   .tw{overflow-x:auto}
   .foot{font-size:11px;color:var(--ink-3);margin-top:10px}

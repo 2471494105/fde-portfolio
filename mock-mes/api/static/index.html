@@ -107,14 +107,20 @@
            font-variant-numeric:tabular-nums}
   tbody tr:hover td{background:#f7f8f6}
   tbody td.cell-time{font-size:12px;letter-spacing:-.2px;font-family:var(--mono);color:var(--ink-2)}
-  .cell-null{color:var(--ink-3);font-style:italic}
+  /* 空值不用斜体：斜体在排版里表示引语、强调或非本语言，拿它表示「这格是空的」，
+     读者会以为这格出了问题。只靠更浅的灰区分就够。 */
+  .cell-null{color:var(--ink-3)}
   .row-red td{background:var(--red-bg)}
   .row-red:hover td{background:#f6e3e2}
   .row-amber td{background:var(--amber-bg)}
   .row-gray td{background:var(--gray-bg)}
   .row-green td{background:var(--green-bg)}
-  .tag{display:inline-block;border-radius:var(--r-sm);padding:1px 6px;font-size:11px;
+  /* 状态标签：点 + 文字。这里的 tag 记的是状态（已关闭 / 逾期 / 红），不是计数，所以带点。 */
+  .tag{display:inline-flex;align-items:center;gap:4px;border-radius:var(--r-sm);
+       padding:1px 7px;font-size:11.5px;line-height:1.45;vertical-align:1px;
        margin-right:4px;white-space:nowrap;border:1px solid transparent}
+  .tag::before{content:"";width:5px;height:5px;border-radius:50%;
+       background:currentColor;flex:none;opacity:.85}
   .tag-red{background:#f7dedb;color:var(--red);border-color:var(--red-line)}
   .tag-amber{background:#f8e8cd;color:var(--amber);border-color:var(--amber-line)}
   .tag-gray{background:#ececee;color:var(--gray);border-color:var(--line)}

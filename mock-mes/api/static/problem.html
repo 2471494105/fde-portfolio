@@ -103,10 +103,14 @@
     /* 只锁小元素；锁整块 .panel 会把高表整块推到下一页，上一页留半张空白。 */
     .guide,tr{page-break-inside:avoid}
     .tw{overflow:visible}
-    /* 行表是机器码：wo_no、时间戳、状态词折行后要拼起来才读得出，等于不可读。
-       改成不换行 + 降一档字号，七列整行约 135mm，A4 竖版正文宽 186mm 装得下。 */
-    .tw table{width:100%}
-    .tw th,.tw td{white-space:nowrap;font-size:11px}
+    /* 行表是机器码：wo_no、时间戳、状态词折行后要拼起来才读得出，等于不可读，
+       所以整张表一律不换行。
+       行高单独压到 1.35：表里每格只有一行字，不需要 1.5 的呼吸；
+       12px×1.35=16.2px，比 11px×1.5=16.5px 还紧，所以字号能升且页数不涨（实测 5 页）。
+       注意别给末列开 white-space:normal —— 那会让它参与 min-content 计算、列宽塌掉，
+       行高翻倍，页数从 5 涨到 7（2026-12-07 实测）。 */
+    .tw table{width:100%;line-height:1.35}
+    .tw th,.tw td{white-space:nowrap;font-size:12px}
     thead{display:table-header-group}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   }

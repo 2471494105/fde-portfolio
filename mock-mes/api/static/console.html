@@ -213,6 +213,29 @@
     .panels{grid-template-columns:1fr}
     .ring-wrap{justify-content:center}
   }
+  /* 打印：纸上是给人签字存档的。折叠区必须展开——不然打出来只剩一行 summary，
+     而 tech 那几张卡刚好是最该留档的。表头每页重复，否则第二页起看不出哪列是哪列。 */
+  @media print{
+    @page{margin:14mm 12mm}
+    body{background:#fff}
+    /* 只锁小元素。锁整块 .panel 会让一张高表整块挪到下一页，上一页下半张纸全空。 */
+    .kpi,tr{page-break-inside:avoid}
+    /* 问题目录表：屏幕上它靠横向滚动，纸没有滚动条，auto 会把「问题」列压成两三个字一行。
+       六列按内容多少给宽；第一列 HTML 里有内联 width:60px，那条不用管。 */
+    .panel.catalog table{table-layout:fixed}
+    .panel.catalog th:nth-child(2){width:30%}
+    .panel.catalog th:nth-child(3){width:9%}
+    .panel.catalog th:nth-child(4){width:10%}
+    .panel.catalog th:nth-child(5){width:29%}
+    .panel.catalog th:nth-child(6){width:14%}
+    thead{display:table-header-group}
+    /* Chrome 131+ 用 ::details-content + content-visibility 藏折叠内容，
+       老式的 display:block 覆盖不动它——两条都写，前者管新实现，后者管旧的。 */
+    details::details-content{content-visibility:visible!important;display:block!important}
+    details:not([open]) > *:not(summary){display:block}
+    details > summary{display:none}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
 </style>
 </head>
 <body>

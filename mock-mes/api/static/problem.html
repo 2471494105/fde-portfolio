@@ -92,6 +92,24 @@
   .pg.cur{color:var(--ink);border-color:var(--brand-line);background:var(--brand-soft)}
   .pg.off{color:var(--ink-3);border-color:var(--line);background:transparent}
   td a.api{color:var(--ink-3);font-size:11px;border-bottom:1px dotted var(--line-2)}
+  /* 打印：下载按钮和页码在纸上没用。行表原来靠 .tw 横向滚动，
+     纸上要展开，否则右边那几列被切掉。 */
+  @media print{
+    @page{margin:14mm 12mm}
+    body{background:#fff}
+    /* 下载按钮的显示由 JS 写成内联 display:inline-flex，内联样式盖过类选择器，
+       所以这一条必须 !important。 */
+    .right a.btn,.pager{display:none!important}
+    /* 只锁小元素；锁整块 .panel 会把高表整块推到下一页，上一页留半张空白。 */
+    .guide,tr{page-break-inside:avoid}
+    .tw{overflow:visible}
+    /* 行表是机器码：wo_no、时间戳、状态词折行后要拼起来才读得出，等于不可读。
+       改成不换行 + 降一档字号，七列整行约 135mm，A4 竖版正文宽 186mm 装得下。 */
+    .tw table{width:100%}
+    .tw th,.tw td{white-space:nowrap;font-size:11px}
+    thead{display:table-header-group}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
 </style>
 </head>
 <body>

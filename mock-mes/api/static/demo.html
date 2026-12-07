@@ -93,6 +93,16 @@
   pre .ok{color:var(--ok)} pre .no{color:var(--danger)} pre .dim{color:var(--ink-3)}
   .foot{margin-top:10px;font-size:11px;color:var(--ink-3);line-height:1.65}
   .foot code{background:var(--panel-2);color:var(--ink-2)}
+  /* 打印：这页是点按钮给人看的，纸上只剩按钮空壳。收掉按钮，留下四张动作卡的
+     标题、说明和「会写台账 / 不改业务数据」这些约束——那才是值得存档的部分。 */
+  @media print{
+    @page{margin:14mm 12mm}
+    body{background:#fff}
+    button{display:none}
+    .act,.kpi,pre{page-break-inside:avoid}
+    .acts{grid-template-columns:repeat(2,1fr)}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
 </style>
 </head>
 <body>

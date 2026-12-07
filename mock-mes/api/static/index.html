@@ -151,6 +151,20 @@
     .search input{width:150px}
     .legend{display:none}
   }
+  /* 打印：侧栏和搜索框在纸上没用。表格 9 列，纵向排会挤成一列两三个字，所以横排。
+     横向滚动容器改成展开——纸没有滚动条，overflow:hidden 等于把右边几列直接切掉。 */
+  @media print{
+    @page{margin:12mm;size:A4 landscape}
+    body{display:block;background:#fff}
+    aside,.toolbar,.banner{display:none}
+    main{display:block}
+    .tablewrap{overflow:visible;padding:0}
+    .pager{display:none}
+    footer{padding:6px 0;border-top:1px solid #ccc}
+    tr{page-break-inside:avoid}
+    thead{display:table-header-group}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
 </style>
 </head>
 <body>

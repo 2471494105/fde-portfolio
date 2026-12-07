@@ -257,7 +257,7 @@ const VIEWS = {
   // 一条判据超过 24 小时没跑，页面按红处理——监控自己静默比数据静默更危险。
   check_runs: {
     title: "判据运行",
-    sub: "observability · 判据跑没跑、库里的数据多旧、接口慢不慢",
+    sub: "observability · 一条 = 一个判据跑的一轮；红数常年不变的那几道，是种子里留着的固定缺陷",
     cols: ["ran_at","check_id","status","red_count","duration_ms","dataset"],
     labels: {ran_at:"运行时间",check_id:"判据",status:"结果",red_count:"红",
              duration_ms:"耗时(ms)",dataset:"观测面"},

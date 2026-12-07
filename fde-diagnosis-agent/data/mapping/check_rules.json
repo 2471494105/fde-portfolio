@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-12-07",
   "why": "判据其实有两种：一种是数据本身错（时间不可逆、量纲越界、未来时间），不需要客户点头；另一种是我们自己推的业务规矩（工位要不要全码、三级报警算不算要人管），客户从来没答过。两种混在一个总数里，客户第一眼看到 407 就会说「你判得不对」，然后整块看板失信。这份登记把每条判据的规矩状态写成一份，页面与判据读同一份；谁新加判据忘了登记，scripts/verify_check_rules.py 会拦下来。",
   "statuses": {
     "hard": "数据本身错，不需要客户点头（逻辑不可能 / 量纲越界 / 未来时间）",
@@ -171,6 +171,20 @@
       "counts_in_total": false,
       "row_kpi": false,
       "note": "2026-11-29 补登记：DOC-87 让 data_health.py 写台账（run_id=463），台账里因此多出一个未登记的 check_id，verify_check_rules R3 当场拦下。不是行级判据，故 row_kpi=false：它红了代表「这个库有缺陷」，不代表「客户有脏行」。"
+    },
+    {
+      "check_id": "time_alignment",
+      "title": "跨库时间对齐（第十五节）",
+      "unit": "rows",
+      "status": "hard",
+      "basis": "参考线取 Agent 实读表，按行算窗口内比例、不按区间相交——1 行 2027 的脏值会把区间整体拉长。四态 aligned / partial / disjoint / unmeasured",
+      "effect": "无（不进事件流，也不进 407）",
+      "decided_by": null,
+      "decided_at": null,
+      "source": "docs/20261204_23_红要分四态：当判据的前提和数据打起来.md §三",
+      "counts_in_total": false,
+      "row_kpi": false,
+      "note": "2026-12-07 补登记：DOC-140 加了第十五节让它写台账，却没同步登记进这里，verify_check_rules R3 自 12-04 20:20 首跑起一直红。unit 写 rows，但记的是「窗口外行数」，不是违约行——混进 407 会把总数从 407 抬到 914，那是换单位，故 row_kpi=false。它红了说明「这批数据对不上时间线」，不代表「客户有脏行」。"
     }
   ],
   "why_kpi": "row_kpi 决定这条判据的红行算不算进中控台的「违约行」KPI 与环图：单位不是行（契约按件/值域按列/结构项/表）或者刻意不进事件流的，一律 false。页面按这个字段过滤，不另存一份名单。"

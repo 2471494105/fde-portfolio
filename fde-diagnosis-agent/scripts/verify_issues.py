@@ -94,9 +94,26 @@ def main() -> int:
     ok("I3b 活事件都带首步动作", not no_step, f"缺：{no_step}")
     # 类别里的 check_id 必须真有事件（命中才建事件，不是把 8 类都写成事件）
     cat_of = {c["issue_id"]: c["check_id"] for c in issues.CATALOG}
-    unknown = [a[0] for a in alive
-               if (a[4] or {}).get("issue") and cat_of.get(a[4]["issue"]) not in (None, a[1])
-               and a[4]["issue"] != "remediation"]
+    rules = json.loads((ROOT / "data" / "mapping" / "check_rules.json").read_text(encoding="utf-8"))
+    by_id = {c["check_id"]: c for c in rules["checks"]}
+
+    # 静默事件（issue=sweep_silent）是**元事件**：它的 check_id 是「哪道判据静默了」，
+    # 而类别恒挂在 alert_sweep 名下。拿 CATALOG[sweep_silent].check_id 去比，
+    # 只有被判静默的那道正好是 alert_sweep 时才碰巧相等（事件 #12 就是这么过的）；
+    # 任何别的判据一静默，这条就必然误红——2026-12-06 00:30 起 time_alignment
+    # 静默 65 小时，事件 #15 就是被这条拦下的，与被测代码无关。
+    # 所以静默类单独判，而且判得更严：issue 必须是 sweep_silent，且 check_id 必须
+    # 已在 check_rules.json 登记（谁写台账谁登记），不是简单放过。
+    def _cat_mismatch(a: tuple) -> bool:
+        d = a[4] or {}
+        iss = d.get("issue")
+        if not iss or iss == "remediation":
+            return False
+        if iss == "sweep_silent":
+            return a[1] not in by_id
+        return cat_of.get(iss) not in (None, a[1])
+
+    unknown = [a[0] for a in alive if _cat_mismatch(a)]
     ok("I3c 事件类别与判据对得上", not unknown, f"对不上：{unknown}")
 
     # I3d 值域那条是黄：判据判 warn，事件就不能是红
@@ -132,8 +149,7 @@ def main() -> int:
     # check_rules.json 的 row_kpi 过滤，而 verify_check_rules.py 的 R7d 正断言「删掉 ROW_CHECKS」——
     # 两条闸方向相反，其中这条已过期：它一直在红，但它不在 CI（见 DOC-111 节点 6），没人发现。
     # 现在查单一源：这两道必须 row_kpi=true（报警也是「行」单位，不能被摘出环形图）。
-    rules = json.loads((ROOT / "data" / "mapping" / "check_rules.json").read_text(encoding="utf-8"))
-    by_id = {c["check_id"]: c for c in rules["checks"]}
+    # rules / by_id 在上面 I3c 之前就读好了，这里复用，不重复读盘。
     not_row = [cid for cid in ("station_contract", "alarm_ack")
                if not (by_id.get(cid) or {}).get("row_kpi")]
     ok("I4b 报警闭环算进行类（row_kpi=true）", not not_row,

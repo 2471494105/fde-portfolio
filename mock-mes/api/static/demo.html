@@ -8,9 +8,9 @@
 <title>答辩控制台 · 演示脚手架</title>
 <style>
   :root{
-    --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#c3c9c6;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#5f6b66;
-    --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
+    --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#d4d4d8;
+    --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:2px; --r-md:4px; --r-lg:6px;
     --ok:#2f6b4f; --warn:#9a5a08; --danger:#a32b2b;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
@@ -24,23 +24,23 @@
   body{margin:0;background:var(--bg);color:var(--ink);
     font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased}
-  code{font:12px var(--mono);background:var(--brand-soft);color:var(--brand);
-    padding:1px 4px;border-radius:2px}
+  code{font:12px var(--mono);background:var(--brand-soft);color:var(--accent);
+    padding:1px 4px;border-radius:var(--r-sm)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;
     padding:18px 28px 15px;background:var(--panel);border-bottom:1px solid var(--line);
     border-top:3px solid var(--brand)}
   h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.2px}
-  h1 em{font-style:normal;color:var(--brand)}
+  h1 em{font-style:normal;color:var(--accent)}
   .sub{color:var(--ink-2);font-size:12.5px;margin-top:5px;max-width:780px}
   .sub b{color:var(--ink);font-weight:600}
   .right{text-align:right;font-size:12px;color:var(--ink-3);white-space:nowrap;padding-top:3px}
-  .right a{color:var(--brand);text-decoration:none;margin-left:14px;border-bottom:1px solid var(--brand-line)}
+  .right a{color:var(--accent);text-decoration:none;margin-left:14px;border-bottom:1px solid var(--brand-line)}
   .right a:hover{border-bottom-color:var(--brand)}
   main{padding:18px 28px 30px;max-width:1200px;margin:0 auto}
 
   /* 三盏灯：左色条表状态，数字承担读数 */
   .lights{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:2px;
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
     padding:13px 16px 13px 18px;position:relative}
   .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink-3)}
   .kpi.red::before{background:var(--danger)}
@@ -54,7 +54,7 @@
 
   /* 四个动作：编号表顺序，按钮颜色表语义 */
   .acts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px}
-  .act{background:var(--panel);border:1px solid var(--line);border-radius:2px;
+  .act{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
     padding:13px 16px 14px;display:flex;flex-direction:column}
   .act h2{margin:0 0 5px;font-size:13.5px;font-weight:700}
   .act h2 small{color:var(--ink-3);font-weight:400;font:11px var(--mono);margin-left:2px}
@@ -64,11 +64,11 @@
   /* 骨架：4 块动作卡真实高度约 132px（h2 19 + p 32 + eff 20 + button 28 + 内边距），
      先占住 2×2 网格，避免首帧渲染把 main 撑高。改动作卡内容时要跟着调。 */
   .act.skel{min-height:132px}
-  .act.skel i{display:block;height:12px;border-radius:2px;background:var(--panel-2)}
+  .act.skel i{display:block;height:12px;border-radius:var(--r-sm);background:var(--panel-2)}
   .act.skel i + i{margin-top:6px;width:64%}
 
   button{font:600 13px "Segoe UI","Microsoft YaHei",sans-serif;color:#fff;
-    background:var(--brand);border:1px solid var(--brand);border-radius:2px;
+    background:var(--brand);border:1px solid var(--brand);border-radius:var(--r-md);
     padding:8px 16px;cursor:pointer;transition:filter .12s,background .12s}
   button:hover{filter:brightness(1.12)}
   button.warn{background:var(--warn);border-color:var(--warn)}
@@ -79,14 +79,14 @@
   button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
   .runbar{margin-top:14px;background:var(--panel);border:1px solid var(--line);
-    border-radius:2px;padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:12px}
+    border-radius:var(--r-lg);padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:12px}
   .runbar .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
   .runbar.busy .dot{background:var(--warn);animation:pulse 1s infinite}
   .runbar.bad .dot{background:var(--danger)}
   @keyframes pulse{50%{opacity:.3}}
 
   /* 日志用浅纸：投影是加色，深底投出来发灰，浅底反而更亮更清楚 */
-  pre{margin:12px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:2px;
+  pre{margin:12px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
     padding:13px 16px;font:12px/1.7 var(--mono);color:var(--ink);height:320px;overflow:auto;
     white-space:pre-wrap;word-break:break-all;tab-size:2}
   pre .ok{color:var(--ok)} pre .no{color:var(--danger)} pre .dim{color:var(--ink-3)}

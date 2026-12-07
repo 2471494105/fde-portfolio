@@ -8,9 +8,9 @@
 <title>问题明细 · fde_client</title>
 <style>
   :root{
-    --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#eceeec;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#5f6b66;
-    --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
+    --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#ebebee;
+    --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:2px; --r-md:4px; --r-lg:6px;
     --danger:#a32b2b; --danger-soft:#faeceb; --danger-line:#e2b3b0;
     --warn:#9a5a08; --warn-soft:#fbf1df; --warn-line:#e8d3ab;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
@@ -29,32 +29,32 @@
     padding:17px 28px 14px;background:var(--panel);border-bottom:1px solid var(--line);
     border-top:3px solid var(--brand)}
   h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.2px}
-  h1 em{font-style:normal;color:var(--brand);font-weight:600}
+  h1 em{font-style:normal;color:var(--accent);font-weight:600}
   .sub{color:var(--ink-2);font-size:12px;margin-top:5px}
   .right{text-align:right;font-size:12px;color:var(--ink-3);white-space:nowrap}
-  .right a{color:var(--brand);text-decoration:none;border-bottom:1px solid var(--brand-line)}
+  .right a{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--brand-line)}
   main{padding:18px 28px 34px;max-width:1440px;margin:0 auto}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
     padding:15px 18px;margin-bottom:12px}
   .panel h2{margin:0 0 3px;font-size:13px;font-weight:700}
   .panel .hint{font-size:11.5px;color:var(--ink-3);margin-bottom:10px;line-height:1.55}
   .head{display:grid;grid-template-columns:1fr auto;gap:8px 18px;align-items:start}
   .title{font-size:18px;font-weight:700;letter-spacing:-.2px}
   .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:12px;color:var(--ink-2)}
-  .chip{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:2px;
+  .chip{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-radius:var(--r-sm);
     background:var(--panel-2);color:var(--ink-2);font-size:11px}
   .chip.red{color:var(--danger);border-color:var(--danger-line);background:var(--danger-soft)}
   .chip.amber{color:var(--warn);border-color:var(--warn-line);background:var(--warn-soft)}
-  .chip.cyan{color:var(--brand);border-color:var(--brand-line);background:var(--brand-soft)}
-  .step{background:var(--panel-2);border-left:3px solid var(--brand);
+  .chip.cyan{color:var(--accent);border-color:var(--brand-line);background:var(--brand-soft)}
+  .step{background:var(--panel-2);border-left:3px solid var(--accent);
     padding:10px 12px;font-size:13px;margin-top:12px;line-height:1.65}
-  .step b{color:var(--brand);font-weight:700}
+  .step b{color:var(--accent);font-weight:700}
   /* 口径未确认的横幅：用琥珀不用红——它不是错误，是一道还没答的题 */
   .warn{margin:12px 0 0;padding:10px 12px;border-left:3px solid var(--warn);
     background:var(--warn-soft);font-size:12.5px;line-height:1.7;color:var(--ink)}
   .warn b{color:var(--warn);font-weight:700}
   .guide{margin-bottom:14px;padding:12px 14px;border:1px solid var(--line);
-    border-radius:2px;background:var(--panel-2)}
+    border-radius:var(--r-lg);background:var(--panel-2)}
   .guide .ghead{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
   .guide .gname{font-weight:700}
   .guide .gname small{color:var(--ink-3);font-weight:400;margin-left:6px}
@@ -62,7 +62,7 @@
   .guide .gfix{font-size:12.5px;color:var(--ink);margin-top:8px;padding-top:8px;
     border-top:1px dashed var(--line)}
   .guide .gfix b{color:var(--warn);font-weight:700}
-  .guide a.jump{color:var(--brand);text-decoration:none;
+  .guide a.jump{color:var(--accent);text-decoration:none;
     border-bottom:1px solid var(--brand-line);font-size:12px}
   table{width:100%;border-collapse:collapse;font:12px/1.5 var(--mono);
     font-variant-numeric:tabular-nums}
@@ -70,19 +70,19 @@
     border-bottom:1px solid var(--line-2);white-space:nowrap;background:var(--panel-2)}
   td{padding:5px 8px;border-bottom:1px solid var(--line-2);vertical-align:top}
   td.blank{color:var(--ink-3);font-style:italic}
-  td a{color:var(--brand);text-decoration:none;border-bottom:1px solid var(--brand-line)}
+  td a{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--brand-line)}
   .tw{overflow-x:auto}
   .foot{font-size:11px;color:var(--ink-3);margin-top:10px}
   .empty{padding:22px;color:var(--ink-3);text-align:center;
-    border:1px dashed var(--line);border-radius:2px}
+    border:1px dashed var(--line);border-radius:var(--r-lg)}
   .right a.btn{display:inline-block;margin:6px 0 4px;padding:4px 10px;
-    border:1px solid var(--brand-line);border-radius:2px;background:var(--panel);
+    border:1px solid var(--brand-line);border-radius:var(--r-md);background:var(--panel);
     color:var(--brand);text-decoration:none;font-size:12px}
   .right a.btn:hover{background:var(--brand-soft)}
   .pager{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;justify-content:space-between;
     margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
   .pgnav{display:flex;gap:4px;align-items:center}
-  .pg{padding:2px 9px;border:1px solid var(--line);border-radius:2px;background:var(--panel);
+  .pg{padding:2px 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);
     color:var(--brand);text-decoration:none;font-size:12px;font-family:var(--mono)}
   .pg.cur{color:var(--ink);border-color:var(--brand-line);background:var(--brand-soft)}
   .pg.off{color:var(--ink-3);border-color:var(--line);background:transparent}

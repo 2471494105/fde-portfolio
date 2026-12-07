@@ -148,7 +148,7 @@ def main():
                 msg = str(head.get("user_msg", ""))[:42]
                 print(f"  {p.stem}   {(end.get('elapsed_ms', 0) / 1000):>5.1f}s   {msg}")
         print(f"\n入库示例轨迹（clone 就有，不需要跑过任何东西）：\n")
-        for p, why in ((DEMO_TRACE, "诊断：现场问题 → 9 次工具取证 → 结论"),
+        for p, why in ((DEMO_TRACE, "诊断：现场问题 → 3 次工具取证 → 结论"),
                        (DEMO_TRACE_WO, "建单：同一台设备 → 幂等命中已有工单")):
             if p.exists():
                 print(f"  {p.relative_to(ROOT)}   {why}")

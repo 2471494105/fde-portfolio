@@ -1,7 +1,7 @@
 {
- "checked_at": "2026-12-04 11:16:40",
+ "checked_at": "2026-12-07 11:16:21",
  "contract": {
-  "checked_at": "2026-12-04 11:16:40",
+  "checked_at": "2026-12-07 11:16:20",
   "db": "fde_rag",
   "expect": "clean",
   "prefix": "",
@@ -12,7 +12,7 @@
   "status": "ok"
  },
  "matrix": {
-  "checked_at": "2026-12-04 11:16:39",
+  "checked_at": "2026-12-07 11:16:19",
   "db": "fde_sandbox",
   "forms": [
    {
@@ -86,7 +86,7 @@
   "status": "ok"
  },
  "incremental": {
-  "checked_at": "2026-12-04 11:16:40",
+  "checked_at": "2026-12-07 11:16:20",
   "db": "fde_sandbox",
   "steps": [
    {
@@ -251,7 +251,7 @@
   "status": "ok"
  },
  "delete": {
-  "checked_at": "2026-12-04 11:16:39",
+  "checked_at": "2026-12-07 11:16:20",
   "db": "fde_sandbox",
   "content_hash_cols": {
    "cols": [
@@ -506,7 +506,7 @@
   "status": "ok"
  },
  "facts": {
-  "checked_at": "2026-12-04 11:16:40",
+  "checked_at": "2026-12-07 11:16:21",
   "host_db": {
    "facts": "fde_rag",
    "current": "fde_sandbox"
@@ -613,18 +613,18 @@
    "fact_key": "line",
    "chain": [
     {
-     "id": 5291,
+     "id": 7439,
      "value": "3号线",
-     "valid_from": "2026-12-04 11:16:40",
-     "valid_to": "2026-12-04 11:16:40",
+     "valid_from": "2026-12-07 11:16:21",
+     "valid_to": "2026-12-07 11:16:21",
      "supersedes": null
     },
     {
-     "id": 5322,
+     "id": 7470,
      "value": "1号线B",
-     "valid_from": "2026-12-04 11:16:40",
+     "valid_from": "2026-12-07 11:16:21",
      "valid_to": null,
-     "supersedes": 5291
+     "supersedes": 7439
     }
    ],
    "old_closed": true,
@@ -637,15 +637,30 @@
   },
   "prod_versioning": {
    "tenant": "client_a",
-   "rows": 43,
-   "superseded_total": 0,
-   "supersedes_links": 0,
+   "rows": 75,
+   "superseded_total": 32,
+   "supersedes_links": 32,
    "close_reasons": {
     "deleted:event:upstream_purge": 7,
-    "orphan:no_successor": 1
+    "orphan:no_successor": 1,
+    "superseded": 32
    },
    "unregistered_reasons": {},
    "orphan_n": 1,
+   "change_kind_missing": [],
+   "change_kind_unregistered": [],
+   "change_kind_mismatch": [],
+   "vocab_without_projection": [],
+   "change_kind_counts": [
+    {
+     "change_kind": "correction",
+     "n": 32
+    },
+    {
+     "change_kind": "initial",
+     "n": 43
+    }
+   ],
    "multi_current": [],
    "orphan_closed": [],
    "view_multi": [],
@@ -654,6 +669,7 @@
    "new_supersedes_old": true,
    "view_single_row": true,
    "deleted_is_really_deleted": true,
+   "change_kind_ok": true,
    "ok": true
   },
   "consistency": {
@@ -670,11 +686,11 @@
   },
   "isolation": {
    "prod_tenant": "client_a",
-   "prod_rows_before": 43,
-   "prod_rows_after": 43,
+   "prod_rows_before": 75,
+   "prod_rows_after": 75,
    "unchanged": true,
    "prod_first_valid_from": "2026-11-26 14:15:35",
-   "prod_last_valid_from": "2026-11-26 14:43:15",
+   "prod_last_valid_from": "2026-12-04 16:43:57",
    "selftest_tenant": "fcheck",
    "selftest_rows_cleared_at_start": 44,
    "selftest_cross_tenant_refs": 0,
@@ -736,11 +752,11 @@
   },
   "coverage": {
    "tenant": "client_a",
-   "rows": 43,
+   "rows": 75,
    "first_valid_from": "2026-11-26 14:15:35",
-   "last_valid_from": "2026-11-26 14:43:15",
-   "span_hours": 0.5,
-   "ingested_batches": 1
+   "last_valid_from": "2026-12-04 16:43:57",
+   "span_hours": 194.5,
+   "ingested_batches": 2
   },
   "totals": {
    "rows": 44,

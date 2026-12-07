@@ -7,10 +7,10 @@
 <style>
   :root{
     --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#c3c9c6;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#8a9490;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#66726e;
     --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
     --ok:#2f6b4f; --ok-soft:#e8f2ec;
-    --warn:#a3600a; --warn-soft:#fbf1df;
+    --warn:#9a5a08; --warn-soft:#fbf1df;
     --danger:#a32b2b; --danger-soft:#faeceb;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
@@ -374,7 +374,7 @@ function drawRing(parts) {
   out += `<text x="${cx}" y="${cy + 7}" text-anchor="middle" fill="#16211f"
             font-family="Cascadia Mono,Consolas,monospace" font-size="22" font-weight="600">${total}</text>`;
   // 注解放环外：环心只留一个数，两行字挤在环孔里谁都不清楚
-  out += `<text x="${cx}" y="${cy + r + w / 2 + 12}" text-anchor="middle" fill="#8a9490" font-size="10">${pending ? "含待确认 " + pending : "违约行"}</text>`;
+  out += `<text x="${cx}" y="${cy + r + w / 2 + 12}" text-anchor="middle" fill="#66726e" font-size="10">${pending ? "含待确认 " + pending : "违约行"}</text>`;
   svg.innerHTML = out;
 
   document.getElementById("legend").innerHTML = parts.map((p) => {
@@ -382,7 +382,7 @@ function drawRing(parts) {
     const tag = p.assumed ? ` <span class="tag amber" title="我方推断，客户未确认">待确认</span>` : "";
     // 图例用短名：环图这一栏只有 200px 宽，全称会折成两行把「待确认」挤到下一行
     return `<div><i style="background:${p.color}"></i>${CHECK_SHORT[p.id] || p.name}${tag}
-      <b>${p.value}<span style="color:#8a9490;font-weight:400"> · ${pct}%</span></b></div>`;
+      <b>${p.value}<span style="color:#66726e;font-weight:400"> · ${pct}%</span></b></div>`;
   }).join("");
 }
 
@@ -405,7 +405,7 @@ function drawSparks(series) {
     const delta = prev === null || latest === null ? "—"
       : (latest === prev ? "±0" : (latest > prev ? `+${latest - prev}` : `−${prev - latest}`));
     return `<div class="spark">
-      <div class="name">${s.name}<br><span style="color:#8a9490">最近 ${vals.length} 次</span></div>
+      <div class="name">${s.name}<br><span style="color:#66726e">最近 ${vals.length} 次</span></div>
       <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
         <line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="#e6e9e7"/>
         ${vals.length ? `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.6" stroke-linejoin="round"/>` : ""}

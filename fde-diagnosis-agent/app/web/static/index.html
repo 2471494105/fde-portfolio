@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<meta name="description" content="设备故障诊断 Agent 的作业台：自然语言提问、六步推理轨迹与可追溯结论。">
 <title>视觉检测设备故障诊断 Agent</title>
 <style>
   :root{
     --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#eceeec;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#66726e;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#5f6b66;
     --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
     --warn:#9a5a08; --warn-soft:#fbf1df;
     --ok:#2f6b4f; --ok-soft:#eef5f0;
@@ -99,6 +101,9 @@
            border-left:2px solid transparent;font-size:12.5px;cursor:pointer;
            align-items:baseline}
   .run-row:hover{background:var(--panel-2)}
+  /* 键盘可达（WCAG 2.4.7）：行是 div + onclick，原本 Tab 到不了。
+     outline 内缩 2px 是因为行贴边，外扩会被网格列裁掉。 */
+  .run-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;background:var(--panel-2)}
   .run-row.ask{border-left-color:#cdd3d0}
   .run-row.diag{border-left-color:var(--brand-line)}
   .run-row.deep{border-left-color:var(--brand)}
@@ -540,13 +545,16 @@ async function loadRuns(){
     // 30 条记录平铺时，靠这一条色带就能把「追问」和「真诊断」分开。
     const tier = x.steps >= 4 ? "deep" : (x.steps >= 2 ? "diag" : "ask");
     return `
-    <div class="run-row ${tier}" data-id="${x.id}">
+    <div class="run-row ${tier}" data-id="${x.id}" role="button" tabindex="0">
       <span>${x.id}</span>
       <span class="steps">${(x.elapsed_ms/1000).toFixed(1)}s</span>
       <span>${esc(x.msg).slice(0,70)}　<span class="hint">${x.steps} 次工具 / ${tok}</span></span>
     </div>`;
   }).join('');
   document.querySelectorAll('.run-row').forEach(el => {
+    el.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); }
+    };
     el.onclick = async () => {
       const id = el.dataset.id;
       const rr = await fetch('/api/runs/' + id);

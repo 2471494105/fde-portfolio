@@ -3,16 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<meta name="description" content="变更模拟器：写入之前先看清一次口径变更会影响哪些行。">
 <title>答辩控制台 · 演示脚手架</title>
 <style>
   :root{
     --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#c3c9c6;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#66726e;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#5f6b66;
     --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
     --ok:#2f6b4f; --warn:#9a5a08; --danger:#a32b2b;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
   *{box-sizing:border-box}
+  /* 键盘可达：鼠标点击不出焦点环，键盘才出（WCAG 2.4.7 Focus Visible）。
+     写法取自 Plausible analytics/assets/css/app.css:31-36 的全站 focus-visible。
+     背景：本页 input 写了 outline:none，键盘聚焦时原本没有任何提示。 */
+  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,
+  textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  :focus:not(:focus-visible){outline:none}
   body{margin:0;background:var(--bg);color:var(--ink);
     font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased}
@@ -48,11 +56,16 @@
   .acts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px}
   .act{background:var(--panel);border:1px solid var(--line);border-radius:2px;
     padding:13px 16px 14px;display:flex;flex-direction:column}
-  .act h3{margin:0 0 5px;font-size:13.5px;font-weight:700}
-  .act h3 small{color:var(--ink-3);font-weight:400;font:11px var(--mono);margin-left:2px}
+  .act h2{margin:0 0 5px;font-size:13.5px;font-weight:700}
+  .act h2 small{color:var(--ink-3);font-weight:400;font:11px var(--mono);margin-left:2px}
   .act p{margin:0 0 8px;font-size:12px;color:var(--ink-2);min-height:32px;line-height:1.55}
   .act .eff{font-size:11px;color:var(--ink-3);display:block;margin-bottom:10px;line-height:1.5}
   .act button{align-self:flex-start;margin-top:auto}
+  /* 骨架：4 块动作卡真实高度约 132px（h2 19 + p 32 + eff 20 + button 28 + 内边距），
+     先占住 2×2 网格，避免首帧渲染把 main 撑高。改动作卡内容时要跟着调。 */
+  .act.skel{min-height:132px}
+  .act.skel i{display:block;height:12px;border-radius:2px;background:var(--panel-2)}
+  .act.skel i + i{margin-top:6px;width:64%}
 
   button{font:600 13px "Segoe UI","Microsoft YaHei",sans-serif;color:#fff;
     background:var(--brand);border:1px solid var(--brand);border-radius:2px;
@@ -110,7 +123,7 @@
     </div>
   </div>
 
-  <div class="acts" id="acts"></div>
+  <div class="acts" id="acts"><div class="act skel"><i></i><i></i><i></i></div><div class="act skel"><i></i><i></i><i></i></div><div class="act skel"><i></i><i></i><i></i></div><div class="act skel"><i></i><i></i><i></i></div></div>
 
   <div class="runbar" id="runbar">
     <span class="dot"></span><span id="rb-text">就绪</span>
@@ -161,11 +174,12 @@ function renderActions(state){
   const box = document.getElementById("acts");
   if(box.dataset.init === "1") return;
   box.dataset.init = "1";
+  box.innerHTML = "";  // 清掉首屏骨架，下面按 ORDER 重新渲染
   ORDER.forEach((k,i)=>{
     const a = (state.actions||{})[k] || {desc:"", effect:""};
     const d = document.createElement("div");
     d.className = "act";
-    d.innerHTML = `<h3>${i+1}. ${["开始巡检","演红","收口彩排","生成处置清单"][i]} <small>${k}</small></h3><p>${esc(a.desc)}</p>
+    d.innerHTML = `<h2>${i+1}. ${["开始巡检","演红","收口彩排","生成处置清单"][i]} <small>${k}</small></h2><p>${esc(a.desc)}</p>
       <span class="eff">${esc(a.effect)}</span>
       <button data-a="${k}" class="${SEM[k]||''}">${["跑一遍巡检","演一次红","彩排一次","导出一次"][i]}</button>`;
     box.appendChild(d);

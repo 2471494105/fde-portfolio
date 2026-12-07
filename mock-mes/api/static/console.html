@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<meta name="description" content="MES 数据治理中控台：没人接的事、真错了多少行、卡在客户哪句话上，以及常见问题目录。">
 <title>数据治理中控台 · fde_client</title>
 <style>
   :root{
     --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#c3c9c6;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#66726e;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#5f6b66;
     --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
     --ok:#2f6b4f; --ok-soft:#e8f2ec;
     --warn:#9a5a08; --warn-soft:#fbf1df;
@@ -15,6 +17,12 @@
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
   *{box-sizing:border-box}
+  /* 键盘可达：鼠标点击不出焦点环，键盘才出（WCAG 2.4.7 Focus Visible）。
+     写法取自 Plausible analytics/assets/css/app.css:31-36 的全站 focus-visible。
+     背景：本页多处 input 写了 outline:none，键盘聚焦时原本没有任何提示。 */
+  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,
+  textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  :focus:not(:focus-visible){outline:none}
   body{margin:0;background:var(--bg);color:var(--ink);
     font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased}
@@ -72,6 +80,26 @@
   .catalog .tag + .tag{margin-left:3px}
   .catalog td:last-child{white-space:nowrap}
   .catalog td:first-child{white-space:nowrap}
+  /* 362 行目录滚动时列名不能滚走；z-index 高于面板内其他层，避免被行背景压住。 */
+  .catalog thead th{position:sticky;top:0;z-index:2}
+  /* 骨架行：只为占住表格高度，避免 tbody 从 0 行涨到 9 行时整页下移（实测 CLS 0.799）。
+     每行 4 条 12px 灰条 + 20px 内边距 ≈ 87px，对齐真实行的高度：一条目录行由
+     name（1 行）+ muted（3 行）组成，9 条 ≈ 780px。
+     调参轨迹：50px/行 → CLS 0.261；74px/行 → 0.134；本版按行结构推 ≈87px。
+     失效条件：/v1/issue_catalog 条数变化、或描述长度让行数增减——CLS 会回升，
+     重跑 Lighthouse 复测即可，别改这里的灰条数去凑。 */
+  /* 实测锁定：Lighthouse 报本面板最终高 810px（表头 + 9 条目录）。
+     骨架只能贴近、无法精确等于真实行高，min-height 兜住最后一截位移。
+     失效条件：/v1/issue_catalog 条数变化时 810 会失真，需按新条数重测本值。 */
+  .panel.catalog{min-height:810px}
+  /* 问句区骨架：这块原先初始 hidden，JS 拿到 rule_ask 后才展开，
+     一展开就把下方「常见问题目录」整体下推，是 CLS 0.134 的真正来源。
+     2 条对应今日实际待确认的 2 道题（rule_ask 命中数）；题数变化时条数要跟着改。 */
+  .ask li.skel i{display:block;height:12px;border-radius:2px;background:var(--panel-2)}
+  .ask li.skel i + i{margin-top:6px;width:70%}
+  .catalog tr.skel td{padding:10px 10px;border-bottom:1px solid var(--line)}
+  .catalog tr.skel i{display:block;height:12px;border-radius:2px;background:var(--panel-2)}
+  .catalog tr.skel i + i{margin-top:6px;width:62%}
   .ev-link{color:var(--brand);text-decoration:none;border-bottom:1px solid var(--brand-line)}
   .ev-link:hover{border-bottom-color:var(--brand)}
 
@@ -205,9 +233,9 @@
   </div>
 
   <!-- 首屏最该看到的不是 407，是「要客户回哪两句话」——那 402 行全卡在这里 -->
-  <div class="ask" id="asks" hidden>
+  <div class="ask" id="asks">
     <b>今天要客户点头的几件事</b>
-    <ol id="ask-list"></ol>
+    <ol id="ask-list"><li class="skel"><i></i><i></i><i></i><i></i></li><li class="skel"><i></i><i></i><i></i><i></i></li></ol>
     <div class="hint" id="ask-hint"></div>
   </div>
 
@@ -220,7 +248,7 @@
         <th style="width:96px">谁负责</th><th style="width:92px">今天多少</th>
         <th style="width:38%">第一步：谁去做、做完会怎样</th><th style="width:56px">明细</th>
       </tr></thead>
-      <tbody id="catalog"></tbody>
+      <tbody id="catalog"><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr><tr class="skel"><td colspan="6"><i></i><i></i><i></i><i></i></td></tr></tbody>
     </table>
   </div>
 

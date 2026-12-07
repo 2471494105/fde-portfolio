@@ -3,17 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<meta name="description" content="单条问题的明细：影响多少行、判据依据是什么、下一步谁去做。">
 <title>问题明细 · fde_client</title>
 <style>
   :root{
     --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#eceeec;
-    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#66726e;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#5f6b66;
     --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
     --danger:#a32b2b; --danger-soft:#faeceb; --danger-line:#e2b3b0;
     --warn:#9a5a08; --warn-soft:#fbf1df; --warn-line:#e8d3ab;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
   *{box-sizing:border-box}
+  /* 键盘可达：鼠标点击不出焦点环，键盘才出（WCAG 2.4.7 Focus Visible）。
+     写法取自 Plausible analytics/assets/css/app.css:31-36 的全站 focus-visible。
+     背景：本页 input 写了 outline:none，键盘聚焦时原本没有任何提示。 */
+  button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,
+  textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  :focus:not(:focus-visible){outline:none}
   body{margin:0;background:var(--bg);color:var(--ink);
     font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased}

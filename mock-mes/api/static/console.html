@@ -6,132 +6,164 @@
 <title>数据治理中控台 · fde_client</title>
 <style>
   :root{
-    --bg:#0d1219; --panel:#151d27; --panel-2:#1b2531; --line:#26313e;
-    --ink:#dbe6f2; --ink-dim:#8fa1b5; --ink-faint:#5c6d80;
-    --cyan:#3fd0e0; --cyan-dim:#1d6b75;
-    --red:#f0625e; --amber:#f2b45c; --green:#5ad1a0;
-    --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;
+    --bg:#f4f5f3; --panel:#fff; --panel-2:#fafbf9; --line:#dce0dd; --line-2:#c3c9c6;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#8a9490;
+    --brand:#1c4b45; --brand-soft:#e7efec; --brand-line:#a8c2bb;
+    --ok:#2f6b4f; --ok-soft:#e8f2ec;
+    --warn:#a3600a; --warn-soft:#fbf1df;
+    --danger:#a32b2b; --danger-soft:#faeceb;
+    --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);
-    font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}
-  header{display:flex;align-items:baseline;justify-content:space-between;
-    padding:22px 28px 18px;border-bottom:1px solid var(--line)}
-  h1{margin:0;font-size:22px;font-weight:600;letter-spacing:.5px}
-  h1 em{font-style:normal;color:var(--cyan)}
-  .sub{color:var(--ink-dim);font-size:12px;margin-top:6px}
-  .right{text-align:right;font-size:12px;color:var(--ink-faint)}
-  .right a{color:var(--cyan);text-decoration:none;border-bottom:1px solid var(--cyan-dim)}
-  main{padding:22px 28px 30px;max-width:1440px;margin:0 auto}
+    font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased}
+  code{font:12px var(--mono);background:var(--brand-soft);color:var(--brand);
+    padding:1px 4px;border-radius:2px}
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;
+    padding:18px 28px 15px;background:var(--panel);border-bottom:1px solid var(--line);
+    border-top:3px solid var(--brand)}
+  h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.2px}
+  h1 em{font-style:normal;color:var(--brand)}
+  .sub{color:var(--ink-2);font-size:12.5px;margin-top:5px;max-width:820px}
+  .right{text-align:right;font-size:12px;color:var(--ink-3);white-space:nowrap;padding-top:3px}
+  .right a{color:var(--brand);text-decoration:none;border-bottom:1px solid var(--brand-line)}
+  main{padding:18px 28px 30px;max-width:1440px;margin:0 auto}
+
+  /* 三张 KPI：左色条表状态，数字承担读数，其余一律留白 */
   .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:6px;
-    padding:16px 18px 15px;position:relative;overflow:hidden}
-  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--cyan)}
-  .kpi.red::before{background:var(--red)} .kpi.amber::before{background:var(--amber)}
-  .kpi .label{font-size:13px;color:var(--ink-dim);letter-spacing:.3px}
-  .kpi .value{font:600 30px/1.2 var(--mono);margin-top:8px;color:var(--cyan);
-    font-variant-numeric:tabular-nums}
-  .kpi.red .value{color:var(--red)} .kpi.amber .value{color:var(--amber)}
-  .kpi .value small{font-size:12px;color:var(--ink-dim);margin-left:4px}
-  .kpi .note{font-size:12px;color:var(--ink-faint);margin-top:6px}
-  /* 首屏白话区：先说「今天要谁回一句话」，再说数 */
-  .ask{margin-top:12px;background:#141c24;border:1px solid #2c4258;border-left:3px solid var(--cyan);
-    border-radius:6px;padding:14px 18px}
-  .ask b{font-size:13.5px}
-  .ask ol{margin:8px 0 0 18px;padding:0;font-size:13.5px;line-height:1.75}
-  .ask li{margin-bottom:2px}
-  .ask li .why{color:var(--ink-dim)}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:2px;
+    padding:14px 18px 14px 20px;position:relative}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink-3)}
+  .kpi.red::before{background:var(--danger)}
+  .kpi.amber::before{background:var(--warn)}
+  .kpi .label{font-size:11.5px;color:var(--ink-3);letter-spacing:.02em}
+  .kpi .value{font:600 30px/1.15 var(--mono);margin-top:6px;color:var(--ink);
+    font-variant-numeric:tabular-nums;letter-spacing:-1px}
+  .kpi.red .value{color:var(--danger)}
+  .kpi.amber .value{color:var(--warn)}
+  .kpi .value small{font-size:12px;color:var(--ink-3);margin-left:4px;letter-spacing:0}
+  .kpi .note{font-size:11.5px;color:var(--ink-3);margin-top:6px;line-height:1.5}
+
+  /* 全页唯一用底色强调的区：它是唯一的阻塞源，客户要回话才算数 */
+  .ask{margin-top:12px;background:var(--warn-soft);border:1px solid #e8d3ab;
+    border-left:3px solid var(--warn);border-radius:2px;padding:13px 18px}
+  .ask b{font-size:13.5px;color:#7d4a06}
+  .ask ol{margin:7px 0 0 18px;padding:0;font-size:13.5px;line-height:1.7}
+  .ask li{margin-bottom:5px}
+  .ask li .why{color:var(--ink-2)}
   .ask li a{margin-left:6px}
-  .ask .hint{font-size:12px;color:var(--ink-faint);margin-top:8px}
-  /* 技术细节：给工程师的入口收在这里，首屏不铺满术语 */
-  .tech{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 18px}
-  .tech summary{cursor:pointer;padding:12px 0;font-size:12.5px;color:var(--ink-dim);letter-spacing:.3px}
-  .tech summary::marker{color:var(--ink-faint)}
-  .tech .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:2px 0 16px}
-  .tech .kpi{background:var(--panel-2);border-color:#202b37;padding:12px 14px}
-  .tech .kpi .label{font-size:12px}
-  .tech .kpi .value{font-size:22px;margin-top:6px}
-  .panels{display:grid;grid-template-columns:420px 1fr;gap:12px;margin-top:12px}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px 18px}
-  .panel h2{margin:0 0 4px;font-size:13px;font-weight:600;letter-spacing:.4px}
-  .panel .hint{font-size:11px;color:var(--ink-faint);margin-bottom:10px}
-  .ring-wrap{display:flex;gap:18px;align-items:center}
-  svg.ring{width:140px;height:140px;flex:0 0 140px}
-  .legend{font-size:12px}
-  .legend div{display:flex;align-items:center;gap:7px;margin:6px 0}
-  .legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
-  .legend b{font:600 13px var(--mono);color:var(--ink);margin-left:auto;padding-left:10px}
-  .sparks{display:grid;gap:9px}
-  .spark{display:grid;grid-template-columns:150px 1fr 62px 58px;gap:10px;align-items:center}
-  .spark .name{font-size:12px;color:var(--ink-dim)}
-  .spark svg{width:100%;height:34px}
-  .spark .now{font:600 14px var(--mono);color:var(--red);text-align:right}
-  .spark .now.zero{color:var(--green)}
-    .spark .delta{font:500 11px var(--mono);color:#5c6d80;text-align:right}
-  .events{margin-top:12px}
+  .ask .hint{font-size:11.5px;color:var(--ink-3);margin-top:8px;
+    border-top:1px solid #ecdcbf;padding-top:8px}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:15px 18px}
+  .panel h2{margin:0 0 3px;font-size:13px;font-weight:700}
+  .panel .hint{font-size:11.5px;color:var(--ink-3);margin-bottom:10px;line-height:1.55}
+
   .catalog{margin-top:12px}
   .catalog table{font-size:12.5px}
-  .catalog td{vertical-align:top}
-  .catalog .name{color:var(--ink)}
-  .catalog .muted{color:var(--ink-faint)}
-  .catalog .step{color:var(--ink-dim)}
+  .catalog td{vertical-align:top;padding:10px 10px}
+  .catalog .name{color:var(--ink);font-weight:600}
+  .catalog .muted{color:var(--ink-3);font-size:11.5px}
+  .catalog .step{color:var(--ink-2)}
+  /* 「362 待确认」必须一行放得下：这一列的窄宽是给两个标记留的，不是给一个 */
+  .catalog td:nth-child(4){white-space:nowrap}
+  .catalog .tag{font-size:10.5px;padding:0 4px;min-width:22px}
+  .catalog .tag + .tag{margin-left:3px}
   .catalog td:last-child{white-space:nowrap}
-  .catalog td:first-child{white-space:nowrap}   /* 「隔离区」这种三字归类不许拆成竖排 */
-  .ev-link{color:var(--cyan);text-decoration:none;border-bottom:1px solid var(--cyan-dim)}
-  .ev-link:hover{color:#8fe9f2}
-  .tag{display:inline-block;min-width:26px;text-align:center;padding:1px 6px;border-radius:3px;
-    font:600 12px var(--mono);background:#1b2634;color:#7fb6d9;border:1px solid #2c4258}
-  .tag.zero{background:#1d232b;color:#6b7b8c;border-color:#2a3540}
-  .tag.red{background:#3a1c1d;color:#ff8b86;border-color:#6b2c2b}
-  .tag.amber{background:#3a2f1a;color:#ffc477;border-color:#6b5223}
+  .catalog td:first-child{white-space:nowrap}
+  .ev-link{color:var(--brand);text-decoration:none;border-bottom:1px solid var(--brand-line)}
+  .ev-link:hover{border-bottom-color:var(--brand)}
+
+  .tag{display:inline-block;min-width:26px;text-align:center;padding:1px 6px;border-radius:2px;
+    font:600 11.5px var(--mono);background:var(--brand-soft);color:var(--brand);
+    border:1px solid var(--brand-line)}
+  .tag.zero{background:var(--panel-2);color:var(--ink-3);border-color:var(--line)}
+  .tag.red{background:var(--danger-soft);color:var(--danger);border-color:#e2b3b0}
+  .tag.amber{background:var(--warn-soft);color:var(--warn);border-color:#e8d3ab}
+
   table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
-  th{font-size:11px;color:var(--ink-faint);font-weight:500;letter-spacing:.4px}
-  td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--ink-dim)}
-  .chip{display:inline-block;padding:1px 7px;border-radius:3px;font-size:11px;letter-spacing:.3px}
-  .chip.red{background:#3a1c1d;color:#ff8b86;border:1px solid #6b2c2b}
-  .chip.amber{background:#3a2f1a;color:#ffc477;border:1px solid #6b5223}
-  .chip.open{background:#1b2634;color:#7fb6d9;border:1px solid #2c4258}
-  .chip.acked{background:#21302a;color:#7fd1a9;border:1px solid #2e5443}
-  .chip.closed{background:#1d232b;color:#6b7b8c;border:1px solid #2a3540}
-  .empty{padding:26px 10px;color:var(--ink-faint);font-size:13px}
-  .banner{margin:0 0 12px;padding:10px 14px;border:1px solid #6b2c2b;background:#3a1c1d;
-    color:#ffb3ae;border-radius:5px;font-size:12.5px;line-height:1.6}
-  .banner b{color:#ff8b86}
-  footer{margin-top:16px;font-size:11px;color:var(--ink-faint);line-height:1.8}
-  .err{color:var(--red);font-size:12px;margin-top:8px}
-  /* 运行日志：两块，点开才读文件——784 份轨迹不该在每次刷新时都扫一遍 */
-  .logs{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 18px}
-  .logs summary{cursor:pointer;padding:11px 0;font-size:12.5px;color:var(--ink-dim);letter-spacing:.3px}
-  .logs summary b{color:var(--ink);font-weight:600;margin-right:10px}
-  .logs summary::marker{color:var(--ink-faint)}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{font-size:11px;color:var(--ink-3);font-weight:600;background:var(--panel-2);
+    border-bottom:1px solid var(--line-2)}
+  tbody tr:hover{background:#fafbf9}
+  td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+
+  .chip{display:inline-block;padding:1px 7px;border-radius:2px;font-size:11px;border:1px solid}
+  .chip.red{background:var(--danger-soft);color:var(--danger);border-color:#e2b3b0}
+  .chip.amber{background:var(--warn-soft);color:var(--warn);border-color:#e8d3ab}
+  .chip.open{background:var(--panel-2);color:var(--ink-2);border-color:var(--line-2)}
+  .chip.acked{background:var(--ok-soft);color:var(--ok);border-color:#bcd8c8}
+  .chip.closed{background:var(--panel-2);color:var(--ink-3);border-color:var(--line)}
+
+  .empty{padding:24px 10px;color:var(--ink-3);font-size:13px}
+  .banner{margin:0 0 12px;padding:10px 14px;border:1px solid #e2b3b0;background:var(--danger-soft);
+    color:#7f2626;border-left:3px solid var(--danger);border-radius:2px;font-size:12.5px;line-height:1.6}
+  .banner b{color:var(--danger)}
+  footer{margin-top:16px;font-size:11px;color:var(--ink-3);line-height:1.8}
+  footer code{background:var(--panel-2);color:var(--ink-2)}
+  .err{color:var(--danger);font-size:12px;margin-top:8px}
+
+  .panels{display:grid;grid-template-columns:420px 1fr;gap:12px;margin-top:12px}
+  .ring-wrap{display:flex;gap:18px;align-items:center}
+  svg.ring{width:140px;height:140px;flex:0 0 140px}
+  .legend{font-size:12px;flex:1}
+  .legend div{display:flex;align-items:center;gap:7px;margin:7px 0}
+  .legend i{width:10px;height:10px;border-radius:1px;display:inline-block;flex:none}
+  .legend b{font:600 13px var(--mono);color:var(--ink);margin-left:auto;padding-left:10px}
+  .sparks{display:grid;gap:8px}
+  .spark{display:grid;grid-template-columns:132px 1fr 56px 52px;gap:10px;align-items:center}
+  .spark .name{font-size:12px;color:var(--ink-2);line-height:1.4}
+  .spark svg{width:100%;height:32px;overflow:visible}
+  .spark .now{font:600 14px var(--mono);color:var(--danger);text-align:right}
+  .spark .now.zero{color:var(--ok)}
+  .spark .delta{font:500 11px var(--mono);color:var(--ink-3);text-align:right}
+
+  .events{margin-top:12px}
+
+  .tech{margin-top:12px;background:var(--panel);border:1px solid var(--line);
+    border-radius:2px;padding:0 18px}
+  .tech summary{cursor:pointer;padding:12px 0;font-size:12.5px;color:var(--ink-2)}
+  .tech summary::marker{color:var(--ink-3)}
+  .tech .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:2px 0 16px}
+  .tech .kpi{background:var(--panel-2);border-color:var(--line);padding:11px 14px}
+  .tech .kpi .label{font-size:11px}
+  .tech .kpi .value{font-size:22px;margin-top:4px}
+
+  .logs{margin-top:12px;background:var(--panel);border:1px solid var(--line);
+    border-radius:2px;padding:0 18px}
+  .logs summary{cursor:pointer;padding:11px 0;font-size:12.5px;color:var(--ink-2)}
+  .logs summary b{color:var(--ink);font-weight:700;margin-right:10px}
+  .logs summary::marker{color:var(--ink-3)}
   .logs .cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 0 14px}
-  .lb{background:var(--panel-2);border:1px solid #202b37;border-radius:5px;padding:10px 12px}
-  .lb .lh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;
-    font-size:12px;font-weight:600}
-  .days{display:flex;gap:5px;font-weight:400}
-  .day{padding:1px 7px;border-radius:3px;border:1px solid #2a3540;background:#1d232b;
-    color:var(--ink-dim);font:11.5px var(--mono);cursor:pointer}
-  .day.on{border-color:var(--cyan-dim);color:#8fe9f2;background:#14232a}
+  .lb{background:var(--panel-2);border:1px solid var(--line);border-radius:2px;padding:10px 12px}
+  .lb .lh{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-bottom:8px;font-size:12px;font-weight:700}
+  .days{display:flex;gap:5px;font-weight:400;flex-wrap:wrap}
+  .day{padding:1px 7px;border-radius:2px;border:1px solid var(--line);background:var(--panel);
+    color:var(--ink-3);font:11.5px var(--mono);cursor:pointer}
+  .day.on{border-color:var(--brand-line);color:var(--brand);background:var(--brand-soft)}
   .logs table{font-size:12px}
+  .logs th{background:transparent;border-bottom:1px solid var(--line)}
   .logs tbody tr{cursor:pointer}
-  .logs tbody tr:hover{background:#16212c}
-  .logs tbody tr.on{background:#182533}
-  .logs td{padding:5px 8px}
+  .logs tbody tr:hover{background:var(--brand-soft)}
+  .logs tbody tr.on{background:var(--brand-soft)}
+  .logs td{padding:5px 8px;border-bottom:1px solid var(--line)}
   .logs .runs{max-height:196px;overflow:auto}
   .logs .runs thead th{position:sticky;top:0;background:var(--panel-2);z-index:1}
-  .raw{font:11.5px/1.7 var(--mono);background:#0e141b;border:1px solid #202b37;border-radius:4px;
-    padding:8px 10px;margin:8px 0 0;max-height:210px;overflow:auto;white-space:pre-wrap;color:var(--ink-dim)}
-  .raw .r{color:#ff8b86} .raw .g{color:#7fd1a9} .raw .a{color:#ffc477} .raw .d{color:#5c6d80}
-  /* 一条堆叠条替代逐行甘特：段宽 = 这一步的毫秒，剩下来的灰底就是「未计」 */
-  .stack{display:flex;height:22px;background:#0e141b;border-radius:3px;overflow:hidden}
+  .raw{font:11.5px/1.7 var(--mono);background:#fbfcfb;border:1px solid var(--line);
+    border-radius:2px;padding:8px 10px;margin:8px 0 0;max-height:210px;overflow:auto;
+    white-space:pre-wrap;color:var(--ink-2)}
+  .raw .r{color:var(--danger)} .raw .g{color:var(--ok)} .raw .a{color:var(--warn)}
+  .raw .d{color:var(--ink-3)}
+  .stack{display:flex;height:20px;background:var(--line);border-radius:2px;overflow:hidden}
   .stack span{height:100%;min-width:1px}
-  .logs .k{display:inline-block;width:7px;height:7px;border-radius:1px;margin:0 4px 0 0;vertical-align:middle}
-  .logs select{max-width:62%;background:#0e141b;color:var(--ink-dim);border:1px solid #2a3540;
-    border-radius:3px;padding:3px 6px;font:11.5px var(--mono)}
-  .logs .muted{color:var(--ink-faint);font-size:11.5px;line-height:1.8;margin-top:8px}
+  .logs .k{display:inline-block;width:7px;height:7px;border-radius:1px;margin:0 4px 0 0;
+    vertical-align:middle}
+  .logs select{max-width:62%;background:var(--panel);color:var(--ink-2);
+    border:1px solid var(--line-2);border-radius:2px;padding:3px 6px;font:11.5px var(--mono)}
+  .logs .muted{color:var(--ink-3);font-size:11.5px;line-height:1.8;margin-top:8px}
   @media (max-width:1100px){
-    /* 7 张卡在 3 列里会剩一张孤零零的：改成 4 列（4+3），至少成两行 */
     .kpis{grid-template-columns:repeat(3,1fr)}
     .tech .grid{grid-template-columns:repeat(2,1fr)}
     .panels{grid-template-columns:1fr}
@@ -147,7 +179,7 @@
   </div>
   <div class="right">
     只读账号 ro_reader · 最近刷新 <span id="ts">—</span><br>
-    <a href="/app/index.html">← 回到作业页（浅色）</a>
+    <a href="/app/index.html">← 回到作业页</a>
   </div>
 </header>
 
@@ -295,12 +327,12 @@ const CHECK_NAME = {
   alarm_ack: "报警闭环",
 };
 const CHECK_COLOR = {
-  station_contract: "#3fd0e0",
-  defect_fields: "#f2b45c",
-  status_policy: "#5ad1a0",
-  data_contract: "#9b8cf4",
-  source_values: "#e08fb4",
-  alarm_ack: "#f0625e",
+  station_contract: "#1c6b7a",
+  defect_fields: "#a5540c",
+  status_policy: "#2f6b4f",
+  data_contract: "#5b4a9e",
+  source_values: "#9c3a63",
+  alarm_ack: "#a32b2b",
 };
 // KPI 备注用短名：卡片一行放不下「工单/缺陷归属」这种全称
 const CHECK_SHORT = {
@@ -324,8 +356,8 @@ function drawRing(parts) {
   // 「待确认」单独一个数：环上照样画，但用虚线，并且不参与「确定违约」那个 KPI
   const pending = parts.filter((p) => p.assumed).reduce((s, p) => s + p.value, 0);
   const svg = document.getElementById("ring");
-  const cx = 80, cy = 80, r = 56, w = 18;
-  let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#223040" stroke-width="${w}"/>`;
+  const cx = 80, cy = 80, r = 56, w = 16;
+  let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#e6e9e7" stroke-width="${w}"/>`;
   if (total > 0) {
     let a0 = -Math.PI / 2;
     for (const p of parts) {
@@ -339,9 +371,10 @@ function drawRing(parts) {
       a0 = a1;
     }
   }
-  out += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="#dbe6f2"
+  out += `<text x="${cx}" y="${cy + 7}" text-anchor="middle" fill="#16211f"
             font-family="Cascadia Mono,Consolas,monospace" font-size="22" font-weight="600">${total}</text>`;
-  out += `<text x="${cx}" y="${cy + 16}" text-anchor="middle" fill="#8fa1b5" font-size="11">${pending ? "含待确认 " + pending : "违约行"}</text>`;
+  // 注解放环外：环心只留一个数，两行字挤在环孔里谁都不清楚
+  out += `<text x="${cx}" y="${cy + r + w / 2 + 12}" text-anchor="middle" fill="#8a9490" font-size="10">${pending ? "含待确认 " + pending : "违约行"}</text>`;
   svg.innerHTML = out;
 
   document.getElementById("legend").innerHTML = parts.map((p) => {
@@ -349,7 +382,7 @@ function drawRing(parts) {
     const tag = p.assumed ? ` <span class="tag amber" title="我方推断，客户未确认">待确认</span>` : "";
     // 图例用短名：环图这一栏只有 200px 宽，全称会折成两行把「待确认」挤到下一行
     return `<div><i style="background:${p.color}"></i>${CHECK_SHORT[p.id] || p.name}${tag}
-      <b>${p.value}<span style="color:#5c6d80;font-weight:400"> · ${pct}%</span></b></div>`;
+      <b>${p.value}<span style="color:#8a9490;font-weight:400"> · ${pct}%</span></b></div>`;
   }).join("");
 }
 
@@ -372,9 +405,9 @@ function drawSparks(series) {
     const delta = prev === null || latest === null ? "—"
       : (latest === prev ? "±0" : (latest > prev ? `+${latest - prev}` : `−${prev - latest}`));
     return `<div class="spark">
-      <div class="name">${s.name}<br><span style="color:#5c6d80">最近 ${vals.length} 次</span></div>
+      <div class="name">${s.name}<br><span style="color:#8a9490">最近 ${vals.length} 次</span></div>
       <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-        <line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="#223040"/>
+        <line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="#e6e9e7"/>
         ${vals.length ? `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.6" stroke-linejoin="round"/>` : ""}
       </svg>
       <div class="now ${latest === 0 ? "zero" : ""}">${fmt(latest)}</div>
@@ -764,14 +797,14 @@ async function loadTrace(runId) {
     // 不用额外画第三段，也不会让人误以为各步加起来就该等于总时长。
     bar.innerHTML = steps.map((e) => {
       const ms = Number(e.ms);
-      const color = e.event === "tool" ? (e.ok === false ? "#f0625e" : "#3fd0e0") : "#9b8cf4";
+      const color = e.event === "tool" ? (e.ok === false ? "#a32b2b" : "#1c6b7a") : "#5b4a9e";
       return `<span style="width:${Math.max(0.8, (ms / total) * 100)}%;background:${color}"
         title="${esc(label(e))} · ${ms} ms · 起点 @${e.t} ms"></span>`;
-    }).join("") || `<span style="width:100%;background:#223040" title="这份轨迹没有带耗时的步骤"></span>`;
+    }).join("") || `<span style="width:100%;background:#e6e9e7" title="这份轨迹没有带耗时的步骤"></span>`;
     note.innerHTML =
-      `<span class="k" style="background:#9b8cf4"></span>模型 ${fmt(s.plan_ms)}`
-      + ` · <span class="k" style="background:#3fd0e0"></span>工具 ${fmt(s.tool_ms)}`
-      + ` · <span class="k" style="background:#223040"></span>未计 ${fmt(s.idle_ms)}`
+      `<span class="k" style="background:#5b4a9e"></span>模型 ${fmt(s.plan_ms)}`
+      + ` · <span class="k" style="background:#1c6b7a"></span>工具 ${fmt(s.tool_ms)}`
+      + ` · <span class="k" style="background:#e6e9e7"></span>未计 ${fmt(s.idle_ms)}`
       + ` · 共 ${fmt(s.elapsed_ms)} ms / ${steps.length} 步`
       // token 不能省：同一句「12 秒」在本地 7B 和云端旗舰上差两个数量级的钱
       + (s.tokens_total ? ` · token ${fmtTok(s.tokens_total)}` : "")

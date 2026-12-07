@@ -6,105 +6,119 @@
 <title>质量管理后端 · fde_client</title>
 <style>
   :root{
-    --ink:#1c2430; --ink-2:#5b6675; --ink-3:#8a94a3;
-    --line:#e5e8ec; --line-2:#eef0f3;
-    --bg:#ffffff; --bg-side:#f5f6f8; --bg-head:#fafbfc;
-    --brand:#12426e; --brand-2:#1b5c94; --brand-soft:#e8f0f8;
-    --red:#b3261e; --red-bg:#fdecea;
-    --amber:#8a5300; --amber-bg:#fdf3e3;
-    --gray:#5b6675; --gray-bg:#f1f3f5;
-    --row:36px; --r:6px;
+    --ink:#16211f; --ink-2:#4e5a57; --ink-3:#8a9490;
+    --line:#dce0dd; --line-2:#eceeec;
+    --bg:#fff; --bg-side:#f4f5f3; --bg-head:#fafbf9;
+    --brand:#1c4b45; --brand-2:#2f6b4f; --brand-soft:#e7efec;
+    --red:#a32b2b; --red-bg:#faeceb; --red-line:#e2b3b0;
+    --amber:#a3600a; --amber-bg:#fbf1df; --amber-line:#e8d3ab;
+    --green:#2f6b4f; --green-bg:#eef5f0;
+    --gray:#5b6360; --gray-bg:#f1f3f1;
+    --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
+    --row:34px; --r:2px;
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
   body{
     display:flex; background:var(--bg); color:var(--ink);
-    font:13px/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
     -webkit-font-smoothing:antialiased;
   }
-  aside{width:212px;flex:0 0 212px;background:var(--bg-side);border-right:1px solid var(--line);
+  aside{width:204px;flex:0 0 204px;background:var(--bg-side);border-right:1px solid var(--line);
         display:flex;flex-direction:column}
-  .brand{padding:16px 16px 12px;font-size:15px;font-weight:600;letter-spacing:.2px}
-  .brand span{display:block;font-size:11px;font-weight:400;color:var(--ink-3);margin-top:2px;letter-spacing:0}
-  nav{padding:6px 10px;display:flex;flex-direction:column;gap:2px}
+  /* 顶边那条深绿是这套界面的记号：五个页面都在同一位置出现 */
+  .brand{padding:15px 16px 12px;font-size:15px;font-weight:700;letter-spacing:-.1px;
+         border-top:3px solid var(--brand)}
+  .brand span{display:block;font-size:11px;font-weight:400;color:var(--ink-3);margin-top:3px}
+  nav{padding:8px 10px;display:flex;flex-direction:column;gap:1px}
   nav button{
-    text-align:left;background:none;border:0;border-radius:var(--r);padding:8px 10px;font:inherit;
-    color:var(--ink-2);cursor:pointer;display:flex;justify-content:space-between;align-items:center;
+    text-align:left;background:none;border:0;border-left:2px solid transparent;
+    border-radius:0;padding:7px 9px;font:inherit;color:var(--ink-2);cursor:pointer;
+    display:flex;justify-content:space-between;align-items:center;
   }
-  nav button:hover{background:#eceef1}
-  nav button.on{background:var(--brand-soft);color:var(--brand);font-weight:600}
+  nav button:hover{background:#eceeec}
+  nav button.on{background:var(--brand-soft);color:var(--brand);font-weight:700;
+                border-left-color:var(--brand)}
   nav a.navlink{
-    text-align:left;border-radius:var(--r);padding:8px 10px;font:inherit;text-decoration:none;
-    color:var(--ink-2);display:flex;justify-content:space-between;align-items:center;margin-top:6px;
-    border-top:1px dashed var(--line);padding-top:12px;
+    text-align:left;border-radius:0;padding:11px 9px 7px;font:inherit;text-decoration:none;
+    color:var(--ink-2);display:flex;justify-content:space-between;align-items:center;
+    margin-top:8px;border-top:1px solid var(--line);border-left:2px solid transparent;
   }
-  nav a.navlink:hover{background:#eceef1;color:var(--brand)}
-  nav a.navlink .num{color:var(--brand-2)}
+  nav a.navlink:hover{background:#eceeec;color:var(--brand)}
+  nav a.navlink .num{color:var(--ink-3);font-family:var(--mono)}
   nav .num{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
   nav button.on .num{color:var(--brand-2)}
   .side-foot{margin-top:auto;padding:12px 16px;border-top:1px solid var(--line);
              font-size:11px;color:var(--ink-3);line-height:1.7}
   main{flex:1;min-width:0;display:flex;flex-direction:column}
-  .top{display:flex;align-items:flex-end;gap:12px;padding:16px 20px 12px;border-bottom:1px solid var(--line)}
-  .top h1{margin:0;font-size:17px;font-weight:600}
-  .top .sub{color:var(--ink-3);font-size:12px;padding-bottom:1px}
-  .top .right{margin-left:auto;display:flex;align-items:center;gap:8px}
-  .pill{background:var(--brand-soft);color:var(--brand);border-radius:999px;padding:3px 9px;font-size:11px}
-  .count{font-variant-numeric:tabular-nums;color:var(--ink-2)}
-  .count b{color:var(--ink);font-size:14px;font-weight:600}
-  .toolbar{display:flex;align-items:center;gap:10px;padding:10px 20px;border-bottom:1px solid var(--line-2);flex-wrap:wrap}
+  .top{display:flex;align-items:flex-end;gap:12px;padding:15px 20px 11px;
+       border-bottom:1px solid var(--line);background:var(--bg-head)}
+  .top h1{margin:0;font-size:18px;font-weight:700;letter-spacing:-.2px}
+  .top .sub{color:var(--ink-3);font-size:11.5px;padding-bottom:2px}
+  .top .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .pill{background:var(--brand-soft);color:var(--brand);border-radius:var(--r);
+        padding:2px 8px;font:11px var(--mono)}
+  .count{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:11.5px}
+  .count b{color:var(--ink);font-size:15px;font-weight:700;font-family:var(--mono)}
+  .toolbar{display:flex;align-items:center;gap:10px;padding:9px 20px;
+           border-bottom:1px solid var(--line-2);flex-wrap:wrap}
   .search{position:relative}
   .search input{
-    width:232px;height:30px;border:1px solid var(--line);border-radius:var(--r);
-    padding:0 30px 0 10px;font:inherit;color:var(--ink);outline:none;background:#fff;
+    width:236px;height:28px;border:1px solid var(--line);border-radius:var(--r);
+    padding:0 28px 0 9px;font:inherit;color:var(--ink);outline:none;background:#fff;
   }
-  .search input:focus{border-color:var(--brand-2);box-shadow:0 0 0 3px rgba(27,92,148,.12)}
-  .search .clr{position:absolute;right:6px;top:5px;border:0;background:none;color:var(--ink-3);cursor:pointer;font-size:14px}
-  .kpi{background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px 10px;
+  .search input:focus{border-color:var(--brand);box-shadow:0 0 0 2px rgba(28,75,69,.12)}
+  .search .clr{position:absolute;right:5px;top:4px;border:0;background:none;
+               color:var(--ink-3);cursor:pointer;font-size:14px;line-height:1}
+  .kpi{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:2px 9px;
        font-size:11px;color:var(--ink-2);font-variant-numeric:tabular-nums}
   .kpi b{color:var(--red)}
   .kpi.amber b{color:var(--amber)}
-  .legend{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:11px;color:var(--ink-3)}
-  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
-  .legend .r{background:var(--red-bg);outline:1px solid #f3c3be}
-  .legend .a{background:var(--amber-bg);outline:1px solid #efd8b0}
-  .legend .g{background:var(--gray-bg);outline:1px solid #dfe3e8}
+  .legend{margin-left:auto;display:flex;gap:12px;align-items:center;font-size:11px;color:var(--ink-3)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:1px;margin-right:5px;
+            vertical-align:-1px}
+  .legend .r{background:var(--red-bg);outline:1px solid var(--red-line)}
+  .legend .a{background:var(--amber-bg);outline:1px solid var(--amber-line)}
+  .legend .g{background:var(--gray-bg);outline:1px solid var(--line)}
   .banner{display:none;margin:10px 20px 0;background:var(--red-bg);color:var(--red);
-          border:1px solid #f3c3be;border-radius:var(--r);padding:8px 12px;font-size:12px}
+          border:1px solid var(--red-line);border-left:3px solid var(--red);
+          border-radius:var(--r);padding:8px 12px;font-size:12px}
   .banner.show{display:block}
   .tablewrap{flex:1;overflow:auto;padding:0 20px}
   table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed}
   thead th{
-    position:sticky;top:0;z-index:2;background:var(--bg-head);border-bottom:1px solid var(--line);
-    text-align:left;font-weight:600;color:var(--ink-2);height:34px;padding:0 10px;white-space:nowrap;
-    font-size:12px;
+    position:sticky;top:0;z-index:2;background:var(--bg-head);
+    border-bottom:1px solid var(--line);
+    text-align:left;font-weight:600;color:var(--ink-2);height:32px;padding:0 10px;
+    white-space:nowrap;font-size:11px;
   }
   tbody td{height:var(--row);border-bottom:1px solid var(--line-2);padding:0 10px;
            white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
            font-variant-numeric:tabular-nums}
-  tbody tr:hover td{background:#fbfcfd}
-  tbody td.cell-time{font-size:12px;letter-spacing:-.2px}
+  tbody tr:hover td{background:#f7f8f6}
+  tbody td.cell-time{font-size:12px;letter-spacing:-.2px;font-family:var(--mono);color:var(--ink-2)}
   .cell-null{color:var(--ink-3);font-style:italic}
   .row-red td{background:var(--red-bg)}
-  .row-red:hover td{background:#fbe3e1}
+  .row-red:hover td{background:#f6e3e2}
   .row-amber td{background:var(--amber-bg)}
   .row-gray td{background:var(--gray-bg)}
-  .tag{display:inline-block;border-radius:4px;padding:1px 6px;font-size:11px;margin-right:4px;white-space:nowrap}
-  .tag-red{background:#f7d7d3;color:var(--red)}
-  .tag-amber{background:#f6e3c2;color:var(--amber)}
-  .tag-gray{background:#e3e6ea;color:var(--gray)}
-  .tag-green{background:#d8ecdd;color:#1f7a45}
-  .row-green td{background:#f0f8f2}
-  footer{display:flex;align-items:center;gap:10px;padding:10px 20px;border-top:1px solid var(--line);
-         font-size:12px;color:var(--ink-2);background:#fff}
+  .row-green td{background:var(--green-bg)}
+  .tag{display:inline-block;border-radius:var(--r);padding:1px 6px;font-size:11px;
+       margin-right:4px;white-space:nowrap;border:1px solid transparent}
+  .tag-red{background:#f7dedb;color:var(--red);border-color:var(--red-line)}
+  .tag-amber{background:#f8e8cd;color:var(--amber);border-color:var(--amber-line)}
+  .tag-gray{background:#e6e9e6;color:var(--gray);border-color:var(--line)}
+  .tag-green{background:#dcece2;color:var(--green);border-color:#bcd8c8}
+  footer{display:flex;align-items:center;gap:10px;padding:9px 20px;border-top:1px solid var(--line);
+         font-size:11.5px;color:var(--ink-3);background:#fff}
   .pager{margin-left:auto;display:flex;align-items:center;gap:6px}
   .pager button{
-    height:28px;padding:0 12px;border:1px solid var(--line);background:#fff;border-radius:var(--r);
-    font:inherit;color:var(--ink);cursor:pointer
+    height:26px;padding:0 11px;border:1px solid var(--line);background:#fff;border-radius:var(--r);
+    font:inherit;font-size:12px;color:var(--ink-2);cursor:pointer
   }
-  .pager button:hover:not(:disabled){border-color:var(--brand-2);color:var(--brand)}
-  .pager button:disabled{color:var(--ink-3);cursor:not-allowed;background:#fafbfc}
-  .pager .of{color:var(--ink-3);font-variant-numeric:tabular-nums}
+  .pager button:hover:not(:disabled){border-color:var(--brand);color:var(--brand)}
+  .pager button:disabled{color:var(--ink-3);cursor:not-allowed;background:var(--bg-head)}
+  .pager .of{color:var(--ink-3);font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:11.5px}
   .empty{padding:40px 10px;text-align:center;color:var(--ink-3)}
   @media (max-width:1100px){
     aside{width:172px;flex-basis:172px}
@@ -127,8 +141,8 @@
     <button data-view="work_orders">维修工单<span class="num" id="num-work_orders">·</span></button>
     <button data-view="remediation_orders">数据整改单<span class="num" id="num-remediation_orders">·</span></button>
     <button data-view="check_runs">判据运行<span class="num" id="num-check_runs">·</span></button>
-    <!-- 中控台是同一进程里的第二张皮：深色大屏，读的是事件表，不另起服务 -->
-    <a class="navlink" href="/app/console.html">数据中控台<span class="num">深色 ↗</span></a>
+    <!-- 中控台是同一进程里的第二张皮，读的是事件表，不另起服务 -->
+    <a class="navlink" href="/app/console.html">数据治理中控台<span class="num">↗</span></a>
   </nav>
   <div class="side-foot">
     账号 ro_reader<br>

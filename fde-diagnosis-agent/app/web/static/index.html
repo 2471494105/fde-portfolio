@@ -10,7 +10,7 @@
   :root{
     --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#ebebee;
     --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
-    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:2px; --r-md:4px; --r-lg:6px;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:4px; --r-md:6px; --r-lg:8px;
     --warn:#9a5a08; --warn-soft:#fbf1df;
     --ok:#2f6b4f; --ok-soft:#eef5f0;
     --err:#a32b2b;
@@ -41,13 +41,13 @@
   .ex:hover{border-color:var(--brand-line);color:var(--accent);background:var(--brand-soft)}
   .spacer{flex:1}
   button{background:var(--brand);color:#fff;border:1px solid var(--brand);border-radius:var(--r-md);
-         padding:8px 20px;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer;
+         height:36px;padding:0 16px;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer;
          transition:filter .12s}
   button:hover{filter:brightness(1.12)}
   button:disabled{opacity:.5;cursor:default;filter:none}
   button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
   .ghost{background:var(--panel);color:var(--ink-2);border:1px solid var(--line-2);
-         padding:8px 13px;font-size:13px;font-weight:400}
+         height:36px;padding:0 13px;font-size:13px;font-weight:400}
   .ghost:hover{background:var(--panel-2);color:var(--ink);filter:none;border-color:var(--ink-3)}
   .meta{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink-3);
         border-bottom:1px solid var(--line);padding-bottom:9px;margin-bottom:13px}
@@ -104,7 +104,7 @@
   /* 键盘可达（WCAG 2.4.7）：行是 div + onclick，原本 Tab 到不了。
      outline 内缩 2px 是因为行贴边，外扩会被网格列裁掉。 */
   .run-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;background:var(--panel-2)}
-  .run-row.ask{border-left-color:#cdd3d0}
+  .run-row.ask{border-left-color:#cdcdd2}
   .run-row.diag{border-left-color:var(--brand-line)}
   .run-row.deep{border-left-color:var(--accent)}
   .run-row span:first-child{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
@@ -222,7 +222,7 @@ function inline(s){
   // 引用编号 [1]~[99] 渲染成角标。只认 1-2 位纯数字，避免把 [2026-11-08] 这类日期改坏
   t = t.replace(/\[(\d{1,2})\]/g, '<sup class="cite">$1</sup>');
   t = t.replace(/\u0001(\d+)\u0002/g, (m, k) =>
-    '<span style="font-family:var(--mono);background:#eef0ed;color:var(--ink);padding:1px 4px;border-radius:var(--r-sm)">'
+    '<span style="font-family:var(--mono);background:#eeeef0;color:var(--ink);padding:1px 4px;border-radius:var(--r-sm)">'
     + codes[k] + '</span>');
   return t;
 }

@@ -10,7 +10,7 @@
   :root{
     --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#d4d4d8;
     --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
-    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:2px; --r-md:4px; --r-lg:6px;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:4px; --r-md:6px; --r-lg:8px;
     --ok:#2f6b4f; --warn:#9a5a08; --danger:#a32b2b;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
@@ -61,15 +61,16 @@
   .act p{margin:0 0 8px;font-size:12px;color:var(--ink-2);min-height:32px;line-height:1.55}
   .act .eff{font-size:11px;color:var(--ink-3);display:block;margin-bottom:10px;line-height:1.5}
   .act button{align-self:flex-start;margin-top:auto}
-  /* 骨架：4 块动作卡真实高度约 132px（h2 19 + p 32 + eff 20 + button 28 + 内边距），
-     先占住 2×2 网格，避免首帧渲染把 main 撑高。改动作卡内容时要跟着调。 */
-  .act.skel{min-height:132px}
+  /* 骨架：4 块动作卡按内容算约 140px（h2 19 + p 32 + eff 20 + button 36 + 内边距 33）。
+     这是下限不是精确值——真卡片会被文字撑高一点，骨架略矮只会往上跳一下，
+     不会先塌下去再撑开。改这里的内边距或上面的 button 高度，这三个数要跟着重算。 */
+  .act.skel{min-height:140px}
   .act.skel i{display:block;height:12px;border-radius:var(--r-sm);background:var(--panel-2)}
   .act.skel i + i{margin-top:6px;width:64%}
 
   button{font:600 13px "Segoe UI","Microsoft YaHei",sans-serif;color:#fff;
     background:var(--brand);border:1px solid var(--brand);border-radius:var(--r-md);
-    padding:8px 16px;cursor:pointer;transition:filter .12s,background .12s}
+    height:36px;padding:0 16px;cursor:pointer;transition:filter .12s,background .12s}
   button:hover{filter:brightness(1.12)}
   button.warn{background:var(--warn);border-color:var(--warn)}
   button.ghost{background:var(--panel);color:var(--ink);border-color:var(--line-2)}

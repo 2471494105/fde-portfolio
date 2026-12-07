@@ -17,7 +17,7 @@
     --green:#2f6b4f; --green-bg:#eef5f0;
     --gray:#52525b; --gray-bg:#f0f0f2;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
-    --row:34px; --r-sm:2px; --r-md:4px; --r-lg:6px;
+    --row:34px; --r-sm:4px; --r-md:6px; --r-lg:8px;
   }
   *{box-sizing:border-box}
   /* 键盘可达：鼠标点击不出焦点环，键盘才出（WCAG 2.4.7 Focus Visible）。
@@ -44,7 +44,7 @@
     border-radius:0;padding:7px 9px;font:inherit;color:var(--ink-2);cursor:pointer;
     display:flex;justify-content:space-between;align-items:center;
   }
-  nav button:hover{background:#eceeec}
+  nav button:hover{background:#ececee}
   nav button.on{background:var(--brand-soft);color:var(--accent);font-weight:700;
                 border-left-color:var(--brand)}
   nav a.navlink{
@@ -52,7 +52,7 @@
     color:var(--ink-2);display:flex;justify-content:space-between;align-items:center;
     margin-top:8px;border-top:1px solid var(--line);border-left:2px solid transparent;
   }
-  nav a.navlink:hover{background:#eceeec;color:var(--accent)}
+  nav a.navlink:hover{background:#ececee;color:var(--accent)}
   nav a.navlink .num{color:var(--ink-3);font-family:var(--mono)}
   nav .num{font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums}
   nav button.on .num{color:var(--brand-2)}
@@ -95,17 +95,22 @@
           border-radius:var(--r-lg);padding:8px 12px;font-size:12px}
   .banner.show{display:block}
   .tablewrap{flex:1;overflow:auto;padding:0 20px}
+  /* 首屏占位：tbody 还没被填的时候告诉人在读，而不是甩一片空白。
+     用伪元素而不是插一行 <tr>：DOM 里没有这一行，验收脚本数行时不会被它骗到。 */
+  .tablewrap:has(tbody#body:empty)::after{
+    content:"正在读取…";display:block;padding:36px 10px;text-align:center;
+    color:var(--ink-3);font-size:12px}
   table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed}
   thead th{
     position:sticky;top:0;z-index:2;background:var(--bg-head);
     border-bottom:1px solid var(--line);
-    text-align:left;font-weight:600;color:var(--ink-2);height:32px;padding:0 10px;
-    white-space:nowrap;font-size:11px;
+    text-align:left;font-weight:600;color:var(--ink-2);height:38px;padding:0 10px;
+    white-space:nowrap;font-size:12px;letter-spacing:.02em;
   }
   tbody td{height:var(--row);border-bottom:1px solid var(--line-2);padding:0 10px;
            white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
            font-variant-numeric:tabular-nums}
-  tbody tr:hover td{background:#f7f8f6}
+  tbody tr:hover td{background:#f7f7f8}
   tbody td.cell-time{font-size:12px;letter-spacing:-.2px;font-family:var(--mono);color:var(--ink-2)}
   /* 空值不用斜体：斜体在排版里表示引语、强调或非本语言，拿它表示「这格是空的」，
      读者会以为这格出了问题。只靠更浅的灰区分就够。 */
@@ -129,7 +134,7 @@
          font-size:11.5px;color:var(--ink-3);background:#fff}
   .pager{margin-left:auto;display:flex;align-items:center;gap:6px}
   .pager button{
-    height:26px;padding:0 11px;border:1px solid var(--line);background:#fff;border-radius:var(--r-md);
+    height:30px;padding:0 12px;border:1px solid var(--line);background:#fff;border-radius:var(--r-md);
     font:inherit;font-size:12px;color:var(--ink-2);cursor:pointer
   }
   .pager button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}

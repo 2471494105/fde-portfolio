@@ -10,7 +10,7 @@
   :root{
     --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#d4d4d8;
     --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
-    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:2px; --r-md:4px; --r-lg:6px;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:4px; --r-md:6px; --r-lg:8px;
     --ok:#2f6b4f; --ok-soft:#e8f2ec;
     --warn:#9a5a08; --warn-soft:#fbf1df;
     --danger:#a32b2b; --danger-soft:#faeceb;
@@ -45,13 +45,24 @@
   .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink-3)}
   .kpi.red::before{background:var(--danger)}
   .kpi.amber::before{background:var(--warn)}
+  /* 标题行：标签在左，阈值徽标在右。徽标只在接口真下发了阈值时才挂——自己写一个
+     数字上去等于替客户定 SLO，而 SLO 是客户的商业决定，不是我们的排版决定。 */
+  .kpi .hd{display:flex;align-items:baseline;gap:8px;min-height:15px}
   .kpi .label{font-size:11.5px;color:var(--ink-3);letter-spacing:.02em}
+  .kpi .thr{margin-left:auto;border:1px solid var(--line);border-radius:var(--r-sm);
+    padding:0 5px;font-size:10px;line-height:15px;color:var(--ink-3);white-space:nowrap;
+    font-variant-numeric:tabular-nums;flex:none}
   .kpi .value{font:600 30px/1.15 var(--mono);margin-top:6px;color:var(--ink);
     font-variant-numeric:tabular-nums;letter-spacing:-1px}
   .kpi.red .value{color:var(--danger)}
   .kpi.amber .value{color:var(--warn)}
   .kpi .value small{font-size:12px;color:var(--ink-3);margin-left:4px;letter-spacing:0}
-  .kpi .note{font-size:11.5px;color:var(--ink-3);margin-top:6px;line-height:1.5}
+  /* 备注两行：上面是结论，下面是依据。挤成一行时读者得读完才知道哪句是结论、
+     哪句是解释。shadcn 的 section-cards 也是 footer 两行——上面一行粗、下面一行浅。
+     注意：本文件的 CSS 注释也算在首屏里（验收按 dump 出的 DOM 切），这附近不要写
+     客户看不懂的词，否则 C13a 会红。 */
+  .kpi .note{font-size:11.5px;color:var(--ink-2);margin-top:6px;line-height:1.5}
+  .kpi .note .n2{display:block;color:var(--ink-3);font-size:11px;margin-top:2px}
 
   /* 全页唯一用底色强调的区：它是唯一的阻塞源，客户要回话才算数 */
   .ask{margin-top:12px;background:var(--warn-soft);border:1px solid #e8d3ab;
@@ -112,9 +123,9 @@
 
   table{width:100%;border-collapse:collapse;font-size:13px}
   th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
-  th{font-size:11px;color:var(--ink-3);font-weight:600;background:var(--panel-2);
+  th{font-size:12px;letter-spacing:.02em;color:var(--ink-3);font-weight:600;background:var(--panel-2);
     border-bottom:1px solid var(--line-2)}
-  tbody tr:hover{background:#fafbf9}
+  tbody tr:hover{background:#fafafa}
   td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--ink-2)}
 
   /* 状态标签：一个点 + 文字。点取 currentColor——换状态色时点自动跟着变，不必再写一遍。
@@ -184,7 +195,7 @@
   .logs td{padding:5px 8px;border-bottom:1px solid var(--line)}
   .logs .runs{max-height:196px;overflow:auto}
   .logs .runs thead th{position:sticky;top:0;background:var(--panel-2);z-index:1}
-  .raw{font:11.5px/1.7 var(--mono);background:#fbfcfb;border:1px solid var(--line);
+  .raw{font:11.5px/1.7 var(--mono);background:#fbfbfb;border:1px solid var(--line);
     border-radius:var(--r-lg);padding:8px 10px;margin:8px 0 0;max-height:210px;overflow:auto;
     white-space:pre-wrap;color:var(--ink-2)}
   .raw .r{color:var(--danger)} .raw .g{color:var(--ok)} .raw .a{color:var(--warn)}
@@ -221,17 +232,17 @@
   <div class="banner" id="stale-banner" hidden></div>
   <div class="kpis">
     <div class="kpi" id="kpi-open-card">
-      <div class="label">没人接的事</div>
+      <div class="hd"><div class="label">没人接的事</div></div>
       <div class="value" id="kpi-open">—<small id="kpi-open-sub"></small></div>
       <div class="note" id="kpi-open-note">红 / 黄 / 已认领</div>
     </div>
     <div class="kpi red">
-      <div class="label">真错了多少行</div>
+      <div class="hd"><div class="label">真错了多少行</div></div>
       <div class="value" id="kpi-rows">—<small> 行</small></div>
-      <div class="note" id="kpi-rows-note">只算口径已对上的部分</div>
+      <div class="note" id="kpi-rows-note">只算已经跟客户对过的规矩</div>
     </div>
     <div class="kpi amber" id="kpi-ask-card">
-      <div class="label">卡在客户一句话上</div>
+      <div class="hd"><div class="label">卡在客户一句话上</div></div>
       <div class="value" id="kpi-ask">—<small> 道题</small></div>
       <div class="note" id="kpi-ask-note">答完，这些行才有结论</div>
     </div>
@@ -292,27 +303,29 @@
     <summary>给工程师的部分：判据跑没跑、接口快不快、数据新不新、整改单几张（点开）</summary>
     <div class="grid">
       <div class="kpi" id="kpi-cat-card">
-        <div class="label">问题类别</div>
+        <div class="hd"><div class="label">问题类别</div></div>
         <div class="value" id="kpi-cat">—</div>
         <div class="note" id="kpi-cat-note">客户库登记 — · 今日命中 —</div>
       </div>
       <div class="kpi" id="kpi-runs-card">
-        <div class="label">事件扫描</div>
+        <div class="hd"><div class="label">事件扫描</div>
+          <span class="thr" id="kpi-runs-thr" hidden></span></div>
         <div class="value" id="kpi-runs">—</div>
         <div class="note" id="kpi-runs-note">判据 — 道 · 静默 0</div>
       </div>
       <div class="kpi amber">
-        <div class="label">整改单未关</div>
+        <div class="hd"><div class="label">整改单未关</div></div>
         <div class="value" id="kpi-rm">—<small> 张</small></div>
         <div class="note" id="kpi-rm-note">逾期 0 · 覆盖 0 行</div>
       </div>
       <div class="kpi">
-        <div class="label">接口 p95</div>
+        <div class="hd"><div class="label">接口 p95</div></div>
         <div class="value" id="kpi-p95">—<small> ms</small></div>
         <div class="note" id="kpi-p95-note">近 300 次请求</div>
       </div>
       <div class="kpi amber">
-        <div class="label">数据新鲜度</div>
+        <div class="hd"><div class="label">数据新鲜度</div>
+          <span class="thr" id="kpi-fresh-thr" hidden></span></div>
         <div class="value" id="kpi-fresh">—</div>
         <div class="note" id="kpi-fresh-note">陈旧 / 未来时间</div>
       </div>
@@ -390,7 +403,7 @@ function drawRing(parts) {
   const pending = parts.filter((p) => p.assumed).reduce((s, p) => s + p.value, 0);
   const svg = document.getElementById("ring");
   const cx = 80, cy = 80, r = 56, w = 16;
-  let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#e6e9e7" stroke-width="${w}"/>`;
+  let out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#e6e6e9" stroke-width="${w}"/>`;
   if (total > 0) {
     let a0 = -Math.PI / 2;
     for (const p of parts) {
@@ -404,10 +417,10 @@ function drawRing(parts) {
       a0 = a1;
     }
   }
-  out += `<text x="${cx}" y="${cy + 7}" text-anchor="middle" fill="#16211f"
+  out += `<text x="${cx}" y="${cy + 7}" text-anchor="middle" fill="#18181b"
             font-family="Cascadia Mono,Consolas,monospace" font-size="22" font-weight="600">${total}</text>`;
   // 注解放环外：环心只留一个数，两行字挤在环孔里谁都不清楚
-  out += `<text x="${cx}" y="${cy + r + w / 2 + 12}" text-anchor="middle" fill="#66726e" font-size="10">${pending ? "含待确认 " + pending : "违约行"}</text>`;
+  out += `<text x="${cx}" y="${cy + r + w / 2 + 12}" text-anchor="middle" fill="#6b6b74" font-size="10">${pending ? "含待确认 " + pending : "违约行"}</text>`;
   svg.innerHTML = out;
 
   document.getElementById("legend").innerHTML = parts.map((p) => {
@@ -415,7 +428,7 @@ function drawRing(parts) {
     const tag = p.assumed ? ` <span class="tag amber" title="我方推断，客户未确认">待确认</span>` : "";
     // 图例用短名：环图这一栏只有 200px 宽，全称会折成两行把「待确认」挤到下一行
     return `<div><i style="background:${p.color}"></i>${CHECK_SHORT[p.id] || p.name}${tag}
-      <b>${p.value}<span style="color:#66726e;font-weight:400"> · ${pct}%</span></b></div>`;
+      <b>${p.value}<span style="color:#6b6b74;font-weight:400"> · ${pct}%</span></b></div>`;
   }).join("");
 }
 
@@ -438,9 +451,9 @@ function drawSparks(series) {
     const delta = prev === null || latest === null ? "—"
       : (latest === prev ? "±0" : (latest > prev ? `+${latest - prev}` : `−${prev - latest}`));
     return `<div class="spark">
-      <div class="name">${s.name}<br><span style="color:#66726e">最近 ${vals.length} 次</span></div>
+      <div class="name">${s.name}<br><span style="color:#6b6b74">最近 ${vals.length} 次</span></div>
       <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-        <line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="#e6e9e7"/>
+        <line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="#e6e6e9"/>
         ${vals.length ? `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.6" stroke-linejoin="round"/>` : ""}
       </svg>
       <div class="now ${latest === 0 ? "zero" : ""}">${fmt(latest)}</div>
@@ -467,8 +480,10 @@ async function load() {
     const acked = alive.filter((a) => a.state === "acked").length;
     document.getElementById("kpi-open").innerHTML = `${alive.length}<small> 条</small>`;
     document.getElementById("kpi-open-card").className = "kpi" + (red ? " red" : "");
-    document.getElementById("kpi-open-note").textContent =
-      `红 ${red} · 黄 ${amber} · 已认领 ${acked}`;
+    // 第一行给结论（红的是唯一要人拍板的），第二行给分布。
+    document.getElementById("kpi-open-note").innerHTML =
+      `<span>${red ? `红 ${red} 条要人拍板` : "没有红级事件"}</span>`
+      + `<span class="n2">黄 ${amber} · 已认领 ${acked}</span>`;
 
     // 每道判据最近一次运行
     const latest = {};
@@ -489,10 +504,13 @@ async function load() {
     // 大数字只放「确定违约」：407 是总数，但 402 行还挂在客户没答的口径上，
     // 把它当成绩念出去，客户第一句就是「你判得不对」。
     document.getElementById("kpi-rows").innerHTML = `${rowsConfirmed}<small> 行</small>`;
+    // 上一行是结论（还有多少行悬着），下一行是分布（每道判据各多少行）。
+    // 「口径」两个字不进首屏：C13a 把工程术语挡在目录以上，客户不需要在数字卡上学这个词。
+    const rowsDetail = parts.map((p) => `${CHECK_SHORT[p.id]} ${p.value}`).join(" · ");
     document.getElementById("kpi-rows-note").innerHTML = rowsPending
-      ? `另有 ${rowsPending} 行在等客户回答（` + parts.filter((p) => p.assumed)
-          .map((p) => `${CHECK_SHORT[p.id]} ${p.value}`).join(" · ") + "）"
-      : `口径都已登记 · ` + parts.map((p) => `${CHECK_SHORT[p.id]} ${p.value}`).join(" · ");
+      ? `<span>另有 ${rowsPending} 行等客户回一句话</span>`
+        + `<span class="n2">全部 ${rowsTotal} 行：${rowsDetail}</span>`
+      : `<span>全都定下来了</span><span class="n2">共 ${rowsTotal} 行：${rowsDetail}</span>`;
     drawRing(parts);
 
     // 「卡在客户一句话上」几道题：只数 assumed 且进行 KPI 的判据。
@@ -500,9 +518,10 @@ async function load() {
     const askRows = Object.keys(CHECK_NAME)
       .filter((id) => latest[id] && assumedOf(id) && latest[id].row_kpi);
     document.getElementById("kpi-ask").innerHTML = `${askRows.length}<small> 道题</small>`;
-    document.getElementById("kpi-ask-note").textContent = askRows.length
-      ? `答完这 ${askRows.length} 题，${rowsPending} 行才有结论`
-      : "没有待客户确认的口径";
+    document.getElementById("kpi-ask-note").innerHTML = askRows.length
+      ? `<span>答完这 ${askRows.length} 题，${rowsPending} 行才有结论</span>`
+        + `<span class="n2">题在下面，每题都写了答完会怎样</span>`
+      : `<span>没有待客户确认的规矩</span><span class="n2">判据都在按已定的规矩跑</span>`;
     document.getElementById("kpi-ask-card").className = "kpi" + (askRows.length ? " amber" : "");
     // 题面与「答完会怎样」都从 check_rules.json 的 ask 取，页面不再抄一份文案
     const asked = askRows.filter((id) => latest[id].rule_ask);
@@ -558,8 +577,9 @@ async function load() {
     const extCat = catalog.filter((c) => c.scope === "external");
     const hit = clientCat.filter((c) => (sampleOf(c).n || 0) > 0);
     document.getElementById("kpi-cat").innerHTML = `${hit.length}<small> / ${clientCat.length} 类</small>`;
-    document.getElementById("kpi-cat-note").textContent =
-      `客户库登记 ${clientCat.length} · 无样本 ${clientCat.length - hit.length} · 外部自检 ${extCat.length}`;
+    document.getElementById("kpi-cat-note").innerHTML =
+      `<span>登记 ${clientCat.length} 类，今天命中 ${hit.length} 类</span>`
+      + `<span class="n2">无样本 ${clientCat.length - hit.length} · 外部自检 ${extCat.length}</span>`;
     document.getElementById("kpi-cat-card").className = "kpi" + (hit.length ? " red" : "");
     document.getElementById("cat-sum").textContent =
       `客户库登记 ${clientCat.length} 类 · 今日命中 ${hit.length} 类 · 无样本 ${clientCat.length - hit.length} 类` +
@@ -604,9 +624,18 @@ async function load() {
     // 这卡片答的是「页面上的数字是现在的吗」，所以先报扫描，再报判据
     document.getElementById("kpi-runs").innerHTML =
       sweep ? age(sweep.hours_since) : "从未";
-    document.getElementById("kpi-runs-note").textContent =
-      `判据 ${onlyChecks.length} · 静默 ${silent} · 复跑 `
-      + (newest ? `${Math.max(0, Math.round(newest.minutes_since))} 分钟前` : "—");
+    document.getElementById("kpi-runs-note").innerHTML =
+      `<span>判据 ${onlyChecks.length} 道，静默 ${silent} 道</span>`
+      + `<span class="n2">最近复跑 `
+      + (newest ? `${Math.max(0, Math.round(newest.minutes_since))} 分钟前` : "—")
+      + `</span>`;
+    // 静默阈值由接口下发（/v1/obs/runs 的 threshold_hours），页面不写死：
+    // 写死了换一套环境就不准，而这条阈值决定「什么算没在跑」。
+    const runThr = document.getElementById("kpi-runs-thr");
+    if (runs.threshold_hours) {
+      runThr.textContent = `超过 ${runs.threshold_hours}h 未跑即静默`;
+      runThr.hidden = false;
+    }
 
     // 扫描自己超过阈值没跑：不能只是数字变旧，要红出来，并说清怎么恢复
     const banner = document.getElementById("stale-banner");
@@ -625,18 +654,29 @@ async function load() {
     const openRm = rms.items.filter((r) => r.state !== "closed");
     const overdue = openRm.filter((r) => r.due_on && new Date(r.due_on) < new Date()).length;
     document.getElementById("kpi-rm").innerHTML = `${openRm.length}<small> 张</small>`;
-    document.getElementById("kpi-rm-note").textContent =
-      `逾期 ${overdue} · 覆盖 ${openRm.reduce((s, r) => s + Number(r.violation_count || 0), 0)} 行`;
+    document.getElementById("kpi-rm-note").innerHTML =
+      `<span>${overdue ? `逾期 ${overdue} 张` : "没有逾期"}</span>`
+      + `<span class="n2">合计覆盖 `
+      + openRm.reduce((s, r) => s + Number(r.violation_count || 0), 0) + ` 行</span>`;
 
     document.getElementById("kpi-p95").innerHTML = `${obs.api.p95_ms}<small> ms</small>`;
     const topErr = (obs.api.errors_by_path || [])[0];
-    document.getElementById("kpi-p95-note").textContent =
-      `4xx/5xx ${obs.api.errors}${topErr ? " · 最多 " + topErr.path + " " + topErr.n : ""}`;
+    document.getElementById("kpi-p95-note").innerHTML =
+      `<span>4xx/5xx ${obs.api.errors} 次</span>`
+      + `<span class="n2">窗口 ${obs.api.window} 次`
+      + (topErr ? ` · 最多 ${topErr.path} ${topErr.n}` : "") + `</span>`;
 
     const stale = obs.freshness.stale.length, future = obs.freshness.future.length;
     document.getElementById("kpi-fresh").innerHTML = `${stale}<small> 陈旧</small>`;
-    document.getElementById("kpi-fresh-note").textContent =
-      `未来时间 ${future} · 阈值 ${obs.freshness.threshold_hours}h`;
+    document.getElementById("kpi-fresh-note").innerHTML =
+      `<span>${future ? `未来时间 ${future} 张` : "没有未来时间"}</span>`
+      + `<span class="n2">陈旧 ${stale} 张</span>`;
+    // 这条阈值由接口下发（obs.freshness.threshold_hours），不在页面写死
+    const freshThr = document.getElementById("kpi-fresh-thr");
+    if (obs.freshness.threshold_hours) {
+      freshThr.textContent = `阈值 ${obs.freshness.threshold_hours}h`;
+      freshThr.hidden = false;
+    }
 
     const body = document.getElementById("events");
     body.innerHTML = alive.map((a) => `<tr>
@@ -833,11 +873,11 @@ async function loadTrace(runId) {
       const color = e.event === "tool" ? (e.ok === false ? "#a32b2b" : "#1c6b7a") : "#5b4a9e";
       return `<span style="width:${Math.max(0.8, (ms / total) * 100)}%;background:${color}"
         title="${esc(label(e))} · ${ms} ms · 起点 @${e.t} ms"></span>`;
-    }).join("") || `<span style="width:100%;background:#e6e9e7" title="这份轨迹没有带耗时的步骤"></span>`;
+    }).join("") || `<span style="width:100%;background:#e6e6e9" title="这份轨迹没有带耗时的步骤"></span>`;
     note.innerHTML =
       `<span class="k" style="background:#5b4a9e"></span>模型 ${fmt(s.plan_ms)}`
       + ` · <span class="k" style="background:#1c6b7a"></span>工具 ${fmt(s.tool_ms)}`
-      + ` · <span class="k" style="background:#e6e9e7"></span>未计 ${fmt(s.idle_ms)}`
+      + ` · <span class="k" style="background:#e6e6e9"></span>未计 ${fmt(s.idle_ms)}`
       + ` · 共 ${fmt(s.elapsed_ms)} ms / ${steps.length} 步`
       // token 不能省：同一句「12 秒」在本地 7B 和云端旗舰上差两个数量级的钱
       + (s.tokens_total ? ` · token ${fmtTok(s.tokens_total)}` : "")

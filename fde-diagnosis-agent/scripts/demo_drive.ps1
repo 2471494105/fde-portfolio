@@ -7,7 +7,12 @@ param(
   [string]$ProjectRoot = 'E:\fde工程师学习指南\06_GitHub作品仓库\fde-diagnosis-agent',
   [string]$PageName = '视觉检测设备故障诊断 Agent',
   [int]$HoldSeconds = 6,
-  [int]$LastHoldSeconds = 15
+  [int]$LastHoldSeconds = 15,
+  # 单幕等 run_end 的上限。原来的 45 s 是 2026-11-20 按 18.6 s 一幕定的，
+  # 12-08 实测第一幕（CX-101 全量四轴查询）跑到 64.2 s，45 s 会在模型还在跑时
+  # 就去做「滚到结论」，取景拿到的是空（结论落点 y=-1），片子前两分钟只有时间线。
+  # 失效条件：模型换成更慢的档位、或 query 变宽（更多分组维度）时还要再抬。
+  [int]$ActTimeout = 120
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,7 +97,7 @@ function Do-Act([string]$text, [int]$holdSec) {
   (Get-InputBox).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text)
   Start-Sleep -Milliseconds 600
   (Get-Btn '诊断').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-  $done = Wait-RunEnd $prev 45
+  $done = Wait-RunEnd $prev $ActTimeout
   Start-Sleep -Milliseconds 800
   $y = Frame-Conclusion
   Write-Output ('[act] ' + $text.Substring(0, [math]::Min(16, $text.Length)) + ' | run=' + $done + ' | 结论落点 y=' + $y)

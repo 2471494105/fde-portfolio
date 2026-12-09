@@ -50,7 +50,7 @@ python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 �
 **评测 — 当前基线**（`eval/report_20261204_2241_544e74b.json` 就在仓库里：`.gitignore` 会挡 `eval/report_*.json`，但对这一份开了例外，**点得开**；其余历史报告按 `eval/报告状态.md` 的登记在本机取）
 
 > 这张表属于**当前代码**（`code_hash=c557f18d43fc` / `grader_hash=2aec75747350` /
-> `cases_hash=9e65f9634650`；报告 meta 记的 commit 是 `544e74b`，当前 HEAD 是 `7726ce0`——中间 27 个提交只动 UI / docs / demo / CI，`code_hash` 一格没动，所以这份报告仍与现在的代码同代）。
+> `cases_hash=9e65f9634650`；报告 meta 记的 commit 是 `544e74b`，HEAD 已比它晚 33 个提交（`git rev-list --count 544e74b..HEAD`，数到这次首页重写为止）——中间只动界面静态页 / docs / eval 标注 / demo / CI / README，`code_hash` 一格没动，所以这份报告仍与现在的代码同代）。
 > **同一套指纹有两份报告**：`report_20261204_2216_412ffe4.json`（382.1 s、322/331）与
 > 本份（340.1 s、320/329），两份都是 27/27；差的是引用成色与设备事实条数，属采样波动，
 > 不是代码变化。

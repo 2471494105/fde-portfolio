@@ -12,9 +12,9 @@
 
 三个 tag 讲的是同一条线：`v1.0.2`（12-05）封的是**可复现性**——CI 十个作业在干净 runner 上首次全绿（run `47376375569`），代码与判据一个字没动；`v1.1.0`（12-07）把五个页面（诊断台 + `mock-mes` 四个）收敛成一套浅色刻度，逐页过 Lighthouse，可访问性、最佳实践、SEO 三项修到 100，并给打印补了样式；`v1.1.1` 是它的**证据对现代**——两条 demo 轨迹重录到当前指纹（`303d9ce · code_hash c557f18d43fc`），并把「演示库 `fde_rag` 是 A线 / 1号工位、评测库 `fde_sandbox` 是 3号线 / 1-3号工位」这处口径差写进文档，免得被读成模型编造。
 
-**v1.1.0 与 v1.1.1 都没有动 `app/` 一行**：`code_hash` 至今仍是 `c557f18d43fc`，和 12-04 那份基线报告同一代。所以下面「核心数字」表不需要重跑就仍然成立——这两版变的只有界面与证据包。
+**v1.1.0 与 v1.1.1 都没有动 `code_hash` 覆盖的那批 Python**（这两版动的是 `app/web/static/` 下的静态页，不在指纹范围内）：`code_hash` 至今仍是 `c557f18d43fc`，和 12-04 那份基线报告同一代。所以下面「核心数字」表不需要重跑就仍然成立——这两版变的只有界面与证据包。
 
-`main` 在 `v1.1.1` 之后又前进两个提交、未发版：`16a01ca`（落档 12-08 10:36 那次数据自查）、`7726ce0`（演示驱动的 `run_end` 等待上限从写死 45 s 改成参数 `-ActTimeout`，默认 120 s）。两个都不在行为轴里。
+`main` 在 `v1.1.1` 之后又前进 8 个提交、未发版（`git rev-list --count v1.1.1..HEAD`）：`16a01ca`（落档 12-08 10:36 那次数据自查）、`7726ce0`（演示驱动的 `run_end` 等待上限从写死 45 s 改成参数 `-ActTimeout`，默认 120 s），以及之后几笔只动 README 与截图的文档提交。都不在行为轴里。
 
 关于 v1.0.2 那次封盘修了什么，仍然值得看：它修的是「本机有、runner 上没有」这类静默差异——缺件要说缺件（判据缺源退 3 明确拒判）、跑不了要说跑不了、判红了才是判红。三者混成一种，事后就再也分不出来。四条根因与两个设计取舍在 `fde-diagnosis-agent/docs/20261205_27_本代封盘：CI十作业全绿与它不证明什么.md`（DOC-144）。
 
@@ -24,7 +24,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 2026-12-04 基线（`fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json`，27 条用例单次全量串行，deepseek-flash；`temperature=0` 写死在 `app/graph/nodes.py`，报告本身不记这个字段）
 
-> 这一组数字属于**当前工作区**：判据锚定规范落地（DOC-142）之后跑的全量（`code_hash c557f18d43fc` / `grader_hash 2aec75747350` / `cases_hash 9e65f9634650`）。**报告 meta 记的 commit 是 `544e74b`，当前 HEAD 是 `7726ce0`**——两者之间隔了 27 个提交（UI 收敛、docs、demo 重录、CI 收口），都只碰 UI、docs、eval、demo 与 `data/mapping/check_rules.json`，**`app/` 与 `eval/` 判据一个字没动**，所以这份报告仍与现在的代码同代。判断一份报告能不能横比，看四根轴，不看 commit 是否相同。
+> 这一组数字属于**当前工作区**：判据锚定规范落地（DOC-142）之后跑的全量（`code_hash c557f18d43fc` / `grader_hash 2aec75747350` / `cases_hash 9e65f9634650`）。**报告 meta 记的 commit 是 `544e74b`，HEAD 已比它晚 33 个提交**（`git rev-list --count 544e74b..HEAD`，数到这次首页重写为止）——中间是界面收敛、docs、demo 重录、CI 收口与首页重写，碰的是 `app/web/static/` 下的静态页、docs、eval 的标注、demo、`data/mapping/check_rules.json` 和 README；**`code_hash` 覆盖的那批 Python（`app/graph/` 下的 nodes / prompts / policy / io / compose / claims 等）与判据一个字没动**，所以这份报告仍与现在的代码同代。判断一份报告能不能横比，看四根轴，不看 commit 是否相同。
 
 | 指标 | 结果 |
 |---|---|

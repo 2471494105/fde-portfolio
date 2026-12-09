@@ -24,7 +24,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 2026-12-04 基线（`fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json`，27 条用例单次全量串行，deepseek-flash；`temperature=0` 写死在 `app/graph/nodes.py`，报告本身不记这个字段）
 
-> 这一组数字属于**当前工作区**：判据锚定规范落地（DOC-142）之后跑的全量（`code_hash c557f18d43fc` / `grader_hash 2aec75747350` / `cases_hash 9e65f9634650`）。**报告 meta 记的 commit 是 `544e74b`，HEAD 已比它晚 33 个提交**（`git rev-list --count 544e74b..HEAD`，数到这次首页重写为止）——中间是界面收敛、docs、demo 重录、CI 收口与首页重写，碰的是 `app/web/static/` 下的静态页、docs、eval 的标注、demo、`data/mapping/check_rules.json` 和 README；**`code_hash` 覆盖的那批 Python（`app/graph/` 下的 nodes / prompts / policy / io / compose / claims 等）与判据一个字没动**，所以这份报告仍与现在的代码同代。判断一份报告能不能横比，看四根轴，不看 commit 是否相同。
+> 这一组数字属于**当前工作区**：判据锚定规范落地（DOC-142）之后跑的全量（`code_hash c557f18d43fc` / `grader_hash 2aec75747350` / `cases_hash 9e65f9634650`）。**报告 meta 记的 commit 是 `544e74b`，HEAD 已比它晚三十余个提交**（`git rev-list --count 544e74b..HEAD`；这句话写下时是 33，之后每笔只动文档的提交会 +1）——中间是界面收敛、docs、demo 重录、CI 收口与首页重写，碰的是 `app/web/static/` 下的静态页、docs、eval 的标注、demo、`data/mapping/check_rules.json` 和 README；**`code_hash` 覆盖的那批 Python（`app/graph/` 下的 nodes / prompts / policy / io / compose / claims 等）与判据一个字没动**，所以这份报告仍与现在的代码同代。判断一份报告能不能横比，看四根轴，不看 commit 是否相同。
 
 | 指标 | 结果 |
 |---|---|
@@ -97,7 +97,17 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 ### 五个页面
 
-诊断台在 `fde-diagnosis-agent/app/web/static/index.html`（单页：输入、实时轨迹、结论、历史运行），`mock-mes/api/static/` 下四页（控制台、数据问题、现场 demo、索引）。v1.1.0 把它们从四套各自为政的皮肤收敛成一套浅色刻度：中性灰去掉绿调、主按钮转近黑、圆角收成三档，运行状态用一个小圆点加文字（`.dot`，7px）而不是大色块；五个页面都补了打印样式，打印出来就是一份可归档的记录。
+诊断台在 `fde-diagnosis-agent/app/web/static/index.html`（单页：输入、实时轨迹、结论、历史运行），`mock-mes/api/static/` 下四页（中控台、数据问题、现场 demo、索引）。
+
+![诊断台首页：一句话提问、六个快捷标签、30 条历史运行](fde-diagnosis-agent/docs/项目介绍素材/诊断台.png)
+
+上图是诊断台首页。值得看历史列表那三列：**同一个问句「CX-101 误判率有点高」在不同时间用了 1 次、2 次、3 次工具**，耗时 4.3 s 到 64.2 s，token 从 14 942 到 31 790——这不是随机抖动，是模型每次自己决定查到哪一步算够。写死流程的 Agent 不会出现这种分布。
+
+![中控台：今天有几件事要人动手、真错了多少行、还有几道题在等客户回答](fde-diagnosis-agent/docs/项目介绍素材/中控台.png)
+
+上图是 `mock-mes` 的中控台，只回答三件事：**7 条没人接的事、5 行真错了、2 道题卡在客户一句话上**。三个数都能点开看明细，并且刻意把三种红分开：字段级的「362 行待确认」（工单和缺陷记录没说清是哪个工位）、断言真的失败（5 行值域/时间越界）、必须客户拍板的定义冲突（工位编码到底是不是「产线+工位」全码）。页面末尾自己写明：客户回答之前，「这 402 行不算客户数据错，只能算我们的推断还没落地」。
+
+v1.1.0 把五页从四套各自为政的皮肤收敛成一套浅色刻度：中性灰去掉绿调、主按钮转近黑、圆角收成三档，运行状态用一个小圆点加文字（`.dot`，7px）而不是大色块；五个页面都补了打印样式，打印出来就是一份可归档的记录。
 
 Lighthouse 那组数字来自 `52fa052` 的实测（Chrome for Testing 158，desktop）：五页的 a11y / best-practices / SEO 都到 100，console 的 CLS 从 0.799 压到 0.02，原因不是骨架高度而是问句区初始 `hidden` 在展开时把整页下推——反证实验（把骨架压成 1 条灰条，CLS 反而升到 0.395）确认了方向。
 

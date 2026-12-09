@@ -97,7 +97,9 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 ### 五个页面
 
-诊断台在 `fde-diagnosis-agent/app/web/static/index.html`（单页：输入、实时轨迹、结论、历史运行），`mock-mes/api/static/` 下四页（控制台、数据问题、现场 demo、索引）。v1.1.0 把它们收敛到同一套刻度：中性灰、圆角三档、状态用「点 + 文字」而不是色块，并补了打印样式——判据运行页打印出来就是一份可归档的验收报告。
+诊断台在 `fde-diagnosis-agent/app/web/static/index.html`（单页：输入、实时轨迹、结论、历史运行），`mock-mes/api/static/` 下四页（控制台、数据问题、现场 demo、索引）。v1.1.0 把它们从四套各自为政的皮肤收敛成一套浅色刻度：中性灰去掉绿调、主按钮转近黑、圆角收成三档，运行状态用一个小圆点加文字（`.dot`，7px）而不是大色块；五个页面都补了打印样式，打印出来就是一份可归档的记录。
+
+Lighthouse 那组数字来自 `52fa052` 的实测（Chrome for Testing 158，desktop）：五页的 a11y / best-practices / SEO 都到 100，console 的 CLS 从 0.799 压到 0.02，原因不是骨架高度而是问句区初始 `hidden` 在展开时把整页下推——反证实验（把骨架压成 1 条灰条，CLS 反而升到 0.395）确认了方向。
 
 ## 目录
 

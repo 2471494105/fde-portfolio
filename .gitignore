@@ -131,9 +131,13 @@ fde-diagnosis-agent/mock_qms/backups/
 # 生成方法见 deploy/README.md 第三节（在有网的同架构 Linux 上 pip download）。
 fde-diagnosis-agent/deploy/wheels/
 
-# 演示录屏：视频体积大且每次都要重录，本地产物不入库（2026-11-20 定）
-fde-diagnosis-agent/docs/demo_recordings/
-fde-diagnosis-agent/docs/demo_recordings/*.mp4.log
+# 演示录屏：视频体积大且每次都要重录，本地产物默认不入库（2026-11-20 定）
+# 例外（2026-12-09）：首页需要一个"不装环境也能看"的入口，只放行 12-08 这一次
+# 录屏及其 ffmpeg 日志；11-20 那次是旧 UI，放进来会让人以为现在长那样，不放。
+# 注意忽略对象要写成 `目录/*`——忽略整个目录后，git 不会再进目录里看 `!` 例外。
+fde-diagnosis-agent/docs/demo_recordings/*
+!fde-diagnosis-agent/docs/demo_recordings/demo_20261208_140512.mp4
+!fde-diagnosis-agent/docs/demo_recordings/demo_20261208_140512.mp4.log
 
 # 仓库维护笔记与脚手架模板：本地保留，不进公开仓库（2026-11-20）
 _项目README模板.md

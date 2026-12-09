@@ -1,0 +1,502 @@
+ffmpeg version 9.0.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers
+  built with gcc 16.2.0 (Rev3, Built by MSYS2 project)
+  configuration: --enable-gpl --enable-version3 --enable-static --disable-w32threads --disable-autodetect --enable-cairo --enable-fontconfig --enable-iconv --enable-gnutls --enable-lcms2 --enable-libxml2 --enable-gmp --enable-bzlib --enable-lzma --enable-libsnappy --enable-zlib --enable-librist --enable-libsrt --enable-libssh --enable-libzmq --enable-avisynth --enable-libbluray --enable-libcaca --enable-libdvdnav --enable-libdvdread --enable-sdl2 --enable-libaribb24 --enable-libaribcaption --enable-libdav1d --enable-libdavs2 --enable-libopenjpeg --enable-libquirc --enable-libuavs3d --enable-libxevd --enable-libzvbi --enable-liboapv --enable-libqrencode --enable-librav1e --enable-libsvtav1 --enable-libvvenc --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxavs2 --enable-libxeve --enable-libxvid --enable-libaom --enable-libjxl --enable-libsvtjpegxs --enable-libvpx --enable-mediafoundation --enable-libass --enable-frei0r --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-liblensfun --enable-libvidstab --enable-libvmaf --enable-libzimg --enable-amf --enable-cuda-llvm --enable-cuvid --enable-dxva2 --enable-d3d11va --enable-d3d12va --enable-ffnvcodec --enable-libvpl --enable-nvdec --enable-nvenc --enable-vaapi --enable-vulkan --enable-libplacebo --enable-opencl --enable-libcdio --enable-openal --enable-libgme --enable-libmodplug --enable-libopenmpt --enable-libopencore-amrwb --enable-libmp3lame --enable-libshine --enable-libtheora --enable-libtwolame --enable-libvo-amrwbenc --enable-libcodec2 --enable-libilbc --enable-libgsm --enable-liblc3 --enable-libopencore-amrnb --enable-libopus --enable-libspeex --enable-libvorbis --enable-ladspa --enable-libbs2b --enable-libflite --enable-libmysofa --enable-librubberband --enable-libsoxr --enable-chromaprint --enable-whisper
+  libavutil      61.  1.102 / 61.  1.102
+  libavcodec     63.  1.102 / 63.  1.102
+  libavformat    63.  1.102 / 63.  1.102
+  libavdevice    63.  1.102 / 63.  1.102
+  libavfilter    12.  1.102 / 12.  1.102
+  libswscale     10.  1.102 / 10.  1.102
+  libswresample   7.  1.102 /  7.  1.102
+[in#0 @ 0000026887500dc0] Capturing whole desktop as 3840x1080x32 at (-1920,0)
+[in#0/gdigrab @ 0000026887500dc0] Stream #0: not enough frames to estimate rate; consider increasing probesize
+Input #0, gdigrab, from 'desktop':
+  Duration: N/A, start: 1796709918.932104, bitrate: 2654216 kb/s
+  Stream #0:0: Video: bmp, bgra, 3840x1080, 2654216 kb/s, 20 fps, 1000k tbr, 1000k tbn, start 1796709918.932104
+Stream mapping:
+  Stream #0:0 -> #0:0 (bmp (native) -> h264 (libx264))
+Press [q] to stop, [?] for help
+[libx264 @ 000002688900ad40] using cpu capabilities: MMX2 SSE2Fast SSSE3 SSE4.2 AVX FMA3 BMI2 AVX2
+[libx264 @ 000002688900ad40] profile High, level 4.0, 4:2:0, 8-bit
+[libx264 @ 000002688900ad40] 264 - core 165 r3223 0480cb0 - H.264/MPEG-4 AVC codec - Copyleft 2003-2025 - http://www.videolan.org/x264.html - options: cabac=1 ref=1 deblock=1:0:0 analyse=0x3:0x113 me=hex subme=2 psy=1 psy_rd=1.00:0.00 mixed_ref=0 me_range=16 chroma_me=1 trellis=0 8x8dct=1 cqm=0 deadzone=21,11 fast_pskip=1 chroma_qp_offset=0 threads=24 lookahead_threads=8 sliced_threads=0 nr=0 decimate=1 interlaced=0 bluray_compat=0 constrained_intra=0 bframes=3 b_pyramid=2 b_adapt=1 b_bias=0 direct=1 weightb=1 open_gop=0 weightp=1 keyint=250 keyint_min=20 scenecut=40 intra_refresh=0 rc_lookahead=10 rc=crf mbtree=1 crf=23.0 qcomp=0.60 qpmin=0 qpmax=69 qpstep=4 ip_ratio=1.40 aq=1:1.00
+Output #0, mp4, to 'E:\fde宸ョ▼甯堝涔犳寚鍗梊06_GitHub浣滃搧浠撳簱\fde-diagnosis-agent\docs\demo_recordings\demo_20261208_140512.mp4':
+  Metadata:
+    encoder         : Lavf63.1.102
+  Stream #0:0: Video: h264 (avc1 / 0x31637661), yuv420p(tv, progressive), 1920x1080, q=2-31, 20 fps, 10240 tbn
+    Metadata:
+      encoder         : Lavc63.1.102 libx264
+    Side data:
+      CPB properties: bitrate max/min/avg: 0/0/0 buffer size: 0 vbv_delay: N/A
+frame=    0 fps=0.0 q=0.0 size=       0KiB time=N/A bitrate=N/A speed=N/A elapsed=0:00:00.51    
+frame=    0 fps=0.0 q=0.0 size=       0KiB time=N/A bitrate=N/A speed=N/A elapsed=0:00:01.03    
+frame=    0 fps=0.0 q=0.0 size=       0KiB time=N/A bitrate=N/A speed=N/A elapsed=0:00:01.54    
+frame=    4 fps=1.9 q=28.0 size=       0KiB time=00:00:00.05 bitrate=   7.7kbits/s speed=0.0243x elapsed=0:00:02.05    
+frame=   14 fps=5.4 q=28.0 size=       0KiB time=00:00:00.55 bitrate=   0.7kbits/s speed=0.213x elapsed=0:00:02.58    
+frame=   24 fps=7.8 q=28.0 size=       0KiB time=00:00:01.05 bitrate=   0.4kbits/s speed=0.339x elapsed=0:00:03.09    
+frame=   35 fps=9.7 q=28.0 size=       0KiB time=00:00:01.60 bitrate=   0.2kbits/s speed=0.444x elapsed=0:00:03.60    
+frame=   45 fps= 11 q=28.0 size=       0KiB time=00:00:02.10 bitrate=   0.2kbits/s speed=0.509x elapsed=0:00:04.12    
+frame=   55 fps= 12 q=28.0 size=       0KiB time=00:00:02.60 bitrate=   0.1kbits/s speed=0.561x elapsed=0:00:04.63    
+frame=   66 fps= 13 q=28.0 size=       0KiB time=00:00:03.15 bitrate=   0.1kbits/s speed=0.61x elapsed=0:00:05.16    
+frame=   76 fps= 13 q=28.0 size=       0KiB time=00:00:03.65 bitrate=   0.1kbits/s speed=0.643x elapsed=0:00:05.67    
+frame=   86 fps= 14 q=28.0 size=       0KiB time=00:00:04.15 bitrate=   0.1kbits/s speed=0.671x elapsed=0:00:06.18    
+frame=   97 fps= 14 q=28.0 size=       0KiB time=00:00:04.70 bitrate=   0.1kbits/s speed=0.701x elapsed=0:00:06.70    
+frame=  107 fps= 15 q=28.0 size=       0KiB time=00:00:05.20 bitrate=   0.1kbits/s speed=0.72x elapsed=0:00:07.21    
+frame=  117 fps= 15 q=28.0 size=       0KiB time=00:00:05.70 bitrate=   0.1kbits/s speed=0.737x elapsed=0:00:07.72    
+frame=  127 fps= 15 q=28.0 size=       0KiB time=00:00:06.20 bitrate=   0.1kbits/s speed=0.752x elapsed=0:00:08.24    
+frame=  138 fps= 16 q=28.0 size=       0KiB time=00:00:06.75 bitrate=   0.1kbits/s speed=0.77x elapsed=0:00:08.77    
+frame=  148 fps= 16 q=28.0 size=       0KiB time=00:00:07.25 bitrate=   0.1kbits/s speed=0.781x elapsed=0:00:09.28    
+frame=  158 fps= 16 q=28.0 size=       0KiB time=00:00:07.75 bitrate=   0.0kbits/s speed=0.791x elapsed=0:00:09.79    
+frame=  169 fps= 16 q=28.0 size=       0KiB time=00:00:08.30 bitrate=   0.0kbits/s speed=0.805x elapsed=0:00:10.31    
+frame=  179 fps= 17 q=28.0 size=       0KiB time=00:00:08.80 bitrate=   0.0kbits/s speed=0.813x elapsed=0:00:10.82    
+frame=  189 fps= 17 q=28.0 size=       0KiB time=00:00:09.30 bitrate=   0.0kbits/s speed=0.82x elapsed=0:00:11.33    
+frame=  200 fps= 17 q=28.0 size=       0KiB time=00:00:09.85 bitrate=   0.0kbits/s speed=0.831x elapsed=0:00:11.85    
+frame=  210 fps= 17 q=28.0 size=       0KiB time=00:00:10.35 bitrate=   0.0kbits/s speed=0.837x elapsed=0:00:12.37    
+frame=  220 fps= 17 q=28.0 size=     256KiB time=00:00:10.85 bitrate= 193.3kbits/s speed=0.842x elapsed=0:00:12.88    
+frame=  231 fps= 17 q=28.0 size=     256KiB time=00:00:11.40 bitrate= 184.0kbits/s speed=0.85x elapsed=0:00:13.41    
+frame=  241 fps= 17 q=28.0 size=     256KiB time=00:00:11.90 bitrate= 176.3kbits/s speed=0.855x elapsed=0:00:13.92    
+frame=  251 fps= 17 q=28.0 size=     256KiB time=00:00:12.40 bitrate= 169.2kbits/s speed=0.859x elapsed=0:00:14.43    
+frame=  261 fps= 17 q=28.0 size=     256KiB time=00:00:12.90 bitrate= 162.6kbits/s speed=0.863x elapsed=0:00:14.95    
+frame=  272 fps= 18 q=28.0 size=     256KiB time=00:00:13.45 bitrate= 156.0kbits/s speed=0.87x elapsed=0:00:15.46    
+frame=  282 fps= 18 q=28.0 size=     256KiB time=00:00:13.95 bitrate= 150.4kbits/s speed=0.873x elapsed=0:00:15.98    
+frame=  293 fps= 18 q=28.0 size=     256KiB time=00:00:14.45 bitrate= 145.2kbits/s speed=0.876x elapsed=0:00:16.49    
+frame=  303 fps= 18 q=28.0 size=     256KiB time=00:00:15.00 bitrate= 139.8kbits/s speed=0.881x elapsed=0:00:17.01    
+frame=  311 fps= 18 q=28.0 size=     256KiB time=00:00:15.40 bitrate= 136.2kbits/s dup=0 drop=1 speed=0.879x elapsed=0:00:17.52    
+frame=  321 fps= 18 q=28.0 size=     256KiB time=00:00:15.90 bitrate= 131.9kbits/s dup=0 drop=1 speed=0.881x elapsed=0:00:18.04    
+frame=  332 fps= 18 q=28.0 size=     256KiB time=00:00:16.45 bitrate= 127.5kbits/s dup=0 drop=1 speed=0.886x elapsed=0:00:18.56    
+frame=  342 fps= 18 q=28.0 size=     256KiB time=00:00:16.95 bitrate= 123.7kbits/s dup=0 drop=1 speed=0.888x elapsed=0:00:19.08    
+frame=  353 fps= 18 q=28.0 size=     256KiB time=00:00:17.60 bitrate= 119.2kbits/s dup=0 drop=1 speed=0.898x elapsed=0:00:19.59    
+frame=  363 fps= 18 q=28.0 size=     256KiB time=00:00:18.10 bitrate= 115.9kbits/s dup=0 drop=1 speed= 0.9x elapsed=0:00:20.10    
+frame=  373 fps= 18 q=28.0 size=     256KiB time=00:00:18.60 bitrate= 112.8kbits/s dup=0 drop=1 speed=0.902x elapsed=0:00:20.63    
+frame=  383 fps= 18 q=28.0 size=     256KiB time=00:00:19.10 bitrate= 109.8kbits/s dup=0 drop=1 speed=0.904x elapsed=0:00:21.13    
+frame=  394 fps= 18 q=28.0 size=     256KiB time=00:00:19.65 bitrate= 106.7kbits/s dup=0 drop=1 speed=0.908x elapsed=0:00:21.65    
+frame=  404 fps= 18 q=28.0 size=     512KiB time=00:00:20.15 bitrate= 208.2kbits/s dup=0 drop=1 speed=0.909x elapsed=0:00:22.16    
+frame=  414 fps= 18 q=28.0 size=     512KiB time=00:00:20.65 bitrate= 203.1kbits/s dup=0 drop=1 speed=0.91x elapsed=0:00:22.68    
+frame=  425 fps= 18 q=28.0 size=     512KiB time=00:00:21.20 bitrate= 197.9kbits/s dup=0 drop=1 speed=0.914x elapsed=0:00:23.20    
+frame=  435 fps= 18 q=28.0 size=     512KiB time=00:00:21.70 bitrate= 193.3kbits/s dup=0 drop=1 speed=0.915x elapsed=0:00:23.71    
+frame=  445 fps= 18 q=28.0 size=     512KiB time=00:00:22.20 bitrate= 188.9kbits/s dup=0 drop=1 speed=0.916x elapsed=0:00:24.23    
+frame=  455 fps= 18 q=28.0 size=     512KiB time=00:00:22.70 bitrate= 184.8kbits/s dup=0 drop=1 speed=0.917x elapsed=0:00:24.75    
+frame=  465 fps= 18 q=28.0 size=     512KiB time=00:00:23.20 bitrate= 180.8kbits/s dup=0 drop=1 speed=0.919x elapsed=0:00:25.25    
+frame=  476 fps= 18 q=28.0 size=     512KiB time=00:00:23.75 bitrate= 176.6kbits/s dup=0 drop=1 speed=0.921x elapsed=0:00:25.78    
+frame=  487 fps= 19 q=28.0 size=     512KiB time=00:00:24.30 bitrate= 172.6kbits/s dup=0 drop=1 speed=0.924x elapsed=0:00:26.29    
+frame=  497 fps= 19 q=28.0 size=     512KiB time=00:00:24.80 bitrate= 169.1kbits/s dup=0 drop=1 speed=0.925x elapsed=0:00:26.81    
+frame=  507 fps= 19 q=25.0 size=     512KiB time=00:00:25.30 bitrate= 165.8kbits/s dup=0 drop=1 speed=0.926x elapsed=0:00:27.32    
+frame=  517 fps= 19 q=28.0 size=     512KiB time=00:00:25.80 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.927x elapsed=0:00:27.83    
+frame=  528 fps= 19 q=28.0 size=     512KiB time=00:00:26.35 bitrate= 159.2kbits/s dup=0 drop=1 speed=0.929x elapsed=0:00:28.36    
+frame=  538 fps= 19 q=28.0 size=     768KiB time=00:00:26.85 bitrate= 234.3kbits/s dup=0 drop=1 speed=0.93x elapsed=0:00:28.87    
+frame=  548 fps= 19 q=28.0 size=     768KiB time=00:00:27.35 bitrate= 230.0kbits/s dup=0 drop=1 speed=0.931x elapsed=0:00:29.38    
+frame=  559 fps= 19 q=28.0 size=     768KiB time=00:00:27.90 bitrate= 225.5kbits/s dup=0 drop=1 speed=0.933x elapsed=0:00:29.90    
+frame=  569 fps= 19 q=28.0 size=     768KiB time=00:00:28.40 bitrate= 221.5kbits/s dup=0 drop=1 speed=0.934x elapsed=0:00:30.42    
+frame=  579 fps= 19 q=28.0 size=     768KiB time=00:00:28.90 bitrate= 217.7kbits/s dup=0 drop=1 speed=0.934x elapsed=0:00:30.93    
+frame=  589 fps= 19 q=28.0 size=     768KiB time=00:00:29.40 bitrate= 214.0kbits/s dup=0 drop=1 speed=0.935x elapsed=0:00:31.44    
+frame=  600 fps= 19 q=28.0 size=     768KiB time=00:00:29.95 bitrate= 210.1kbits/s dup=0 drop=1 speed=0.937x elapsed=0:00:31.96    
+frame=  610 fps= 19 q=28.0 size=     768KiB time=00:00:30.45 bitrate= 206.6kbits/s dup=0 drop=1 speed=0.937x elapsed=0:00:32.48    
+frame=  621 fps= 19 q=28.0 size=     768KiB time=00:00:31.00 bitrate= 203.0kbits/s dup=0 drop=1 speed=0.939x elapsed=0:00:32.99    
+frame=  631 fps= 19 q=28.0 size=     768KiB time=00:00:31.50 bitrate= 199.7kbits/s dup=0 drop=1 speed=0.94x elapsed=0:00:33.50    
+frame=  641 fps= 19 q=28.0 size=     768KiB time=00:00:32.00 bitrate= 196.6kbits/s dup=0 drop=1 speed=0.94x elapsed=0:00:34.03    
+frame=  652 fps= 19 q=28.0 size=     768KiB time=00:00:32.55 bitrate= 193.3kbits/s dup=0 drop=1 speed=0.942x elapsed=0:00:34.54    
+frame=  662 fps= 19 q=28.0 size=     768KiB time=00:00:33.05 bitrate= 190.4kbits/s dup=0 drop=1 speed=0.943x elapsed=0:00:35.06    
+frame=  672 fps= 19 q=28.0 size=     768KiB time=00:00:33.55 bitrate= 187.5kbits/s dup=0 drop=1 speed=0.943x elapsed=0:00:35.57    
+frame=  682 fps= 19 q=28.0 size=     768KiB time=00:00:34.05 bitrate= 184.8kbits/s dup=0 drop=1 speed=0.943x elapsed=0:00:36.08    
+frame=  693 fps= 19 q=28.0 size=     768KiB time=00:00:34.60 bitrate= 181.8kbits/s dup=0 drop=1 speed=0.945x elapsed=0:00:36.61    
+frame=  703 fps= 19 q=28.0 size=     768KiB time=00:00:35.10 bitrate= 179.3kbits/s dup=0 drop=1 speed=0.945x elapsed=0:00:37.12    
+frame=  713 fps= 19 q=28.0 size=     768KiB time=00:00:35.60 bitrate= 176.7kbits/s dup=0 drop=1 speed=0.946x elapsed=0:00:37.63    
+frame=  724 fps= 19 q=28.0 size=     768KiB time=00:00:36.15 bitrate= 174.0kbits/s dup=0 drop=1 speed=0.947x elapsed=0:00:38.15    
+frame=  734 fps= 19 q=28.0 size=     768KiB time=00:00:36.65 bitrate= 171.7kbits/s dup=0 drop=1 speed=0.948x elapsed=0:00:38.66    
+frame=  744 fps= 19 q=28.0 size=     768KiB time=00:00:37.15 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.948x elapsed=0:00:39.18    
+frame=  754 fps= 19 q=28.0 size=     768KiB time=00:00:37.65 bitrate= 167.1kbits/s dup=0 drop=1 speed=0.948x elapsed=0:00:39.70    
+frame=  765 fps= 19 q=28.0 size=     768KiB time=00:00:38.20 bitrate= 164.7kbits/s dup=0 drop=1 speed=0.95x elapsed=0:00:40.22    
+frame=  775 fps= 19 q=28.0 size=     768KiB time=00:00:38.70 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.95x elapsed=0:00:40.72    
+frame=  785 fps= 19 q=28.0 size=    1024KiB time=00:00:39.20 bitrate= 214.0kbits/s dup=0 drop=1 speed=0.95x elapsed=0:00:41.24    
+frame=  796 fps= 19 q=28.0 size=    1024KiB time=00:00:39.75 bitrate= 211.0kbits/s dup=0 drop=1 speed=0.952x elapsed=0:00:41.76    
+frame=  806 fps= 19 q=28.0 size=    1024KiB time=00:00:40.25 bitrate= 208.4kbits/s dup=0 drop=1 speed=0.952x elapsed=0:00:42.28    
+frame=  816 fps= 19 q=28.0 size=    1024KiB time=00:00:40.75 bitrate= 205.9kbits/s dup=0 drop=1 speed=0.952x elapsed=0:00:42.79    
+frame=  827 fps= 19 q=28.0 size=    1024KiB time=00:00:41.30 bitrate= 203.1kbits/s dup=0 drop=1 speed=0.954x elapsed=0:00:43.30    
+frame=  837 fps= 19 q=28.0 size=    1024KiB time=00:00:41.80 bitrate= 200.7kbits/s dup=0 drop=1 speed=0.954x elapsed=0:00:43.83    
+frame=  847 fps= 19 q=28.0 size=    1024KiB time=00:00:42.30 bitrate= 198.3kbits/s dup=0 drop=1 speed=0.954x elapsed=0:00:44.34    
+frame=  857 fps= 19 q=28.0 size=    1024KiB time=00:00:42.80 bitrate= 196.0kbits/s dup=0 drop=1 speed=0.954x elapsed=0:00:44.86    
+frame=  868 fps= 19 q=28.0 size=    1024KiB time=00:00:43.35 bitrate= 193.5kbits/s dup=0 drop=1 speed=0.955x elapsed=0:00:45.37    
+frame=  878 fps= 19 q=28.0 size=    1024KiB time=00:00:43.85 bitrate= 191.3kbits/s dup=0 drop=1 speed=0.956x elapsed=0:00:45.88    
+frame=  889 fps= 19 q=28.0 size=    1024KiB time=00:00:44.40 bitrate= 188.9kbits/s dup=0 drop=1 speed=0.957x elapsed=0:00:46.41    
+frame=  899 fps= 19 q=28.0 size=    1024KiB time=00:00:44.90 bitrate= 186.8kbits/s dup=0 drop=1 speed=0.957x elapsed=0:00:46.92    
+frame=  909 fps= 19 q=28.0 size=    1024KiB time=00:00:45.40 bitrate= 184.8kbits/s dup=0 drop=1 speed=0.957x elapsed=0:00:47.43    
+frame=  920 fps= 19 q=28.0 size=    1024KiB time=00:00:45.95 bitrate= 182.6kbits/s dup=0 drop=1 speed=0.958x elapsed=0:00:47.95    
+frame=  930 fps= 19 q=28.0 size=    1024KiB time=00:00:46.45 bitrate= 180.6kbits/s dup=0 drop=1 speed=0.958x elapsed=0:00:48.46    
+frame=  940 fps= 19 q=28.0 size=    1024KiB time=00:00:46.95 bitrate= 178.7kbits/s dup=0 drop=1 speed=0.959x elapsed=0:00:48.97    
+frame=  950 fps= 19 q=28.0 size=    1024KiB time=00:00:47.45 bitrate= 176.8kbits/s dup=0 drop=1 speed=0.959x elapsed=0:00:49.49    
+frame=  961 fps= 19 q=28.0 size=    1024KiB time=00:00:48.00 bitrate= 174.8kbits/s dup=0 drop=1 speed=0.96x elapsed=0:00:50.01    
+frame=  971 fps= 19 q=28.0 size=    1024KiB time=00:00:48.50 bitrate= 173.0kbits/s dup=0 drop=1 speed=0.96x elapsed=0:00:50.53    
+frame=  981 fps= 19 q=28.0 size=    1024KiB time=00:00:49.00 bitrate= 171.2kbits/s dup=0 drop=1 speed=0.96x elapsed=0:00:51.04    
+frame=  992 fps= 19 q=28.0 size=    1024KiB time=00:00:49.55 bitrate= 169.3kbits/s dup=0 drop=1 speed=0.961x elapsed=0:00:51.55    
+frame= 1002 fps= 19 q=28.0 size=    1024KiB time=00:00:50.05 bitrate= 167.6kbits/s dup=0 drop=1 speed=0.961x elapsed=0:00:52.07    
+frame= 1012 fps= 19 q=28.0 size=    1024KiB time=00:00:50.55 bitrate= 166.0kbits/s dup=0 drop=1 speed=0.961x elapsed=0:00:52.58    
+frame= 1023 fps= 19 q=28.0 size=    1024KiB time=00:00:51.10 bitrate= 164.2kbits/s dup=0 drop=1 speed=0.962x elapsed=0:00:53.11    
+frame= 1033 fps= 19 q=28.0 size=    1024KiB time=00:00:51.60 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.962x elapsed=0:00:53.62    
+frame= 1043 fps= 19 q=28.0 size=    1024KiB time=00:00:52.10 bitrate= 161.0kbits/s dup=0 drop=1 speed=0.962x elapsed=0:00:54.13    
+frame= 1054 fps= 19 q=28.0 size=    1024KiB time=00:00:52.65 bitrate= 159.3kbits/s dup=0 drop=1 speed=0.963x elapsed=0:00:54.64    
+frame= 1064 fps= 19 q=28.0 size=    1024KiB time=00:00:53.15 bitrate= 157.8kbits/s dup=0 drop=1 speed=0.963x elapsed=0:00:55.16    
+frame= 1074 fps= 19 q=28.0 size=    1024KiB time=00:00:53.65 bitrate= 156.4kbits/s dup=0 drop=1 speed=0.963x elapsed=0:00:55.69    
+frame= 1085 fps= 19 q=28.0 size=    1024KiB time=00:00:54.20 bitrate= 154.8kbits/s dup=0 drop=1 speed=0.964x elapsed=0:00:56.20    
+frame= 1095 fps= 19 q=28.0 size=    1024KiB time=00:00:54.70 bitrate= 153.4kbits/s dup=0 drop=1 speed=0.964x elapsed=0:00:56.71    
+frame= 1105 fps= 19 q=28.0 size=    1024KiB time=00:00:55.20 bitrate= 152.0kbits/s dup=0 drop=1 speed=0.964x elapsed=0:00:57.23    
+frame= 1115 fps= 19 q=28.0 size=    1280KiB time=00:00:55.70 bitrate= 188.3kbits/s dup=0 drop=1 speed=0.965x elapsed=0:00:57.74    
+frame= 1125 fps= 19 q=28.0 size=    1280KiB time=00:00:56.20 bitrate= 186.6kbits/s dup=0 drop=1 speed=0.965x elapsed=0:00:58.25    
+frame= 1136 fps= 19 q=28.0 size=    1280KiB time=00:00:56.75 bitrate= 184.8kbits/s dup=0 drop=1 speed=0.966x elapsed=0:00:58.77    
+frame= 1146 fps= 19 q=28.0 size=    1280KiB time=00:00:57.25 bitrate= 183.2kbits/s dup=0 drop=1 speed=0.966x elapsed=0:00:59.28    
+frame= 1157 fps= 19 q=28.0 size=    1280KiB time=00:00:57.80 bitrate= 181.4kbits/s dup=0 drop=1 speed=0.966x elapsed=0:00:59.81    
+frame= 1167 fps= 19 q=28.0 size=    1280KiB time=00:00:58.30 bitrate= 179.9kbits/s dup=0 drop=1 speed=0.966x elapsed=0:01:00.33    
+frame= 1177 fps= 19 q=28.0 size=    1280KiB time=00:00:58.80 bitrate= 178.3kbits/s dup=0 drop=1 speed=0.966x elapsed=0:01:00.83    
+frame= 1188 fps= 19 q=28.0 size=    1280KiB time=00:00:59.35 bitrate= 176.7kbits/s dup=0 drop=1 speed=0.967x elapsed=0:01:01.35    
+frame= 1198 fps= 19 q=28.0 size=    1280KiB time=00:00:59.85 bitrate= 175.2kbits/s dup=0 drop=1 speed=0.967x elapsed=0:01:01.87    
+frame= 1208 fps= 19 q=28.0 size=    1280KiB time=00:01:00.35 bitrate= 173.8kbits/s dup=0 drop=1 speed=0.967x elapsed=0:01:02.39    
+frame= 1219 fps= 19 q=28.0 size=    1280KiB time=00:01:00.90 bitrate= 172.2kbits/s dup=0 drop=1 speed=0.968x elapsed=0:01:02.90    
+frame= 1229 fps= 19 q=28.0 size=    1280KiB time=00:01:01.40 bitrate= 170.8kbits/s dup=0 drop=1 speed=0.968x elapsed=0:01:03.42    
+frame= 1239 fps= 19 q=28.0 size=    1280KiB time=00:01:01.90 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.968x elapsed=0:01:03.93    
+frame= 1250 fps= 19 q=28.0 size=    1280KiB time=00:01:02.45 bitrate= 167.9kbits/s dup=0 drop=1 speed=0.969x elapsed=0:01:04.45    
+frame= 1260 fps= 19 q=28.0 size=    1536KiB time=00:01:02.95 bitrate= 199.9kbits/s dup=0 drop=1 speed=0.969x elapsed=0:01:04.96    
+frame= 1270 fps= 19 q=28.0 size=    1536KiB time=00:01:03.45 bitrate= 198.3kbits/s dup=0 drop=1 speed=0.969x elapsed=0:01:05.47    
+frame= 1280 fps= 19 q=28.0 size=    1536KiB time=00:01:03.95 bitrate= 196.8kbits/s dup=0 drop=1 speed=0.969x elapsed=0:01:05.99    
+frame= 1291 fps= 19 q=28.0 size=    1536KiB time=00:01:04.50 bitrate= 195.1kbits/s dup=0 drop=1 speed=0.97x elapsed=0:01:06.51    
+frame= 1301 fps= 19 q=28.0 size=    1536KiB time=00:01:05.00 bitrate= 193.6kbits/s dup=0 drop=1 speed=0.97x elapsed=0:01:07.02    
+frame= 1311 fps= 19 q=28.0 size=    1536KiB time=00:01:05.50 bitrate= 192.1kbits/s dup=0 drop=1 speed=0.97x elapsed=0:01:07.53    
+frame= 1322 fps= 19 q=28.0 size=    1536KiB time=00:01:06.05 bitrate= 190.5kbits/s dup=0 drop=1 speed=0.97x elapsed=0:01:08.06    
+frame= 1332 fps= 19 q=28.0 size=    1536KiB time=00:01:06.55 bitrate= 189.1kbits/s dup=0 drop=1 speed=0.97x elapsed=0:01:08.57    
+frame= 1342 fps= 19 q=28.0 size=    1536KiB time=00:01:07.05 bitrate= 187.7kbits/s dup=0 drop=1 speed=0.97x elapsed=0:01:09.08    
+frame= 1353 fps= 19 q=28.0 size=    1536KiB time=00:01:07.60 bitrate= 186.1kbits/s dup=0 drop=1 speed=0.971x elapsed=0:01:09.60    
+frame= 1363 fps= 19 q=28.0 size=    1536KiB time=00:01:08.10 bitrate= 184.8kbits/s dup=0 drop=1 speed=0.971x elapsed=0:01:10.11    
+frame= 1373 fps= 19 q=28.0 size=    1536KiB time=00:01:08.60 bitrate= 183.4kbits/s dup=0 drop=1 speed=0.971x elapsed=0:01:10.64    
+frame= 1384 fps= 19 q=28.0 size=    1536KiB time=00:01:09.15 bitrate= 182.0kbits/s dup=0 drop=1 speed=0.972x elapsed=0:01:11.15    
+frame= 1394 fps= 19 q=28.0 size=    1536KiB time=00:01:09.65 bitrate= 180.7kbits/s dup=0 drop=1 speed=0.972x elapsed=0:01:11.66    
+frame= 1404 fps= 19 q=28.0 size=    1536KiB time=00:01:10.15 bitrate= 179.4kbits/s dup=0 drop=1 speed=0.972x elapsed=0:01:12.19    
+frame= 1415 fps= 19 q=28.0 size=    1536KiB time=00:01:10.70 bitrate= 178.0kbits/s dup=0 drop=1 speed=0.972x elapsed=0:01:12.70    
+frame= 1425 fps= 19 q=28.0 size=    1536KiB time=00:01:11.20 bitrate= 176.7kbits/s dup=0 drop=1 speed=0.972x elapsed=0:01:13.21    
+frame= 1435 fps= 19 q=28.0 size=    1536KiB time=00:01:11.70 bitrate= 175.5kbits/s dup=0 drop=1 speed=0.973x elapsed=0:01:13.72    
+frame= 1446 fps= 19 q=28.0 size=    1536KiB time=00:01:12.25 bitrate= 174.2kbits/s dup=0 drop=1 speed=0.973x elapsed=0:01:14.25    
+frame= 1456 fps= 19 q=28.0 size=    1536KiB time=00:01:12.75 bitrate= 173.0kbits/s dup=0 drop=1 speed=0.973x elapsed=0:01:14.76    
+frame= 1466 fps= 19 q=28.0 size=    1536KiB time=00:01:13.25 bitrate= 171.8kbits/s dup=0 drop=1 speed=0.973x elapsed=0:01:15.27    
+frame= 1477 fps= 19 q=28.0 size=    1536KiB time=00:01:13.80 bitrate= 170.5kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:15.80    
+frame= 1487 fps= 19 q=28.0 size=    1536KiB time=00:01:14.30 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.973x elapsed=0:01:16.33    
+frame= 1498 fps= 19 q=28.0 size=    1536KiB time=00:01:14.85 bitrate= 168.1kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:16.84    
+frame= 1508 fps= 19 q=28.0 size=    1536KiB time=00:01:15.35 bitrate= 167.0kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:17.35    
+frame= 1518 fps= 19 q=28.0 size=    1536KiB time=00:01:15.85 bitrate= 165.9kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:17.87    
+frame= 1528 fps= 19 q=28.0 size=    1536KiB time=00:01:16.35 bitrate= 164.8kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:18.39    
+frame= 1538 fps= 19 q=28.0 size=    1536KiB time=00:01:16.85 bitrate= 163.7kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:18.91    
+frame= 1549 fps= 20 q=28.0 size=    1536KiB time=00:01:17.40 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.975x elapsed=0:01:19.42    
+frame= 1559 fps= 20 q=28.0 size=    1536KiB time=00:01:17.90 bitrate= 161.5kbits/s dup=0 drop=1 speed=0.974x elapsed=0:01:19.93    
+frame= 1570 fps= 20 q=28.0 size=    1536KiB time=00:01:18.45 bitrate= 160.4kbits/s dup=0 drop=1 speed=0.975x elapsed=0:01:20.44    
+frame= 1580 fps= 20 q=28.0 size=    1536KiB time=00:01:18.95 bitrate= 159.4kbits/s dup=0 drop=1 speed=0.975x elapsed=0:01:20.97    
+frame= 1590 fps= 20 q=28.0 size=    1536KiB time=00:01:19.45 bitrate= 158.4kbits/s dup=0 drop=1 speed=0.975x elapsed=0:01:21.48    
+frame= 1601 fps= 20 q=28.0 size=    1792KiB time=00:01:20.00 bitrate= 183.5kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:21.99    
+frame= 1611 fps= 20 q=28.0 size=    1792KiB time=00:01:20.50 bitrate= 182.4kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:22.50    
+frame= 1621 fps= 20 q=28.0 size=    1792KiB time=00:01:21.00 bitrate= 181.2kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:23.03    
+frame= 1631 fps= 20 q=28.0 size=    1792KiB time=00:01:21.50 bitrate= 180.1kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:23.54    
+frame= 1642 fps= 20 q=28.0 size=    1792KiB time=00:01:22.05 bitrate= 178.9kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:24.05    
+frame= 1652 fps= 20 q=28.0 size=    1792KiB time=00:01:22.55 bitrate= 177.8kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:24.58    
+frame= 1663 fps= 20 q=28.0 size=    1792KiB time=00:01:23.10 bitrate= 176.7kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:25.09    
+frame= 1673 fps= 20 q=28.0 size=    1792KiB time=00:01:23.60 bitrate= 175.6kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:25.61    
+frame= 1683 fps= 20 q=28.0 size=    1792KiB time=00:01:24.10 bitrate= 174.6kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:26.12    
+frame= 1693 fps= 20 q=28.0 size=    1792KiB time=00:01:24.60 bitrate= 173.5kbits/s dup=0 drop=1 speed=0.976x elapsed=0:01:26.64    
+frame= 1704 fps= 20 q=28.0 size=    1792KiB time=00:01:25.15 bitrate= 172.4kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:27.15    
+frame= 1714 fps= 20 q=28.0 size=    1792KiB time=00:01:25.65 bitrate= 171.4kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:27.67    
+frame= 1724 fps= 20 q=28.0 size=    1792KiB time=00:01:26.15 bitrate= 170.4kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:28.18    
+frame= 1735 fps= 20 q=28.0 size=    1792KiB time=00:01:26.70 bitrate= 169.3kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:28.70    
+frame= 1744 fps= 20 q=28.0 size=    1792KiB time=00:01:27.15 bitrate= 168.5kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:29.21    
+frame= 1755 fps= 20 q=28.0 size=    1792KiB time=00:01:27.70 bitrate= 167.4kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:29.74    
+frame= 1765 fps= 20 q=28.0 size=    1792KiB time=00:01:28.20 bitrate= 166.4kbits/s dup=0 drop=1 speed=0.977x elapsed=0:01:30.25    
+frame= 1776 fps= 20 q=28.0 size=    1792KiB time=00:01:28.75 bitrate= 165.4kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:30.76    
+frame= 1786 fps= 20 q=28.0 size=    1792KiB time=00:01:29.25 bitrate= 164.5kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:31.28    
+frame= 1796 fps= 20 q=28.0 size=    1792KiB time=00:01:29.75 bitrate= 163.6kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:31.79    
+frame= 1807 fps= 20 q=28.0 size=    1792KiB time=00:01:30.30 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:32.31    
+frame= 1817 fps= 20 q=28.0 size=    1792KiB time=00:01:30.80 bitrate= 161.7kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:32.82    
+frame= 1827 fps= 20 q=28.0 size=    1792KiB time=00:01:31.30 bitrate= 160.8kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:33.34    
+frame= 1838 fps= 20 q=28.0 size=    1792KiB time=00:01:31.85 bitrate= 159.8kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:33.85    
+frame= 1848 fps= 20 q=28.0 size=    1792KiB time=00:01:32.35 bitrate= 159.0kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:34.36    
+frame= 1858 fps= 20 q=28.0 size=    1792KiB time=00:01:32.85 bitrate= 158.1kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:34.89    
+frame= 1868 fps= 20 q=28.0 size=    1792KiB time=00:01:33.35 bitrate= 157.3kbits/s dup=0 drop=1 speed=0.978x elapsed=0:01:35.40    
+frame= 1879 fps= 20 q=28.0 size=    1792KiB time=00:01:33.90 bitrate= 156.3kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:35.92    
+frame= 1889 fps= 20 q=28.0 size=    1792KiB time=00:01:34.40 bitrate= 155.5kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:36.43    
+frame= 1899 fps= 20 q=28.0 size=    1792KiB time=00:01:34.90 bitrate= 154.7kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:36.94    
+frame= 1910 fps= 20 q=28.0 size=    1792KiB time=00:01:35.45 bitrate= 153.8kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:37.47    
+frame= 1920 fps= 20 q=28.0 size=    1792KiB time=00:01:35.95 bitrate= 153.0kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:37.98    
+frame= 1930 fps= 20 q=28.0 size=    1792KiB time=00:01:36.45 bitrate= 152.2kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:38.49    
+frame= 1940 fps= 20 q=28.0 size=    1792KiB time=00:01:36.95 bitrate= 151.4kbits/s dup=0 drop=1 speed=0.979x elapsed=0:01:39.01    
+frame= 1951 fps= 20 q=28.0 size=    1792KiB time=00:01:37.50 bitrate= 150.6kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:39.53    
+frame= 1961 fps= 20 q=28.0 size=    1792KiB time=00:01:38.00 bitrate= 149.8kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:40.04    
+frame= 1972 fps= 20 q=28.0 size=    2048KiB time=00:01:38.55 bitrate= 170.2kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:40.56    
+frame= 1982 fps= 20 q=28.0 size=    2048KiB time=00:01:39.05 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:41.07    
+frame= 1993 fps= 20 q=28.0 size=    2048KiB time=00:01:39.60 bitrate= 168.4kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:41.59    
+frame= 2003 fps= 20 q=28.0 size=    2048KiB time=00:01:40.10 bitrate= 167.6kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:42.11    
+frame= 2013 fps= 20 q=28.0 size=    2048KiB time=00:01:40.60 bitrate= 166.8kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:42.62    
+frame= 2023 fps= 20 q=28.0 size=    2048KiB time=00:01:41.10 bitrate= 166.0kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:43.13    
+frame= 2034 fps= 20 q=28.0 size=    2048KiB time=00:01:41.65 bitrate= 165.1kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:43.65    
+frame= 2044 fps= 20 q=28.0 size=    2048KiB time=00:01:42.15 bitrate= 164.2kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:44.16    
+frame= 2054 fps= 20 q=28.0 size=    2048KiB time=00:01:42.65 bitrate= 163.4kbits/s dup=0 drop=1 speed=0.98x elapsed=0:01:44.69    
+frame= 2065 fps= 20 q=28.0 size=    2048KiB time=00:01:43.20 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:45.20    
+frame= 2075 fps= 20 q=28.0 size=    2048KiB time=00:01:43.70 bitrate= 161.8kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:45.71    
+frame= 2085 fps= 20 q=28.0 size=    2048KiB time=00:01:44.20 bitrate= 161.0kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:46.22    
+frame= 2095 fps= 20 q=28.0 size=    2048KiB time=00:01:44.70 bitrate= 160.2kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:46.74    
+frame= 2106 fps= 20 q=28.0 size=    2304KiB time=00:01:45.25 bitrate= 179.3kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:47.25    
+frame= 2116 fps= 20 q=28.0 size=    2304KiB time=00:01:45.75 bitrate= 178.5kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:47.78    
+frame= 2126 fps= 20 q=28.0 size=    2304KiB time=00:01:46.25 bitrate= 177.6kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:48.29    
+frame= 2137 fps= 20 q=28.0 size=    2304KiB time=00:01:46.80 bitrate= 176.7kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:48.81    
+frame= 2147 fps= 20 q=28.0 size=    2304KiB time=00:01:47.30 bitrate= 175.9kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:49.32    
+frame= 2157 fps= 20 q=28.0 size=    2304KiB time=00:01:47.80 bitrate= 175.1kbits/s dup=0 drop=1 speed=0.981x elapsed=0:01:49.84    
+frame= 2168 fps= 20 q=28.0 size=    2304KiB time=00:01:48.35 bitrate= 174.2kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:50.35    
+frame= 2178 fps= 20 q=28.0 size=    2304KiB time=00:01:48.85 bitrate= 173.4kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:50.86    
+frame= 2188 fps= 20 q=28.0 size=    2304KiB time=00:01:49.35 bitrate= 172.6kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:51.39    
+frame= 2199 fps= 20 q=28.0 size=    2304KiB time=00:01:49.90 bitrate= 171.7kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:51.90    
+frame= 2209 fps= 20 q=28.0 size=    2304KiB time=00:01:50.40 bitrate= 171.0kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:52.41    
+frame= 2219 fps= 20 q=28.0 size=    2304KiB time=00:01:50.90 bitrate= 170.2kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:52.92    
+frame= 2229 fps= 20 q=28.0 size=    2304KiB time=00:01:51.40 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:53.45    
+frame= 2240 fps= 20 q=28.0 size=    2304KiB time=00:01:51.95 bitrate= 168.6kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:53.96    
+frame= 2250 fps= 20 q=28.0 size=    2304KiB time=00:01:52.45 bitrate= 167.9kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:54.48    
+frame= 2260 fps= 20 q=28.0 size=    2304KiB time=00:01:52.95 bitrate= 167.1kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:54.99    
+frame= 2271 fps= 20 q=28.0 size=    2304KiB time=00:01:53.50 bitrate= 166.3kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:55.52    
+frame= 2281 fps= 20 q=28.0 size=    2304KiB time=00:01:54.00 bitrate= 165.6kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:56.02    
+frame= 2291 fps= 20 q=28.0 size=    2304KiB time=00:01:54.50 bitrate= 164.8kbits/s dup=0 drop=1 speed=0.982x elapsed=0:01:56.54    
+frame= 2302 fps= 20 q=28.0 size=    2304KiB time=00:01:55.05 bitrate= 164.1kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:57.06    
+frame= 2312 fps= 20 q=28.0 size=    2304KiB time=00:01:55.55 bitrate= 163.3kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:57.57    
+frame= 2322 fps= 20 q=28.0 size=    2304KiB time=00:01:56.05 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:58.08    
+frame= 2332 fps= 20 q=28.0 size=    2304KiB time=00:01:56.55 bitrate= 161.9kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:58.60    
+frame= 2342 fps= 20 q=28.0 size=    2304KiB time=00:01:57.05 bitrate= 161.3kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:59.11    
+frame= 2353 fps= 20 q=28.0 size=    2304KiB time=00:01:57.60 bitrate= 160.5kbits/s dup=0 drop=1 speed=0.983x elapsed=0:01:59.64    
+frame= 2364 fps= 20 q=28.0 size=    2304KiB time=00:01:58.15 bitrate= 159.8kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:00.15    
+frame= 2374 fps= 20 q=28.0 size=    2304KiB time=00:01:58.65 bitrate= 159.1kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:00.66    
+frame= 2384 fps= 20 q=28.0 size=    2304KiB time=00:01:59.15 bitrate= 158.4kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:01.18    
+frame= 2394 fps= 20 q=28.0 size=    2304KiB time=00:01:59.65 bitrate= 157.7kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:01.69    
+frame= 2404 fps= 20 q=28.0 size=    2304KiB time=00:02:00.15 bitrate= 157.1kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:02.20    
+frame= 2415 fps= 20 q=28.0 size=    2304KiB time=00:02:00.70 bitrate= 156.4kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:02.74    
+frame= 2425 fps= 20 q=28.0 size=    2304KiB time=00:02:01.20 bitrate= 155.7kbits/s dup=0 drop=1 speed=0.983x elapsed=0:02:03.25    
+frame= 2436 fps= 20 q=28.0 size=    2304KiB time=00:02:01.75 bitrate= 155.0kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:03.76    
+frame= 2446 fps= 20 q=28.0 size=    2304KiB time=00:02:02.25 bitrate= 154.4kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:04.28    
+frame= 2456 fps= 20 q=28.0 size=    2304KiB time=00:02:02.75 bitrate= 153.8kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:04.79    
+frame= 2466 fps= 20 q=28.0 size=    2560KiB time=00:02:03.25 bitrate= 170.2kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:05.31    
+frame= 2477 fps= 20 q=28.0 size=    2560KiB time=00:02:03.80 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:05.82    
+frame= 2487 fps= 20 q=28.0 size=    2560KiB time=00:02:04.30 bitrate= 168.7kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:06.33    
+frame= 2498 fps= 20 q=28.0 size=    2560KiB time=00:02:04.85 bitrate= 168.0kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:06.86    
+frame= 2508 fps= 20 q=28.0 size=    2560KiB time=00:02:05.35 bitrate= 167.3kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:07.36    
+frame= 2518 fps= 20 q=28.0 size=    2560KiB time=00:02:05.85 bitrate= 166.6kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:07.88    
+frame= 2529 fps= 20 q=28.0 size=    2560KiB time=00:02:06.40 bitrate= 165.9kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:08.41    
+frame= 2539 fps= 20 q=28.0 size=    2560KiB time=00:02:06.90 bitrate= 165.3kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:08.92    
+frame= 2549 fps= 20 q=28.0 size=    2560KiB time=00:02:07.40 bitrate= 164.6kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:09.43    
+frame= 2559 fps= 20 q=28.0 size=    2560KiB time=00:02:07.90 bitrate= 164.0kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:09.94    
+frame= 2570 fps= 20 q=28.0 size=    2560KiB time=00:02:08.45 bitrate= 163.3kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:10.47    
+frame= 2580 fps= 20 q=28.0 size=    2560KiB time=00:02:08.95 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:10.98    
+frame= 2590 fps= 20 q=28.0 size=    2560KiB time=00:02:09.45 bitrate= 162.0kbits/s dup=0 drop=1 speed=0.984x elapsed=0:02:11.49    
+frame= 2601 fps= 20 q=28.0 size=    2560KiB time=00:02:10.00 bitrate= 161.3kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:12.00    
+frame= 2611 fps= 20 q=28.0 size=    2560KiB time=00:02:10.50 bitrate= 160.7kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:12.52    
+frame= 2621 fps= 20 q=28.0 size=    2560KiB time=00:02:11.00 bitrate= 160.1kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:13.04    
+frame= 2632 fps= 20 q=28.0 size=    2560KiB time=00:02:11.55 bitrate= 159.4kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:13.55    
+frame= 2642 fps= 20 q=28.0 size=    2560KiB time=00:02:12.05 bitrate= 158.8kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:14.06    
+frame= 2652 fps= 20 q=28.0 size=    2560KiB time=00:02:12.55 bitrate= 158.2kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:14.59    
+frame= 2663 fps= 20 q=28.0 size=    2560KiB time=00:02:13.10 bitrate= 157.6kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:15.10    
+frame= 2673 fps= 20 q=28.0 size=    2560KiB time=00:02:13.60 bitrate= 157.0kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:15.61    
+frame= 2683 fps= 20 q=28.0 size=    2560KiB time=00:02:14.10 bitrate= 156.4kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:16.14    
+frame= 2694 fps= 20 q=28.0 size=    2560KiB time=00:02:14.65 bitrate= 155.8kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:16.64    
+frame= 2704 fps= 20 q=28.0 size=    2560KiB time=00:02:15.15 bitrate= 155.2kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:17.17    
+frame= 2714 fps= 20 q=28.0 size=    2560KiB time=00:02:15.65 bitrate= 154.6kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:17.68    
+frame= 2725 fps= 20 q=28.0 size=    2816KiB time=00:02:16.20 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:18.19    
+frame= 2735 fps= 20 q=28.0 size=    2816KiB time=00:02:16.70 bitrate= 168.8kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:18.71    
+frame= 2745 fps= 20 q=28.0 size=    2816KiB time=00:02:17.20 bitrate= 168.1kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:19.23    
+frame= 2755 fps= 20 q=28.0 size=    2816KiB time=00:02:17.70 bitrate= 167.5kbits/s dup=0 drop=1 speed=0.985x elapsed=0:02:19.74    
+frame= 2766 fps= 20 q=28.0 size=    2816KiB time=00:02:18.25 bitrate= 166.9kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:20.25    
+frame= 2776 fps= 20 q=28.0 size=    2816KiB time=00:02:18.75 bitrate= 166.3kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:20.78    
+frame= 2786 fps= 20 q=28.0 size=    2816KiB time=00:02:19.25 bitrate= 165.7kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:21.29    
+frame= 2797 fps= 20 q=28.0 size=    2816KiB time=00:02:19.80 bitrate= 165.0kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:21.80    
+frame= 2807 fps= 20 q=28.0 size=    2816KiB time=00:02:20.30 bitrate= 164.4kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:22.33    
+frame= 2817 fps= 20 q=28.0 size=    2816KiB time=00:02:20.80 bitrate= 163.8kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:22.84    
+frame= 2828 fps= 20 q=28.0 size=    2816KiB time=00:02:21.35 bitrate= 163.2kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:23.35    
+frame= 2838 fps= 20 q=28.0 size=    2816KiB time=00:02:21.85 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:23.86    
+frame= 2848 fps= 20 q=28.0 size=    2816KiB time=00:02:22.35 bitrate= 162.1kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:24.38    
+frame= 2859 fps= 20 q=28.0 size=    2816KiB time=00:02:22.90 bitrate= 161.4kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:24.91    
+frame= 2869 fps= 20 q=28.0 size=    2816KiB time=00:02:23.40 bitrate= 160.9kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:25.42    
+frame= 2879 fps= 20 q=28.0 size=    2816KiB time=00:02:23.90 bitrate= 160.3kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:25.93    
+frame= 2890 fps= 20 q=28.0 size=    2816KiB time=00:02:24.45 bitrate= 159.7kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:26.45    
+frame= 2900 fps= 20 q=28.0 size=    2816KiB time=00:02:24.95 bitrate= 159.2kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:26.96    
+frame= 2910 fps= 20 q=28.0 size=    2816KiB time=00:02:25.45 bitrate= 158.6kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:27.48    
+frame= 2920 fps= 20 q=28.0 size=    2816KiB time=00:02:25.95 bitrate= 158.1kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:28.00    
+frame= 2931 fps= 20 q=28.0 size=    2816KiB time=00:02:26.50 bitrate= 157.5kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:28.51    
+frame= 2941 fps= 20 q=28.0 size=    2816KiB time=00:02:27.00 bitrate= 156.9kbits/s dup=0 drop=1 speed=0.986x elapsed=0:02:29.02    
+frame= 2952 fps= 20 q=28.0 size=    2816KiB time=00:02:27.55 bitrate= 156.3kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:29.55    
+frame= 2962 fps= 20 q=28.0 size=    3072KiB time=00:02:28.05 bitrate= 170.0kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:30.06    
+frame= 2972 fps= 20 q=28.0 size=    3072KiB time=00:02:28.55 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:30.57    
+frame= 2982 fps= 20 q=28.0 size=    3072KiB time=00:02:29.05 bitrate= 168.8kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:31.08    
+frame= 2993 fps= 20 q=28.0 size=    3072KiB time=00:02:29.60 bitrate= 168.2kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:31.61    
+frame= 3003 fps= 20 q=28.0 size=    3072KiB time=00:02:30.10 bitrate= 167.7kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:32.12    
+frame= 3013 fps= 20 q=28.0 size=    3072KiB time=00:02:30.60 bitrate= 167.1kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:32.63    
+frame= 3024 fps= 20 q=28.0 size=    3072KiB time=00:02:31.15 bitrate= 166.5kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:33.15    
+frame= 3033 fps= 20 q=28.0 size=    3072KiB time=00:02:31.60 bitrate= 166.0kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:33.66    
+frame= 3044 fps= 20 q=28.0 size=    3072KiB time=00:02:32.15 bitrate= 165.4kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:34.17    
+frame= 3055 fps= 20 q=28.0 size=    3072KiB time=00:02:32.70 bitrate= 164.8kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:34.70    
+frame= 3065 fps= 20 q=28.0 size=    3072KiB time=00:02:33.20 bitrate= 164.3kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:35.23    
+frame= 3076 fps= 20 q=28.0 size=    3072KiB time=00:02:33.75 bitrate= 163.7kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:35.75    
+frame= 3086 fps= 20 q=28.0 size=    3072KiB time=00:02:34.25 bitrate= 163.2kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:36.26    
+frame= 3096 fps= 20 q=28.0 size=    3072KiB time=00:02:34.75 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:36.77    
+frame= 3106 fps= 20 q=28.0 size=    3072KiB time=00:02:35.25 bitrate= 162.1kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:37.29    
+frame= 3117 fps= 20 q=28.0 size=    3072KiB time=00:02:35.80 bitrate= 161.5kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:37.80    
+frame= 3127 fps= 20 q=28.0 size=    3072KiB time=00:02:36.30 bitrate= 161.0kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:38.32    
+frame= 3137 fps= 20 q=28.0 size=    3072KiB time=00:02:36.80 bitrate= 160.5kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:38.84    
+frame= 3147 fps= 20 q=28.0 size=    3072KiB time=00:02:37.30 bitrate= 160.0kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:39.36    
+frame= 3158 fps= 20 q=28.0 size=    3072KiB time=00:02:37.85 bitrate= 159.4kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:39.87    
+frame= 3168 fps= 20 q=28.0 size=    3072KiB time=00:02:38.35 bitrate= 158.9kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:40.39    
+frame= 3179 fps= 20 q=28.0 size=    3072KiB time=00:02:38.90 bitrate= 158.4kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:40.90    
+frame= 3189 fps= 20 q=28.0 size=    3072KiB time=00:02:39.40 bitrate= 157.9kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:41.41    
+frame= 3199 fps= 20 q=28.0 size=    3072KiB time=00:02:39.90 bitrate= 157.4kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:41.94    
+frame= 3209 fps= 20 q=28.0 size=    3072KiB time=00:02:40.40 bitrate= 156.9kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:42.45    
+frame= 3220 fps= 20 q=28.0 size=    3328KiB time=00:02:40.95 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:42.97    
+frame= 3230 fps= 20 q=28.0 size=    3328KiB time=00:02:41.45 bitrate= 168.9kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:43.48    
+frame= 3240 fps= 20 q=28.0 size=    3328KiB time=00:02:41.95 bitrate= 168.3kbits/s dup=0 drop=1 speed=0.987x elapsed=0:02:44.00    
+frame= 3251 fps= 20 q=28.0 size=    3328KiB time=00:02:42.50 bitrate= 167.8kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:44.50    
+frame= 3261 fps= 20 q=28.0 size=    3328KiB time=00:02:43.00 bitrate= 167.3kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:45.02    
+frame= 3271 fps= 20 q=28.0 size=    3328KiB time=00:02:43.50 bitrate= 166.7kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:45.55    
+frame= 3282 fps= 20 q=28.0 size=    3328KiB time=00:02:44.05 bitrate= 166.2kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:46.06    
+frame= 3292 fps= 20 q=28.0 size=    3328KiB time=00:02:44.55 bitrate= 165.7kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:46.57    
+frame= 3302 fps= 20 q=28.0 size=    3328KiB time=00:02:45.05 bitrate= 165.2kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:47.09    
+frame= 3313 fps= 20 q=28.0 size=    3328KiB time=00:02:45.60 bitrate= 164.6kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:47.60    
+frame= 3323 fps= 20 q=28.0 size=    3328KiB time=00:02:46.10 bitrate= 164.1kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:48.13    
+frame= 3334 fps= 20 q=28.0 size=    3328KiB time=00:02:46.65 bitrate= 163.6kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:48.66    
+frame= 3344 fps= 20 q=28.0 size=    3328KiB time=00:02:47.15 bitrate= 163.1kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:49.17    
+frame= 3354 fps= 20 q=28.0 size=    3328KiB time=00:02:47.65 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:49.68    
+frame= 3365 fps= 20 q=28.0 size=    3328KiB time=00:02:48.20 bitrate= 162.1kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:50.20    
+frame= 3375 fps= 20 q=28.0 size=    3328KiB time=00:02:48.70 bitrate= 161.6kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:50.71    
+frame= 3385 fps= 20 q=28.0 size=    3328KiB time=00:02:49.20 bitrate= 161.1kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:51.22    
+frame= 3395 fps= 20 q=28.0 size=    3328KiB time=00:02:49.70 bitrate= 160.7kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:51.75    
+frame= 3406 fps= 20 q=28.0 size=    3328KiB time=00:02:50.25 bitrate= 160.1kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:52.26    
+frame= 3416 fps= 20 q=28.0 size=    3328KiB time=00:02:50.75 bitrate= 159.7kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:52.77    
+frame= 3427 fps= 20 q=28.0 size=    3328KiB time=00:02:51.30 bitrate= 159.2kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:53.30    
+frame= 3436 fps= 20 q=28.0 size=    3328KiB time=00:02:51.75 bitrate= 158.7kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:53.81    
+frame= 3447 fps= 20 q=28.0 size=    3328KiB time=00:02:52.30 bitrate= 158.2kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:54.32    
+frame= 3457 fps= 20 q=28.0 size=    3328KiB time=00:02:52.80 bitrate= 157.8kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:54.84    
+frame= 3467 fps= 20 q=28.0 size=    3584KiB time=00:02:53.30 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:55.35    
+frame= 3478 fps= 20 q=28.0 size=    3584KiB time=00:02:53.85 bitrate= 168.9kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:55.87    
+frame= 3488 fps= 20 q=28.0 size=    3584KiB time=00:02:54.35 bitrate= 168.4kbits/s dup=0 drop=1 speed=0.988x elapsed=0:02:56.38    
+frame= 3499 fps= 20 q=28.0 size=    3584KiB time=00:02:54.90 bitrate= 167.9kbits/s dup=0 drop=1 speed=0.989x elapsed=0:02:56.90    
+frame= 3509 fps= 20 q=28.0 size=    3584KiB time=00:02:55.40 bitrate= 167.4kbits/s dup=0 drop=1 speed=0.989x elapsed=0:02:57.42    
+frame= 3519 fps= 20 q=28.0 size=    3584KiB time=00:02:55.90 bitrate= 166.9kbits/s dup=0 drop=1 speed=0.989x elapsed=0:02:57.93    
+frame= 3529 fps= 20 q=28.0 size=    3584KiB time=00:02:56.40 bitrate= 166.4kbits/s dup=0 drop=1 speed=0.989x elapsed=0:02:58.44    
+frame= 3540 fps= 20 q=28.0 size=    3584KiB time=00:02:56.95 bitrate= 165.9kbits/s dup=0 drop=1 speed=0.989x elapsed=0:02:58.97    
+frame= 3550 fps= 20 q=28.0 size=    3584KiB time=00:02:57.45 bitrate= 165.5kbits/s dup=0 drop=1 speed=0.989x elapsed=0:02:59.48    
+frame= 3560 fps= 20 q=28.0 size=    3584KiB time=00:02:57.95 bitrate= 165.0kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:00.00    
+frame= 3571 fps= 20 q=28.0 size=    3584KiB time=00:02:58.50 bitrate= 164.5kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:00.51    
+frame= 3581 fps= 20 q=28.0 size=    3584KiB time=00:02:59.00 bitrate= 164.0kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:01.02    
+frame= 3591 fps= 20 q=28.0 size=    3584KiB time=00:02:59.50 bitrate= 163.6kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:01.55    
+frame= 3602 fps= 20 q=28.0 size=    3584KiB time=00:03:00.05 bitrate= 163.1kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:02.06    
+frame= 3612 fps= 20 q=28.0 size=    3584KiB time=00:03:00.55 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:02.58    
+frame= 3622 fps= 20 q=28.0 size=    3584KiB time=00:03:01.05 bitrate= 162.2kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:03.09    
+frame= 3632 fps= 20 q=28.0 size=    3584KiB time=00:03:01.55 bitrate= 161.7kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:03.60    
+frame= 3643 fps= 20 q=28.0 size=    3584KiB time=00:03:02.10 bitrate= 161.2kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:04.11    
+frame= 3653 fps= 20 q=28.0 size=    3584KiB time=00:03:02.60 bitrate= 160.8kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:04.64    
+frame= 3664 fps= 20 q=28.0 size=    3584KiB time=00:03:03.15 bitrate= 160.3kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:05.15    
+frame= 3674 fps= 20 q=28.0 size=    3584KiB time=00:03:03.65 bitrate= 159.9kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:05.66    
+frame= 3684 fps= 20 q=28.0 size=    3584KiB time=00:03:04.15 bitrate= 159.4kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:06.17    
+frame= 3695 fps= 20 q=28.0 size=    3584KiB time=00:03:04.70 bitrate= 159.0kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:06.70    
+frame= 3705 fps= 20 q=28.0 size=    3584KiB time=00:03:05.20 bitrate= 158.5kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:07.22    
+frame= 3715 fps= 20 q=28.0 size=    3840KiB time=00:03:05.70 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:07.73    
+frame= 3726 fps= 20 q=28.0 size=    3840KiB time=00:03:06.25 bitrate= 168.9kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:08.24    
+frame= 3736 fps= 20 q=28.0 size=    3840KiB time=00:03:06.75 bitrate= 168.4kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:08.75    
+frame= 3746 fps= 20 q=28.0 size=    3840KiB time=00:03:07.25 bitrate= 168.0kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:09.27    
+frame= 3757 fps= 20 q=28.0 size=    3840KiB time=00:03:07.75 bitrate= 167.6kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:09.79    
+frame= 3767 fps= 20 q=28.0 size=    3840KiB time=00:03:08.30 bitrate= 167.1kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:10.30    
+frame= 3777 fps= 20 q=28.0 size=    3840KiB time=00:03:08.80 bitrate= 166.6kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:10.81    
+frame= 3787 fps= 20 q=28.0 size=    3840KiB time=00:03:09.30 bitrate= 166.2kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:11.33    
+frame= 3798 fps= 20 q=28.0 size=    3840KiB time=00:03:09.85 bitrate= 165.7kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:11.86    
+frame= 3808 fps= 20 q=28.0 size=    3840KiB time=00:03:10.35 bitrate= 165.3kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:12.37    
+frame= 3818 fps= 20 q=28.0 size=    3840KiB time=00:03:10.85 bitrate= 164.8kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:12.88    
+frame= 3828 fps= 20 q=28.0 size=    3840KiB time=00:03:11.35 bitrate= 164.4kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:13.40    
+frame= 3839 fps= 20 q=28.0 size=    3840KiB time=00:03:11.90 bitrate= 163.9kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:13.91    
+frame= 3849 fps= 20 q=28.0 size=    3840KiB time=00:03:12.40 bitrate= 163.5kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:14.43    
+frame= 3859 fps= 20 q=28.0 size=    3840KiB time=00:03:12.90 bitrate= 163.1kbits/s dup=0 drop=1 speed=0.989x elapsed=0:03:14.95    
+frame= 3870 fps= 20 q=28.0 size=    3840KiB time=00:03:13.45 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:15.47    
+frame= 3880 fps= 20 q=28.0 size=    3840KiB time=00:03:13.95 bitrate= 162.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:16.00    
+frame= 3891 fps= 20 q=28.0 size=    3840KiB time=00:03:14.50 bitrate= 161.7kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:16.51    
+frame= 3901 fps= 20 q=28.0 size=    3840KiB time=00:03:15.00 bitrate= 161.3kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:17.03    
+frame= 3911 fps= 20 q=28.0 size=    3840KiB time=00:03:15.50 bitrate= 160.9kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:17.54    
+frame= 3922 fps= 20 q=28.0 size=    3840KiB time=00:03:16.05 bitrate= 160.5kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:18.05    
+frame= 3932 fps= 20 q=28.0 size=    3840KiB time=00:03:16.55 bitrate= 160.0kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:18.57    
+frame= 3942 fps= 20 q=28.0 size=    3840KiB time=00:03:17.05 bitrate= 159.6kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:19.08    
+frame= 3952 fps= 20 q=28.0 size=    3840KiB time=00:03:17.55 bitrate= 159.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:19.61    
+frame= 3963 fps= 20 q=28.0 size=    4096KiB time=00:03:18.10 bitrate= 169.4kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:20.13    
+frame= 3973 fps= 20 q=28.0 size=    4096KiB time=00:03:18.60 bitrate= 169.0kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:20.64    
+frame= 3984 fps= 20 q=28.0 size=    4096KiB time=00:03:19.15 bitrate= 168.5kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:21.15    
+frame= 3994 fps= 20 q=28.0 size=    4096KiB time=00:03:19.65 bitrate= 168.1kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:21.66    
+frame= 4004 fps= 20 q=28.0 size=    4096KiB time=00:03:20.15 bitrate= 167.6kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:22.19    
+frame= 4015 fps= 20 q=28.0 size=    4096KiB time=00:03:20.70 bitrate= 167.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:22.70    
+frame= 4025 fps= 20 q=28.0 size=    4096KiB time=00:03:21.20 bitrate= 166.8kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:23.21    
+frame= 4035 fps= 20 q=28.0 size=    4096KiB time=00:03:21.70 bitrate= 166.4kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:23.73    
+frame= 4045 fps= 20 q=28.0 size=    4096KiB time=00:03:22.20 bitrate= 165.9kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:24.24    
+frame= 4055 fps= 20 q=28.0 size=    4096KiB time=00:03:22.70 bitrate= 165.5kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:24.76    
+frame= 4066 fps= 20 q=28.0 size=    4096KiB time=00:03:23.25 bitrate= 165.1kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:25.27    
+frame= 4076 fps= 20 q=28.0 size=    4096KiB time=00:03:23.75 bitrate= 164.7kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:25.78    
+frame= 4087 fps= 20 q=28.0 size=    4096KiB time=00:03:24.30 bitrate= 164.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:26.31    
+frame= 4097 fps= 20 q=28.0 size=    4096KiB time=00:03:24.80 bitrate= 163.8kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:26.83    
+frame= 4107 fps= 20 q=28.0 size=    4096KiB time=00:03:25.30 bitrate= 163.4kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:27.33    
+frame= 4118 fps= 20 q=28.0 size=    4096KiB time=00:03:25.85 bitrate= 163.0kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:27.85    
+frame= 4128 fps= 20 q=28.0 size=    4096KiB time=00:03:26.35 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:28.37    
+frame= 4138 fps= 20 q=28.0 size=    4096KiB time=00:03:26.85 bitrate= 162.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:28.88    
+frame= 4149 fps= 20 q=28.0 size=    4096KiB time=00:03:27.40 bitrate= 161.8kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:29.40    
+frame= 4159 fps= 20 q=28.0 size=    4096KiB time=00:03:27.90 bitrate= 161.4kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:29.92    
+frame= 4169 fps= 20 q=28.0 size=    4096KiB time=00:03:28.40 bitrate= 161.0kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:30.44    
+frame= 4179 fps= 20 q=28.0 size=    4096KiB time=00:03:28.90 bitrate= 160.6kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:30.95    
+frame= 4190 fps= 20 q=28.0 size=    4096KiB time=00:03:29.45 bitrate= 160.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:31.46    
+frame= 4200 fps= 20 q=28.0 size=    4096KiB time=00:03:29.95 bitrate= 159.8kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:31.97    
+frame= 4210 fps= 20 q=28.0 size=    4096KiB time=00:03:30.45 bitrate= 159.4kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:32.50    
+frame= 4220 fps= 20 q=28.0 size=    4352KiB time=00:03:30.95 bitrate= 169.0kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:33.01    
+frame= 4231 fps= 20 q=28.0 size=    4352KiB time=00:03:31.50 bitrate= 168.6kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:33.52    
+frame= 4241 fps= 20 q=28.0 size=    4352KiB time=00:03:32.00 bitrate= 168.2kbits/s dup=0 drop=1 speed=0.99x elapsed=0:03:34.04    
+frame= 4252 fps= 20 q=28.0 size=    4352KiB time=00:03:32.55 bitrate= 167.7kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:34.55    
+frame= 4262 fps= 20 q=28.0 size=    4352KiB time=00:03:33.05 bitrate= 167.3kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:35.07    
+frame= 4272 fps= 20 q=28.0 size=    4352KiB time=00:03:33.55 bitrate= 166.9kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:35.59    
+frame= 4283 fps= 20 q=28.0 size=    4352KiB time=00:03:34.10 bitrate= 166.5kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:36.11    
+frame= 4293 fps= 20 q=28.0 size=    4352KiB time=00:03:34.60 bitrate= 166.1kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:36.61    
+frame= 4303 fps= 20 q=28.0 size=    4352KiB time=00:03:35.10 bitrate= 165.7kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:37.14    
+frame= 4314 fps= 20 q=28.0 size=    4352KiB time=00:03:35.65 bitrate= 165.3kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:37.65    
+frame= 4324 fps= 20 q=28.0 size=    4352KiB time=00:03:36.15 bitrate= 164.9kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:38.17    
+frame= 4334 fps= 20 q=28.0 size=    4352KiB time=00:03:36.65 bitrate= 164.6kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:38.68    
+frame= 4344 fps= 20 q=28.0 size=    4352KiB time=00:03:37.15 bitrate= 164.2kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:39.19    
+frame= 4355 fps= 20 q=28.0 size=    4352KiB time=00:03:37.70 bitrate= 163.8kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:39.71    
+frame= 4365 fps= 20 q=28.0 size=    4352KiB time=00:03:38.20 bitrate= 163.4kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:40.23    
+frame= 4375 fps= 20 q=28.0 size=    4352KiB time=00:03:38.70 bitrate= 163.0kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:40.75    
+frame= 4386 fps= 20 q=28.0 size=    4352KiB time=00:03:39.25 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:41.26    
+frame= 4396 fps= 20 q=28.0 size=    4352KiB time=00:03:39.75 bitrate= 162.2kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:41.77    
+frame= 4406 fps= 20 q=28.0 size=    4352KiB time=00:03:40.25 bitrate= 161.9kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:42.29    
+frame= 4417 fps= 20 q=28.0 size=    4352KiB time=00:03:40.80 bitrate= 161.5kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:42.81    
+frame= 4427 fps= 20 q=28.0 size=    4352KiB time=00:03:41.30 bitrate= 161.1kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:43.32    
+frame= 4437 fps= 20 q=25.0 size=    4352KiB time=00:03:41.80 bitrate= 160.7kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:43.84    
+frame= 4448 fps= 20 q=28.0 size=    4352KiB time=00:03:42.35 bitrate= 160.3kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:44.36    
+frame= 4458 fps= 20 q=28.0 size=    4352KiB time=00:03:42.85 bitrate= 160.0kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:44.86    
+frame= 4468 fps= 20 q=28.0 size=    4608KiB time=00:03:43.35 bitrate= 169.0kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:45.39    
+frame= 4479 fps= 20 q=28.0 size=    4608KiB time=00:03:43.90 bitrate= 168.6kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:45.91    
+frame= 4489 fps= 20 q=28.0 size=    4608KiB time=00:03:44.40 bitrate= 168.2kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:46.42    
+frame= 4499 fps= 20 q=28.0 size=    4608KiB time=00:03:44.90 bitrate= 167.8kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:46.93    
+frame= 4509 fps= 20 q=28.0 size=    4608KiB time=00:03:45.40 bitrate= 167.5kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:47.44    
+frame= 4520 fps= 20 q=28.0 size=    4608KiB time=00:03:45.95 bitrate= 167.1kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:47.97    
+frame= 4530 fps= 20 q=28.0 size=    4608KiB time=00:03:46.45 bitrate= 166.7kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:48.48    
+frame= 4540 fps= 20 q=28.0 size=    4608KiB time=00:03:46.95 bitrate= 166.3kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:48.99    
+frame= 4551 fps= 20 q=28.0 size=    4608KiB time=00:03:47.50 bitrate= 165.9kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:49.52    
+frame= 4561 fps= 20 q=28.0 size=    4608KiB time=00:03:48.00 bitrate= 165.6kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:50.03    
+frame= 4571 fps= 20 q=28.0 size=    4608KiB time=00:03:48.50 bitrate= 165.2kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:50.54    
+frame= 4582 fps= 20 q=28.0 size=    4608KiB time=00:03:49.05 bitrate= 164.8kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:51.06    
+frame= 4592 fps= 20 q=28.0 size=    4608KiB time=00:03:49.55 bitrate= 164.4kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:51.57    
+frame= 4602 fps= 20 q=28.0 size=    4608KiB time=00:03:50.05 bitrate= 164.1kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:52.08    
+frame= 4613 fps= 20 q=28.0 size=    4608KiB time=00:03:50.60 bitrate= 163.7kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:52.61    
+frame= 4623 fps= 20 q=28.0 size=    4608KiB time=00:03:51.10 bitrate= 163.3kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:53.12    
+frame= 4633 fps= 20 q=28.0 size=    4608KiB time=00:03:51.60 bitrate= 163.0kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:53.63    
+frame= 4643 fps= 20 q=28.0 size=    4608KiB time=00:03:52.10 bitrate= 162.6kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:54.14    
+frame= 4654 fps= 20 q=28.0 size=    4608KiB time=00:03:52.65 bitrate= 162.3kbits/s dup=0 drop=1 speed=0.991x elapsed=0:03:54.66    
+[mp4 @ 0000026889005e00] Starting second pass: moving the moov atom to the beginning of the file
+[out#0/mp4 @ 0000026887588a80] video:4628KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 1.207279%
+frame= 4698 fps= 20 q=-1.0 Lsize=    4684KiB time=00:03:54.85 bitrate= 163.4kbits/s dup=0 drop=1 speed=0.999x elapsed=0:03:55.06    
+[libx264 @ 000002688900ad40] frame I:21    Avg QP:11.17  size:153232
+[libx264 @ 000002688900ad40] frame P:1193  Avg QP:22.12  size:  1047
+[libx264 @ 000002688900ad40] frame B:3484  Avg QP:26.58  size:    78
+[libx264 @ 000002688900ad40] consecutive B-frames:  0.9%  0.6%  0.5% 98.0%
+[libx264 @ 000002688900ad40] mb I  I16..4: 76.5%  1.8% 21.7%
+[libx264 @ 000002688900ad40] mb P  I16..4:  0.4%  0.0%  0.1%  P16..4:  0.2%  0.0%  0.0%  0.0%  0.0%    skip:99.3%
+[libx264 @ 000002688900ad40] mb B  I16..4:  0.0%  0.0%  0.0%  B16..8:  0.1%  0.0%  0.0%  direct: 0.0%  skip:99.9%  L0:45.1% L1:51.4% BI: 3.5%
+[libx264 @ 000002688900ad40] 8x8 transform intra:1.5% inter:5.1%
+[libx264 @ 000002688900ad40] coded y,uvDC,uvAC intra: 17.1% 19.5% 18.7% inter: 0.0% 0.0% 0.0%
+[libx264 @ 000002688900ad40] i16 v,h,dc,p: 67% 31%  2%  0%
+[libx264 @ 000002688900ad40] i8 v,h,dc,ddl,ddr,vr,hd,vl,hu: 34% 14% 37%  2%  1%  4%  2%  2%  4%
+[libx264 @ 000002688900ad40] i4 v,h,dc,ddl,ddr,vr,hd,vl,hu: 29% 34% 17%  3%  3%  3%  5%  3%  5%
+[libx264 @ 000002688900ad40] i8c dc,h,v,p: 84%  7%  9%  0%
+[libx264 @ 000002688900ad40] Weighted P-Frames: Y:0.0% UV:0.0%
+[libx264 @ 000002688900ad40] kb/s:161.30

@@ -56,3 +56,29 @@ SCHEDULED_CHECK_IDS = frozenset({
 # `autodiag_patrol` 设计上按 1 小时时间槽轮转，但调度没接；
 # `autodiag` 只在 D-1 真跑与人手动触发时出现。
 ON_DEMAND_CHECK_IDS = frozenset({"autodiag", "autodiag_patrol"})
+
+# 设计上**没有班次**的判据：能手工跑，但没有任何调度入口。
+#
+# 为什么要单列一张表，而不是让它们落进「没人跑」那一档去报静默：
+# 「N 小时没复跑」这句话预设了「它该跑」，于是人看到会以为等下一轮就好。
+# 对它没有意义，因为下一轮不会来——`#15 time_alignment:silent` 就是这么挂了 171 小时，
+# `seen_count` 每轮加一，看起来像问题在恶化，实际是**这个问题本身不成立**。
+#
+# 一手对照：Prometheus 里「一条规则但不属于任何 rule group」在语法上不可表示——
+# 「Recording and alerting rules exist in a rule group. Rules within a group are run
+# sequentially at a regular interval」，`<rule>` 自己没有 interval 字段，
+# 只有 `<rule_group>` 有（`default = global.evaluation_interval`）。
+# 也就是「没有班次的判据」在那个模型里根本写不出来；我这边允许它存在，
+# 就必须显式把它登记下来，否则「该不该报静默」这件事没有答案。
+#   https://prometheus.io/docs/prometheus/latest/configuration/recording_rules/
+#
+# **进这张表等于关掉一条监测**，所以每条必须写理由（静态闸要求 ≥ 20 字）。
+# 反过来的风险写在明处：把一条真该跑的判据标进来，就变成「关掉=修好」，
+# 而这条防线在人手里，闸拦不住。
+UNMANNED_REASONS = {
+    "time_alignment": "跨库时间对齐要连两个库，还要先定「两边记的是不是同一时刻」的业务口径；"
+                      "口径没定之前排班，只会产出一个没人看得懂的绿。",
+    "data_health": "数据健康度是发布前的一次性检查（scripts/data_health.py），没有接进巡检；"
+                   "接进去之前得先把各节的阈值口径定下来，否则红黄档位没有依据。",
+}
+UNMANNED_CHECK_IDS = frozenset(UNMANNED_REASONS)

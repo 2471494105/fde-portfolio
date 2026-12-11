@@ -120,6 +120,19 @@ def mut_readme_unit_tests(root: Path) -> list[str]:
     return ["README.md"]
 
 
+def mut_coverage_short_reason(root: Path) -> list[str]:
+    """把「无班次」的理由缩成「暂不接」：进这张表等于关掉一条监测，必须红。
+
+    挑 `time_alignment` 而不是 `data_health`：它是真实事故那只（`#15` 挂了 171 小时），
+    改它的理由最像「有人想快点把告警压掉」——这正是这道闸要拦的动作。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "ds" / "coverage.py"
+    _mutate_text(p, r'("time_alignment":\s*)(?:"[^"]*"\s*)+,',
+                 lambda m: f'{m.group(1)}"暂不接",',
+                 "无班次理由缩成两个字")
+    return ["fde-diagnosis-agent/app/ds/coverage.py"]
+
+
 def mut_topology_dead_key(root: Path) -> list[str]:
     """把 ROUTE_PLAN 里那条已经删掉的 finalize 死键加回去。
 
@@ -433,6 +446,16 @@ TABLE = [
         "why": "首页单测条数 -1：数字必须从现算来，不能靠记性",
     },
     {
+        # 副本没有 `gov_check_run`，第 4 条（台账归属）在副本上永远「跑不了」，
+        # 拿它当控制组必然是 3 而不是 0。所以只证静态三条——`--no-db` 是必要条件，不是偷懒。
+        "name": "coverage_declared",
+        "gate": "fde-diagnosis-agent/scripts/check_coverage_declared.py",
+        "args": ["--no-db"],
+        "touch": "mut_coverage_short_reason",
+        "stdout": "下限",
+        "why": "无班次理由缩成「暂不接」：进表等于关掉一条监测，不说清为什么必须红",
+    },
+    {
         "name": "dual_rulers",
         "gate": "fde-diagnosis-agent/scripts/check_eval.py",
         "args": ["--only", "dual_rulers"],
@@ -701,6 +724,7 @@ _MUTATORS = {
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
     "mut_summary_drops_injection": mut_summary_drops_injection,
     "mut_readme_unit_tests": mut_readme_unit_tests,
+    "mut_coverage_short_reason": mut_coverage_short_reason,
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,
     "mut_criteria_expect_stat": mut_criteria_expect_stat,

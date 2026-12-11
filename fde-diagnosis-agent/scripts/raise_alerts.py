@@ -38,7 +38,9 @@ if str(ROOT) not in sys.path:
 
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
-from app.ds.coverage import ON_DEMAND_CHECK_IDS, SCHEDULED_CHECK_IDS  # noqa: E402
+from app.ds.coverage import (  # noqa: E402
+    ON_DEMAND_CHECK_IDS, SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
+)
 
 CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
 QUIET_ENV = "FDE_ALERT_QUIET"
@@ -260,9 +262,17 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # `:silent` 的关闭一起跳掉，`#12 alert_sweep:silent` 因此挂了 12 天。
     silent = al.silent_events(last, now, expected=expected,
                               scheduled=SCHEDULED_CHECK_IDS,
-                              on_demand=ON_DEMAND_CHECK_IDS)
+                              on_demand=ON_DEMAND_CHECK_IDS,
+                              unmanned=UNMANNED_CHECK_IDS)
     events.extend(silent["events"])
     closes.extend(silent["closes"])
+    # 谁都没登记班次：汇总成一条。`unmanned` 那档不报（设计如此），这一档必须报——
+    # 否则漏登记的判据停了永远不会有人知道（N-12 换了个入口）。
+    if silent["unregistered"]:
+        events.append(al.unregistered_event(silent["unregistered"]))
+    else:
+        closes.append({"dedup_key": al.UNREGISTERED_KEY,
+                       "reason": "所有判据都已登记班次"})
     over = al.overdue_events(orders, now.date(), previous=open_order_keys)
     events.extend(over["events"])
     closes.extend(over["closes"])

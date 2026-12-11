@@ -181,14 +181,45 @@ class NoShift(unittest.TestCase):
         self.assertIn("30 小时没复跑", ev["title"])
         self.assertTrue(ev["detail"]["scheduled"])
 
-    def test_not_in_schedule_says_nobody_will_run_it(self):
+    def test_unmanned_check_is_quiet_and_does_not_self_close(self):
+        """登记为「设计上没有班次」的判据：不产事件，也不自动关旧事件。
+
+        不产事件：`time_alignment` / `data_health` 根本没有调度入口，「N 小时没复跑」
+        对它不成立——那句话预设了它该跑，而下一轮不会来（`#15` 就这么涨到 171 小时，
+        看起来像问题在恶化，其实是这个问题本身不成立）。
+        不自动关：口径变更要人关一次、把理由写成「口径」而不是「修好了」；
+        否则改一次名单就能静默抹掉一页历史，那正是「关掉=修好」。
+        """
         last = {"time_alignment": {"ran_at": self.now - timedelta(hours=163)}}
-        ev = silent_only(last, self.now, expected=["time_alignment"],
-                              scheduled={"freshness"})[0]
-        self.assertIn("不在巡检清单里", ev["title"])
-        self.assertNotIn("163 小时", ev["title"],
-                         "没有班次时「多久没跑」不是重点：等到天亮也不会好")
-        self.assertFalse(ev["detail"]["scheduled"])
+        got = al.silent_events(last, self.now, expected=["time_alignment"],
+                               scheduled={"freshness"},
+                               unmanned={"time_alignment"})
+        self.assertEqual(got["events"], [])
+        self.assertEqual(got["closes"], [], "无班次的判据不许自动关旧事件")
+        self.assertEqual(got["unregistered"], [])
+
+    def test_unmanned_needs_explicit_registration(self):
+        """不在清单里、也没登记无班次 = 漏登记，必须报出来。
+
+        「谁都没登记」和「登记了没班次」看起来一样（都没人跑），处置完全相反：
+        前者要去补名单，后者什么都不用做。混成一档就会把漏登记静默掉（N-12 换个入口）。
+        """
+        last = {"time_alignment": {"ran_at": self.now - timedelta(hours=163)}}
+        got = al.silent_events(last, self.now, expected=["time_alignment"],
+                               scheduled={"freshness"})
+        self.assertEqual(got["events"], [])
+        self.assertEqual(got["unregistered"], ["time_alignment"],
+                         "漏登记被当成无班次，这条判据停了永远不会有人知道")
+
+    def test_unregistered_summary_lists_ids_and_points_at_the_file(self):
+        """汇总一条，且标题里必须带 id：人得知道去补哪几个。"""
+        ev = al.unregistered_event(["time_alignment", "data_health"])
+        self.assertIn("2 条判据没有登记班次", ev["title"])
+        self.assertIn("time_alignment", ev["title"])
+        self.assertEqual(ev["detail"]["unregistered"], ["data_health", "time_alignment"])
+        self.assertEqual(ev["dedup_key"], al.UNREGISTERED_KEY)
+        self.assertEqual(ev["severity"], "amber")
+        self.assertIn("coverage.py", ev["detail"]["hint"])
 
     def test_unknown_schedule_keeps_old_wording(self):
         # 调用方没给清单时不许说「没有班次」——不知道不等于没有
@@ -198,12 +229,10 @@ class NoShift(unittest.TestCase):
         self.assertIsNone(ev["detail"]["scheduled"])
 
     def test_no_shift_still_uses_chinese_title(self):
-        # 两种说法都必须有中文名，不许露裸 check_id
-        last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = silent_only(last, self.now, expected=["time_alignment"],
-                              scheduled=set())[0]
-        self.assertIn("跨库时间对齐", ev["title"])
-        self.assertNotIn("time_alignment：", ev["title"])
+        """两种说法都必须有中文名，不许露裸 check_id（这里钉住 unregistered 那条）。"""
+        ev = al.unregistered_event(["time_alignment"])
+        self.assertIn("没有登记班次", ev["title"])
+        self.assertNotIn("time_alignment:silent", ev["title"])
 
     def test_on_demand_is_not_reported_as_unmanned(self):
         """按需触发 vs 没班次：说反了会让人去查定时器，或者以为它坏了。"""
@@ -216,10 +245,15 @@ class NoShift(unittest.TestCase):
         self.assertEqual(ev["detail"]["schedule_mode"], "on_demand")
 
     def test_unmanned_mode_is_explicit(self):
+        """无班次必须「登记了才算」：不传就是漏登记，不能默认成安静。"""
         last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = silent_only(last, self.now, expected=["time_alignment"],
-                              scheduled={"freshness"})[0]
-        self.assertEqual(ev["detail"]["schedule_mode"], "unmanned")
+        got = al.silent_events(last, self.now, expected=["time_alignment"],
+                               scheduled={"freshness"},
+                               unmanned={"time_alignment"})
+        self.assertEqual(got["events"], [])
+        denied = al.silent_events(last, self.now, expected=["time_alignment"],
+                                  scheduled={"freshness"})
+        self.assertEqual(denied["unregistered"], ["time_alignment"])
 
 
 class SilentEdgeCases(unittest.TestCase):
@@ -257,11 +291,13 @@ class SilentEdgeCases(unittest.TestCase):
         self.assertEqual(len(edge), 1)
 
     def test_schedule_mode_always_matches_title_branch(self):
-        """三态的 detail 与标题必须同时切：分叉了，页面和落档说的就不是一件事。"""
+        """有班次两态的 detail 与标题必须同时切：分叉了，页面和落档说的就不是一件事。
+
+        无班次的两态（unmanned / unregistered）都不产 `:silent`，由 NoShift 单独钉。
+        """
         cases = [
             ("freshness", {"freshness"}, set(), "scheduled", "小时没复跑"),
             ("autodiag", {"freshness"}, {"autodiag"}, "on_demand", "按需触发"),
-            ("time_alignment", {"freshness"}, set(), "unmanned", "不在巡检清单里"),
         ]
         for check_id, sched, demand, want_mode, want_title in cases:
             with self.subTest(check_id=check_id):
@@ -275,14 +311,15 @@ class SilentEdgeCases(unittest.TestCase):
         """台账为空时一条都不报——但那是调用方的事，这里只保证不崩、不编事件。"""
         self.assertEqual(silent_only({}, self.now, expected=[]), [])
 
-    def test_never_ran_still_needs_a_schedule_answer(self):
-        """从没跑过 + 给了清单：说「从没跑过」，但仍要带 schedule_mode。"""
-        ev = silent_only({}, self.now, expected=["data_health"],
-                              scheduled={"freshness"})[0]
-        self.assertIn("不在巡检清单里", ev["title"],
-                      "没有班次时「从没跑过」会让人以为等一等就会跑")
-        self.assertEqual(ev["detail"]["schedule_mode"], "unmanned")
-        self.assertIsNone(ev["detail"]["hours"])
+    def test_never_ran_and_unregistered_is_not_called_never_ran(self):
+        """从没跑过 + 谁都没登记：进 unregistered，不产 `:silent`。
+
+        说「从没跑过」会让人以为等一等就会跑——它没有班次，等不来。
+        """
+        got = al.silent_events({}, self.now, expected=["data_health"],
+                               scheduled={"freshness"})
+        self.assertEqual(got["events"], [])
+        self.assertEqual(got["unregistered"], ["data_health"])
 
 
 class Downgrade(unittest.TestCase):
@@ -423,14 +460,18 @@ class PlanSilentUniverse(unittest.TestCase):
         one = self._one([stale], "source_values:silent")
         self.assertIn("30 小时没复跑", one["title"])
 
-    def test_history_only_check_keeps_its_own_wording(self):
-        """清单里没有、台账里跑过的（time_alignment）仍按「没有班次」说，不许说成迟到。"""
+    def test_unmanned_check_produces_no_silent_event(self):
+        """登记为无班次的判据（time_alignment）不再按静默报。
+
+        变更前它产一条「不在巡检清单里，没有任务会跑它」的 amber，`#15` 就这么涨到 171 小时。
+        现在是：一条不产，页面上不再有这行——但旧事件也不自动关（要人写理由）。
+        """
         rows = [{"check_id": "time_alignment", "run_id": 1,
                  "ran_at": self.now - timedelta(hours=163),
                  "status": "fail", "red_count": 2, "details": {"ids": ["a", "b"]}}]
-        one = self._one(rows, "time_alignment:silent")
-        self.assertIn("不在巡检清单里", one["title"])
-        self.assertEqual(one["detail"]["schedule_mode"], "unmanned")
+        self.assertNotIn("time_alignment:silent", self._keys(rows))
+        self.assertNotIn("coverage:unregistered", self._keys(rows),
+                         "time_alignment 已登记无班次，不该同时算漏登记")
 
 
 class PlanSelfError(unittest.TestCase):

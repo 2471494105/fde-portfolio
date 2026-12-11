@@ -139,6 +139,9 @@ SILENT_HOURS = 24
 # 否则 2 轮只有 10 分钟，比大厂还敏感，会把抖动当故障报。
 DELIVERY_MIN_RUNS = 2
 DELIVERY_KEY = "alert_sweep:delivery"
+# 漏登记班次的判据汇总成一条：它是配置层的完整性问题，不是某个判据的运行问题。
+# 键不带判据名，因为它可能同时装着好几个 id。
+UNREGISTERED_KEY = "coverage:unregistered"
 
 # 标题里的量词。判据的红不是都用「行」数：契约是「失败断言 + 隔离区行」的件数，
 # 值域是「越界列」数。写成「行」会在客户面前立刻被抓住——数字对不上口径。
@@ -314,6 +317,7 @@ def silent_events(
     owners: dict[str, str] | None = None,
     scheduled: Iterable[str] | None = None,
     on_demand: Iterable[str] | None = None,
+    unmanned: Iterable[str] | None = None,
 ) -> dict:
     """超过阈值没跑的判据：一类单独的事件。没登记过运行记录的判据也算静默。
 
@@ -342,16 +346,29 @@ def silent_events(
     owners = owners or OWNERS
     sched: set[str] | None = None if scheduled is None else set(scheduled)
     demand: set[str] = set(on_demand or ())
+    unman: set[str] = set(unmanned or ())
     out: list[dict] = []
     closes: list[dict] = []
+    unregistered: list[str] = []
 
     def _mode_of(check_id: str) -> str | None:
-        """三态：scheduled / on_demand / unmanned；None = 调用方没给清单，不是「没班次」。"""
+        """四态：scheduled / on_demand / unmanned / unregistered；None = 调用方没给清单。
+
+        `unmanned` 与 `unregistered` 必须分开，虽然它们「都没人跑」：
+          - `unmanned` 是**登记过**的「设计上没有班次」（`coverage.UNMANNED_REASONS`），
+            报静默是错的说法，不报；
+          - `unregistered` 是**谁都没登记**——新判据忘了进清单、id 拼错、库重建后清单没更新。
+            这一档必须报，否则就是 N-12 换了个入口：停了没人知道。
+        """
         if sched is None:
             return None
         if check_id in demand:
             return "on_demand"
-        return "scheduled" if check_id in sched else "unmanned"
+        if check_id in unman:
+            return "unmanned"
+        if check_id in sched:
+            return "scheduled"
+        return "unregistered"
 
     for check_id in expected:
         last = last_runs.get(check_id)
@@ -362,27 +379,40 @@ def silent_events(
             if isinstance(ran_at, str):
                 ran_at = datetime.fromisoformat(ran_at.replace(" ", "T", 1))
             hours = (now - ran_at).total_seconds() / 3600.0 if ran_at else None
+        mode = _mode_of(check_id)
+
         # 只把「0 ≤ hours < 阈值」当刚跑过。负数（记录时间在未来）不能一并跳过：
         # `hours < threshold` 对负数是成立的，于是时钟漂移或跨库时区错会让这条判据
         # 的静默告警**永久闭嘴**——正是「停了没人知道」那一坑换了个入口。
         # 这不是假想分支：`time_alignment` 这条判据本身就是为「两边记的不是同一时刻」立的。
         # 失效条件：`now` 改成按库时间取（不再用进程时钟）时，这条可以降级成断言。
-        if hours is not None and 0 <= hours < threshold_hours:
-            # 这一轮它跑过——「判据在跑」这条事实本身就是关闭证据，不必再等人点。
+        #
+        # 这一轮它跑过——「判据在跑」这条事实本身就是关闭证据，不必再等人点。
+        # 但前提是它**该跑**：`unmanned` 的判据手工跑一次不代表静默解除，它本来就没有静默可言。
+        if mode != "unmanned" and hours is not None and 0 <= hours < threshold_hours:
             # 挪到这里之前，这句话是 `continue`：既不出事件、也不关旧事件，于是
             # 一条真红恢复之后没人关，永远挂在页面上。
-            # 与 `time_alignment` 那种「没有班次」分开：那种等多久都不会绿，不关。
             closes.append({"dedup_key": f"{check_id}:silent",
                            "reason": f"判据在跑（{hours:.1f} 小时前刚跑过）"})
             continue
+
+        # 登记为「设计上没有班次」：不报。「N 小时没复跑」对它不成立——那句话预设了它该跑。
+        # **也不自动关旧事件**：`#15` 那条要人关一次，理由写清是口径变更而非修好了；
+        # 否则改一次名单就能静默抹掉一页历史，那正是「关掉=修好」。
+        if mode == "unmanned":
+            continue
+
+        # 谁都没登记（新判据忘了进清单、id 拼错、库重建后名单没更新）：不能落进「没班次」
+        # 那一档里安静掉。交给上层汇总成一条，别按判据一条一条报。
+        if mode == "unregistered":
+            unregistered.append(check_id)
+            continue
+
         base = TITLES.get(check_id, check_id)
-        mode = _mode_of(check_id)
         if hours is not None and hours < 0:
             title = f"{base}：上次运行记录在未来（早了 {-hours:.0f} 小时），时钟或时区不对"
         elif mode == "on_demand":
             title = f"{base}：按需触发，没有定时任务"
-        elif mode == "unmanned":
-            title = f"{base}：不在巡检清单里，没有任务会跑它"
         elif hours is None:
             title = f"{base}：从没跑过"
         else:
@@ -390,7 +420,7 @@ def silent_events(
         detail = {"hours": None if hours is None else round(hours, 1), "threshold": threshold_hours,
                   # 有没有班次：None 表示调用方没给清单，不是「没有」
                   "scheduled": None if sched is None else check_id in sched,
-                  # 三选一：scheduled / on_demand / unmanned；None = 不知道
+                  # 四选一：scheduled / on_demand / unmanned / unregistered；None = 不知道
                   "schedule_mode": mode}
         if hours is not None and hours < 0:
             # 负数留在 hours 里会让人误读成「提前跑了」；单列一项说清是时钟问题
@@ -409,7 +439,36 @@ def silent_events(
                 "notify": True,
             }
         )
-    return {"events": out, "closes": closes}
+    return {"events": out, "closes": closes, "unregistered": unregistered}
+
+
+def unregistered_event(check_ids: list[str], *, owner: str | None = None) -> dict:
+    """「谁都没登记班次」汇总成一条，不按判据一条一条报。
+
+    与 `:silent` 分开的理由：`unmanned` 是登记过的「设计上没班次」，`unregistered` 是
+    **漏登记**——新判据忘了进 `coverage`、id 拼错、库重建后名单没更新。后者必须报，
+    否则就是 N-12 换个入口：停了没人知道。
+
+    为什么汇总成一条而不是每条判据一条：它是**配置层的完整性**问题，一次修完
+    （把 id 补进清单）就整条消失；按判据拆开会让页面在「漏了 5 个 id」时出现 5 条
+    长得很像的事件，人只会挑一条看。
+    """
+    owner = owner or OWNERS.get("alert_sweep") or "值班人"
+    ids = sorted(check_ids)
+    return {
+        "dedup_key": UNREGISTERED_KEY,
+        "check_id": "alert_sweep",
+        "kind": "check_silent",
+        "severity": "amber",
+        "title": f"{len(ids)} 条判据没有登记班次：{', '.join(ids)}",
+        "detail": {
+            "unregistered": ids,
+            "hint": "补进 app/ds/coverage.py 的 SCHEDULED / ON_DEMAND / UNMANNED 之一",
+            **issue_fields("alert_sweep"),
+        },
+        "owner": owner,
+        "notify": True,
+    }
 
 
 def delivery_events(rows: list[dict], *, owner: str | None = None) -> dict:

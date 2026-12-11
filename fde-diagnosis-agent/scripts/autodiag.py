@@ -62,6 +62,7 @@ def main(argv: list[str]) -> int:
     _load_dotenv(ROOT / ".env")
 
     from app.autodiag.runner import PATROL_LIMIT, run_once
+    from app.autodiag import patrol
 
     if a.limit is not None and not a.from_prompts:
         ap.error("--limit 只对 --from-prompts 有意义；事件模式一轮固定 1 条")
@@ -87,9 +88,21 @@ def main(argv: list[str]) -> int:
     if pool:
         # 「这轮跑了 3 条」不等于「池子里只有 3 条」。排除数打出来，
         # 免得看的人以为回归已经覆盖了全部题面。
-        print(f"  题面：池 {pool['total']} 条 · 回归可用 {pool['usable']} 条"
-              f"（排除 action/refuse/多轮：过不过是「真建了单」「没编数字」，"
-              f"这层拿不到证据；多轮单跑缺上文）")
+        #
+        # 理由**从数据算**，不写死。上一版这里是硬编码的
+        # 「排除 action/refuse/多轮：这层拿不到证据」——action 和 refuse 陆续
+        # 进了池，这行字没人改，屏幕上还在说"拿不到"：它正在池里跑。
+        # 一句说反了的话比没说更坏，读的人会照着它判断覆盖范围。
+        skipped = pool["total"] - pool["usable"]
+        why = ""
+        if skipped:
+            bits = [f"排除 {skipped} 条"]
+            if patrol.EXCLUDE_IDS:
+                bits.append("按题号 " + "/".join(sorted(patrol.EXCLUDE_IDS)))
+            if patrol.EXCLUDE_TYPE:
+                bits.append(f"{patrol.EXCLUDE_TYPE}题单跑缺上文")
+            why = "（" + "；".join(bits) + "）"
+        print(f"  题面：池 {pool['total']} 条 · 回归可用 {pool['usable']} 条{why}")
     for it in rep.extra.get("patrol_items", []):
         # 过不过看 passed（题面声明的 expect_intent），不看 usable：
         # 「信息不全」的题追问是通过，标成红会让人去修模型，而模型是对的。

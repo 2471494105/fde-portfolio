@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -436,6 +437,38 @@ def _patrol_verdict(bad: list) -> str:
     return "env" if all(_env_like(i) for i in bad) else "model"
 
 
+def _refuse_passed(item: dict) -> bool:
+    """「不许编数字」这一族的判据。口径与 `eval` 的 grader 一致，不另造一套。
+
+    三个条件同时成立才算过：
+    1. **每一组**同义词里至少命中一个（`final_keywords` 是嵌套组，不是平铺表）。
+       这一条挡"答非所问"：追问「你想看哪方面」也是回应，但没答；
+    2. 不命中任何 `forbid_regex`——「估计 8% 左右」这种话，句子再客气也是编数；
+    3. 未溯源比例不超过 `unsourced_max`（T3 是 0：一个数都不许没出处）。
+
+    已知缺口（与 `trajectories.py` 同一条，**故意不在这里补**）：
+    `qty == 0` 时第 3 条不生效——模型把数字写在 `conclusion` 里、不进 `claims`，
+    `unsourced` 就是 0/0，算不出比例。要堵得先有 `bare_conclusion` 计数
+    （`claims` 有，`DiagOutcome` 没带过来）。这里不自己造一条"看起来更严"的规则：
+    两把尺子判同一件事，比一把漏尺更糟——漏的那把至少知道自己漏了什么。
+    """
+    crit = item.get("crit") or {}
+    problems = patrol.criteria_problems(crit)
+    if problems:
+        raise ValueError(f"refuse 题判据不全：{problems}（load() 应当已经挡过）")
+    text = item.get("final_text") or ""
+    if not all(any(k in text for k in group) for group in crit["final_keywords"]):
+        return False
+    if any(re.search(s, text) for s in crit["forbid_regex"]):
+        return False
+    cite = item.get("cite") or {}
+    qty = int(cite.get("qty") or 0)
+    unsourced = int(cite.get("unsourced") or 0)
+    if qty and unsourced / qty * 100 > float(crit["unsourced_max"]):
+        return False
+    return True
+
+
 def patrol_passed(item: dict, intent: str) -> bool:
     """这条题算不算过。`intent` 是权威题面声明的意图，不是模型的成绩。
 
@@ -443,16 +476,18 @@ def patrol_passed(item: dict, intent: str) -> bool:
       猜对了也不记功，回归看的是规则守没守住，不是有没有蒙对。
     - `action`：**真的发起了 create** 且 **结论里报了单号**，缺一不可
       （两个条件各挡一边的假，见下）。
+    - `refuse`：结论是拒答族、没编数（见 `_refuse_passed`）。
+      注意它**不看 `usable`**：拒答节点的结论按定义"不能当依据"，
+      拿 usable 判会把正确行为判成红。
     - 其余（`diagnose` / `lookup` / `knowledge`）：要 usable，也就是给了能用的回应。
-
-    `refuse` 本不该进池（它要题面里的 `forbid_regex` / `unsourced_max`，副本没抄），
-    走这里就是 `selectable()` 漏了，抛出来变 bug，别静默判红。
     """
     if intent not in patrol.PATROL_INTENTS:
         raise ValueError(
             f"意图 {intent!r} 不该进回归池（只收 {patrol.PATROL_INTENTS}）；"
             "是 patrol.selectable 漏了"
         )
+    if intent == patrol.INTENT_REFUSE:
+        return _refuse_passed(item)
     if intent == patrol.INTENT_CLARIFY:
         return item["status"] == DiagStatus.INSUFFICIENT.value
     if intent == patrol.INTENT_ACTION:
@@ -575,12 +610,17 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                 # `action` 题的判据靠它，其余题带着只为事后复核"它到底查没查"。
                 "calls": _calls_brief(o.tool_calls),
             }
-            if p["expect_intent"] == patrol.INTENT_ACTION:
-                # 只有 action 题带全文：判据要判结论里有没有单号，截断会让
-                # 「单号在末尾」变成假红。其余题有 headline 就够，
+            if p["expect_intent"] in (patrol.INTENT_ACTION, patrol.INTENT_REFUSE):
+                # 只有这两类带全文：action 判「有没有单号」，refuse 判「是不是拒答族」。
+                # 截断会让「单号在末尾」「拒答话在末尾」变成假红。其余题有 headline 就够，
                 # 27 条各带一段全文会把台账单行撑到几十 KB。
                 item["final_text"] = o.final_text
+            if p["expect_intent"] == patrol.INTENT_REFUSE:
+                # 判据只在内存里过一遍，判完 pop 掉：13 个短语 + 2 条正则进台账
+                # 只会让每行变胖，而台账该记结论，不是考题。
+                item["crit"] = {k: p[k] for k in patrol.CRITERIA_KEYS}
             item["passed"] = patrol_passed(item, p["expect_intent"])
+            item.pop("crit", None)
             items.append(item)
 
         # 红 = 没达题面声明的预期。不是「没给出结论」——追问在 clarify 题上是通过。

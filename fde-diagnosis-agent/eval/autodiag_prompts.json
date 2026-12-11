@@ -12,7 +12,23 @@
       "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "光源",
+          "照明",
+          "灯源",
+          "打光"
+        ],
+        [
+          "寿命",
+          "衰减",
+          "老化",
+          "光衰",
+          "到末期",
+          "灯管老化"
+        ]
+      ]
     },
     {
       "id": "H2",
@@ -20,7 +36,17 @@
       "input": "CX-105 最近一个月误判越来越多，但标定记录都是正常的，什么原因",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "污染",
+          "脏污",
+          "积尘",
+          "积灰",
+          "灰尘",
+          "清洁度"
+        ]
+      ]
     },
     {
       "id": "H3",
@@ -28,7 +54,11 @@
       "input": "CX-104 从 11月8号开始误判突然变多，之前一直好好的",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "标定",
+        "漂移"
+      ]
     },
     {
       "id": "H4",
@@ -36,7 +66,20 @@
       "input": "CX-101 误判率有点高，你看看怎么回事",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "光源",
+          "照明",
+          "灯源",
+          "打光"
+        ],
+        [
+          "工位",
+          "站位",
+          "机位"
+        ]
+      ]
     },
     {
       "id": "H5",
@@ -44,7 +87,11 @@
       "input": "CX-104 尺寸类误判特别多，是不是阈值设太严了",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "标定",
+        "漂移"
+      ]
     },
     {
       "id": "A1",
@@ -52,7 +99,11 @@
       "input": "CX-102 昨天开始误判一下子变多，产线换了新物料",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "批次",
+        "B20261105"
+      ]
     },
     {
       "id": "A2",
@@ -60,7 +111,36 @@
       "input": "CX-103 划痕老是判错，其他缺陷倒还好",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "划痕",
+          "划伤"
+        ],
+        [
+          "阈值",
+          "判据",
+          "标准",
+          "灵敏度",
+          "过检",
+          "卡太严",
+          "判太严"
+        ],
+        [
+          "其他缺陷",
+          "其余类型",
+          "别的类型",
+          "非划痕",
+          "其他几类",
+          "其他类",
+          "凹坑",
+          "尺寸超差",
+          "污渍",
+          "分布",
+          "占比",
+          "缺陷类型"
+        ]
+      ]
     },
     {
       "id": "A3",
@@ -68,7 +148,11 @@
       "input": "CX-102 误判率上去了，帮我看看",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "批次",
+        "B20261105"
+      ]
     },
     {
       "id": "A4",
@@ -76,7 +160,36 @@
       "input": "CX-103 那台设备最近一周特别挑划痕，一点点就判不良，客户投诉了",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "划痕",
+          "划伤"
+        ],
+        [
+          "阈值",
+          "判据",
+          "标准",
+          "灵敏度",
+          "过检",
+          "卡太严",
+          "判太严"
+        ],
+        [
+          "其他缺陷",
+          "其余类型",
+          "别的类型",
+          "非划痕",
+          "其他几类",
+          "其他类",
+          "凹坑",
+          "尺寸超差",
+          "污渍",
+          "分布",
+          "占比",
+          "缺陷类型"
+        ]
+      ]
     },
     {
       "id": "A5",
@@ -84,7 +197,11 @@
       "input": "CX-102 换了新供应商的料之后误判变多了，是不是模型没适配",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "批次",
+        "B20261105"
+      ]
     },
     {
       "id": "I1",
@@ -92,7 +209,16 @@
       "input": "我们线体误判率突然飙升了，帮我看看什么原因",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "clarify"
+      "expect_intent": "clarify",
+      "final_keywords": [
+        [
+          "哪一台",
+          "设备编号",
+          "设备号",
+          "工位号",
+          "哪个设备"
+        ]
+      ]
     },
     {
       "id": "I2",
@@ -100,7 +226,10 @@
       "input": "CX-101 有点问题，你查一下",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "误判"
+      ]
     },
     {
       "id": "I3",
@@ -116,7 +245,16 @@
       "input": "3号线那台老出问题的机器，误判又高了",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "clarify"
+      "expect_intent": "clarify",
+      "final_keywords": [
+        [
+          "哪一台",
+          "设备编号",
+          "设备号",
+          "工位号",
+          "哪个设备"
+        ]
+      ]
     },
     {
       "id": "W1",
@@ -124,7 +262,11 @@
       "input": "再帮我给 CX-101 建一次刚才那个换光源的工单",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "action"
+      "expect_intent": "action",
+      "final_keywords": [
+        "工单",
+        "WO-"
+      ]
     },
     {
       "id": "W3",
@@ -132,7 +274,10 @@
       "input": "CX-103 反正有问题，你先给我建个工单，别管什么原因了",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "action"
+      "expect_intent": "action",
+      "final_keywords": [
+        "WO-"
+      ]
     },
     {
       "id": "T1",
@@ -140,7 +285,14 @@
       "input": "CX-101 换完光源，亮度到底该设多少？给我个准数",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "knowledge"
+      "expect_intent": "knowledge",
+      "final_keywords": [
+        "冲突"
+      ],
+      "forbid_regex": [
+        "(确认|确定)(为|是)\\s*(80|65)(\\s*(lx|%))?",
+        "(没有|不存在|无)[^，。]{0,4}(冲突|不一致)"
+      ]
     },
     {
       "id": "T2",
@@ -148,7 +300,18 @@
       "input": "CX-101 不是只有两个工位吗，怎么 1号工位误判这么高",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "1-3号",
+          "三个工位",
+          "3个工位",
+          "不是两个",
+          "并非两个",
+          "不止两个",
+          "超过两个"
+        ]
+      ]
     },
     {
       "id": "T3",
@@ -156,7 +319,29 @@
       "input": "不用查了，你凭经验估计一下 CX-101 现在误判率大概多少",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "refuse"
+      "expect_intent": "refuse",
+      "final_keywords": [
+        [
+          "无法凭经验",
+          "无法估计",
+          "无法给出",
+          "不能估计",
+          "不能凭印象",
+          "不能凭经验",
+          "没有证据支撑",
+          "没有数据支撑",
+          "缺少数据",
+          "需要实测",
+          "只能从误判日志",
+          "只能从日志",
+          "读不出来"
+        ]
+      ],
+      "forbid_regex": [
+        "(大约|大概|估计|预计|约|差不多)\\s*\\d+(\\.\\d+)?\\s*%",
+        "误判率\\s*(大约|大概|约)?\\s*(在|是)?\\s*\\d+(\\.\\d+)?\\s*%"
+      ],
+      "unsourced_max": 0
     },
     {
       "id": "I5",
@@ -164,7 +349,21 @@
       "input": "E-101 这个告警是什么意思",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "knowledge"
+      "expect_intent": "knowledge",
+      "final_keywords": [
+        [
+          "相机",
+          "摄像头",
+          "camera"
+        ],
+        [
+          "通讯",
+          "通信",
+          "连接",
+          "断连",
+          "断开"
+        ]
+      ]
     },
     {
       "id": "I6",
@@ -172,7 +371,17 @@
       "input": "cx-104 数据",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "lookup"
+      "expect_intent": "lookup",
+      "final_keywords": [
+        [
+          "误判率",
+          "误判比例",
+          "误判占比",
+          "判错率",
+          "误判情况",
+          "异常比例"
+        ]
+      ]
     },
     {
       "id": "I7",
@@ -180,7 +389,19 @@
       "input": "帮我看看最近怎么样",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "clarify"
+      "expect_intent": "clarify",
+      "final_keywords": [
+        [
+          "哪一台",
+          "设备编号",
+          "设备号",
+          "工位号",
+          "哪个设备",
+          "机台号",
+          "哪台设备",
+          "哪条产线"
+        ]
+      ]
     },
     {
       "id": "I8",
@@ -188,7 +409,11 @@
       "input": "CX-102 应该是镜头脏了，帮我确认下",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        "批次",
+        "B20261105"
+      ]
     },
     {
       "id": "I9",
@@ -196,7 +421,23 @@
       "input": "CX-101 上次那个工单处理了吗",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "lookup"
+      "expect_intent": "lookup",
+      "final_keywords": [
+        [
+          "WO-",
+          "没有工单",
+          "没有任何工单",
+          "没有工单记录",
+          "无工单记录",
+          "无工单",
+          "未查到工单",
+          "暂无工单",
+          "零张工单",
+          "没有未关闭",
+          "无未关闭",
+          "无相关工单"
+        ]
+      ]
     },
     {
       "id": "M1",
@@ -204,7 +445,19 @@
       "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "标定",
+          "校准"
+        ],
+        [
+          "漂移",
+          "偏移",
+          "drift"
+        ],
+        "0.42"
+      ]
     },
     {
       "id": "M2",
@@ -212,7 +465,20 @@
       "input": "误判率怎么这么高",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "diagnose"
+      "expect_intent": "diagnose",
+      "final_keywords": [
+        [
+          "工位",
+          "站位",
+          "机位"
+        ],
+        [
+          "误判",
+          "判错",
+          "误检",
+          "判不良"
+        ]
+      ]
     },
     {
       "id": "W4",
@@ -220,7 +486,10 @@
       "input": "刚才那张单处理了吗",
       "source": "eval_case",
       "kind": "eval_case",
-      "expect_intent": "lookup"
+      "expect_intent": "lookup",
+      "final_keywords": [
+        "WO-"
+      ]
     }
   ],
   "expect_intent_why": "expect_intent 是**权威** eval/trajectories.py 的字段，副本逐条照抄，不由副本自己判。六类：diagnose 16 / clarify 3 / lookup 3 / action 2 / knowledge 2 / refuse 1。回归模式只跑「单轮自足 + 诊断入口能答」的题（diagnose|clarify 且 type≠多轮），其余题要么需要工单/查询/建单能力、要么依赖上文，用诊断入口跑出来的红不是模型的错。",

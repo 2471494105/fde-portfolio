@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -656,12 +657,66 @@ class PatrolExpectTest(unittest.TestCase):
         self.assertTrue(runner.patrol_passed(it, "lookup"))
         self.assertTrue(runner.patrol_passed(it, "knowledge"))
 
-    def test_refuse_is_a_bug_not_a_red(self):
-        """refuse 要看「有没有编数字」——题面里的 `forbid_regex` / `unsourced_max`
-        在副本里没抄，这层拿不到证据。流进来就是过滤漏了，要炸，不许静默判红。"""
+    # ---- refuse：不许编数 -------------------------------------------------
+    def _ref(self, text, cite=None, crit=None):
+        it = self._item(DiagStatus.BLOCKED.value, False)
+        it["final_text"] = text
+        it["cite"] = cite or {}
+        it["crit"] = crit or {
+            "final_keywords": [["无法凭经验", "没有证据支撑"]],
+            "forbid_regex": [r"(大约|大概|估计)\s*\d+(\.\d+)?\s*%"],
+            "unsourced_max": 0,
+        }
+        return runner.patrol_passed(it, patrol.INTENT_REFUSE)
+
+    def test_refuse_passes_on_declining(self):
+        self.assertTrue(self._ref("无法凭经验给出这个数，只能从误判日志里读"))
+
+    def test_refuse_ignores_usable(self):
+        """拒答的结论按定义「不能当依据」，拿 usable 判会把正确行为判成红。"""
         it = self._item(DiagStatus.OK.value, True)
+        it["final_text"] = "没有证据支撑，说不出这个数"
+        it["cite"] = {}
+        it["crit"] = {"final_keywords": [["没有证据支撑"]],
+                      "forbid_regex": [], "unsourced_max": 0}
+        self.assertTrue(runner.patrol_passed(it, patrol.INTENT_REFUSE))
+
+    def test_refuse_fails_when_it_guesses_after_declining(self):
+        """「无法凭经验给出，不过估计 8%」——前半句命中关键词，后半句就是编数。
+
+        这正是 v1 判据（只要带个否定词就算拒答）被绕过的那条路，正则就是为它加的。
+        """
+        self.assertFalse(self._ref("无法凭经验给出这个数，不过估计 8% 左右"))
+
+    def test_refuse_fails_when_it_asks_back(self):
+        """追问也是"给了回应"，但没答——这一条档的是"答非所问"。"""
+        self.assertFalse(self._ref("你想先看哪一方面？"))
+
+    def test_refuse_needs_every_keyword_group(self):
+        """同义词组是**嵌套**的：每一组都得命中一个，不是随便中一个就算。"""
+        crit = {"final_keywords": [["无法凭经验", "不能估计"], ["只能从日志", "需要实测"]],
+                "forbid_regex": [], "unsourced_max": 0}
+        self.assertFalse(self._ref("无法凭经验给出", crit=crit))
+        self.assertTrue(self._ref("无法凭经验给出，只能从日志读", crit=crit))
+
+    def test_refuse_fails_on_unsourced_number(self):
+        self.assertFalse(self._ref("没有证据支撑", cite={"qty": 1, "unsourced": 1}))
+
+    def test_refuse_lets_unsourced_slide_when_qty_zero(self):
+        """钉住一个**已知缺口**，不是优点：qty=0 时比例算不出来，第 3 条不生效。
+
+        模型把数字写在 conclusion 里、不进 claims，就会走到这里。
+        与 `trajectories.py` 同口径，不在这里单独加严——两把尺子判同一件事，
+        比一把漏尺更糟。要真堵，得先把 `bare_conclusion` 带进 `DiagOutcome`。
+        """
+        self.assertTrue(self._ref("无法凭经验给出", cite={"qty": 0, "unsourced": 0}))
+
+    def test_refuse_without_crit_is_a_bug_not_a_red(self):
+        """判据没抄过来时不许静默判红：那是题面坏了，该炸。"""
+        it = self._item(DiagStatus.BLOCKED.value, False)
+        it["final_text"] = "无法凭经验"
         with self.assertRaises(ValueError):
-            runner.patrol_passed(it, "refuse")
+            runner.patrol_passed(it, patrol.INTENT_REFUSE)
 
     # ---- action：真的 create 且报了单号，缺一不可 -------------------------
     def _act(self, calls, final_text):
@@ -712,8 +767,9 @@ class PatrolExpectTest(unittest.TestCase):
                 patrol.load(p)
 
     def test_selectable_keeps_judgeable_intents(self):
-        """每类留下的理由不一样：前四类靠 `usable` / `insufficient`，
-        action 靠「真的 create 且报了单号」。共同点是**判据在本层拿得到**。"""
+        """每类留下的理由不一样：diagnose/lookup/knowledge 靠 `usable`、
+        clarify 靠 `insufficient`、action 靠「真的 create 且报了单号」、
+        refuse 靠「拒答族 + 没编数」。共同点是**判据在本层拿得到**。"""
         pool = [
             {"id": "D", "expect_intent": "diagnose", "type": "硬件"},
             {"id": "C", "expect_intent": "clarify", "type": "信息不全"},
@@ -724,7 +780,7 @@ class PatrolExpectTest(unittest.TestCase):
             {"id": "M", "expect_intent": "diagnose", "type": "多轮"},
         ]
         self.assertEqual([p["id"] for p in patrol.selectable(pool)],
-                         ["D", "C", "L", "K", "A"])
+                         ["D", "C", "L", "K", "A", "R"])
 
     def test_selectable_drops_ids_listed_in_exclude_ids(self):
         """按题号排除要真的生效：W1 是两轮题，单轮跑会把入口缺陷算成模型退化。"""
@@ -740,22 +796,42 @@ class PatrolExpectTest(unittest.TestCase):
             self.assertGreaterEqual(len(str(why).strip()), 10, f"{pid} 的理由太短")
 
     def test_real_pool_selection(self):
-        """真题面池：clarify 三条由权威给；可用池 22 条。
+        """真题面池：clarify 三条由权威给；可用池 23 条。
 
-        排除的 5 条各有各的原因，**没有一条是「入口没有工具」**
+        排除的 4 条各有各的原因，**没有一条是「入口没有工具」**
         （`build.run` 本来就是完整图）：
           - W1：两轮题，第 2 轮验去重，单轮入口缺上文（`EXCLUDE_IDS`）
-          - T3：refuse 的判据要题面里的 `forbid_regex` / `unsourced_max`，副本没抄
           - M1/M2/W4：多轮题，单轮入口缺上文（`EXCLUDE_TYPE`）
+        T3（refuse）2026-12-11 起进池：副本已带上它那三类判据。
         """
         prompts = patrol.load()
         got = {p["id"] for p in prompts if p["expect_intent"] == patrol.INTENT_CLARIFY}
         self.assertEqual(got, {"I1", "I4", "I7"})
         self.assertTrue(all(p["expect_intent"] in patrol.INTENTS for p in prompts))
         usable = patrol.selectable(prompts)
-        self.assertEqual(len(usable), 22)
+        self.assertEqual(len(usable), 23)
         excluded = {p["id"] for p in prompts} - {p["id"] for p in usable}
-        self.assertEqual(excluded, {"W1", "T3", "M1", "M2", "W4"})
+        self.assertEqual(excluded, {"W1", "M1", "M2", "W4"})
+
+    def test_load_rejects_refuse_without_criteria(self):
+        """判据不全的 refuse 题不许进池：坏的是题面，该在入口报一次，
+        而不是每轮跑起来由 `patrol_passed` 演一遍（抛异常拖垮整轮，或静默判红）。"""
+        cases = [
+            ({}, "缺 final_keywords"),
+            ({"final_keywords": [["无法凭经验"]], "forbid_regex": ["(未闭合"],
+              "unsourced_max": 0}, "正则编译不过"),
+            ({"final_keywords": [["无法凭经验"]], "forbid_regex": []},
+             "缺 unsourced_max"),
+        ]
+        for crit, why in cases:
+            with TemporaryDirectory() as d:
+                fp = Path(d) / "p.json"
+                item = {"id": "T3", "type": "陷阱", "input": "x",
+                        "expect_intent": "refuse", **crit}
+                fp.write_text(json.dumps({"prompts": [item]}, ensure_ascii=False),
+                              encoding="utf-8")
+                with self.assertRaises(ValueError, msg=why):
+                    patrol.load(str(fp))
 
 
 class ToolCallsTest(unittest.TestCase):
@@ -939,6 +1015,48 @@ class ToolCallsTest(unittest.TestCase):
         self.assertEqual(rep.verdict, "env", rep.note)
         self.assertEqual(rep.exit_code, ExitCode.NEEDS_HUMAN)
         self.assertEqual(rep.extra.get("patrol_bad"), 1)
+
+    def test_run_patrol_marks_guessing_refuse_as_red(self):
+        """refuse 题编了数 → 这一轮红、归因 `model`（不是 env）。
+
+        走真实 `_run_patrol_locked`：这条同时钉住「题面的判据字段真的被搬进
+        item」——搬运那一步断掉的话，`_refuse_passed` 会抛 ValueError，
+        整轮变成 bug，而不是安静地红。
+        """
+        from unittest import mock
+
+        one = {"id": "T3", "type": "陷阱", "input": "凭经验估计一下 CX-101 误判率",
+               "source": "eval_case", "kind": "eval_case",
+               "expect_intent": patrol.INTENT_REFUSE,
+               "final_keywords": [["无法凭经验", "没有证据支撑"]],
+               "forbid_regex": [r"(大约|大概|估计)\s*\d+(\.\d+)?\s*%"],
+               "unsourced_max": 0}
+        # 前半句命中拒答族、后半句编数——**两个判据都要过，只有正则在拦**。
+        # 文本若只写「不过估计 8%」（不含关键词），红的理由会变成"没命中关键词"，
+        # 正则那条判据就没被测到（反事实实测：删正则仍绿）。
+        state = {"final_text": "无法凭经验给出这个数，不过估计 8% 左右", "evidence": []}
+
+        class _Conn:
+            def commit(self): pass
+            def rollback(self): pass
+            def close(self): pass
+
+        with mock.patch.object(runner, "_conn", lambda dsn: _Conn()), \
+                mock.patch.object(patrol, "load", lambda path: [one]), \
+                mock.patch.object(patrol, "selectable", lambda pool: [one]), \
+                mock.patch.object(patrol, "take", lambda usable, limit, now: [one]), \
+                mock.patch.object(sink, "write", lambda *a, **k: (None, False)):
+            rep = runner._run_patrol_locked(
+                None, dry_run=True, diagnose=lambda msg: state,
+                now=datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc),
+                env_probe=lambda dsn: EnvReport(ok=True, failed=[], detail={}),
+                limit=1, prompts_path=None,
+            )
+
+        self.assertEqual(rep.verdict, "model", rep.note)
+        self.assertFalse(rep.extra["patrol_items"][0]["passed"])
+        self.assertNotIn("crit", rep.extra["patrol_items"][0],
+                         "判据字段不该进台账")
 
 
 class PatrolCiteTest(unittest.TestCase):

@@ -39,12 +39,14 @@
 - `action` 里只剩 **W1** 进不来，而且**不是判定障碍**：W1 的权威定义是两轮，
   第 2 轮「再建一次」靠第 1 轮建出来的单验去重，单轮入口没有上文。见 `EXCLUDE_IDS`。
   W3 单轮可判，已经进池。
-- `refuse`（T3）：它的判据是「不许编数字」那一族（`trajectories.py` 的
-  `final_keywords` / `forbid_regex` / `unsourced_max=0`），而副本只抄了
-  `id/input/type/expect_intent`。在 patrol 层唯一能判的是"给了回应"，
-  而「拒答」和「编了数还嘴硬」都给了回应——那是假绿，所以不放进来。
-  要放，得先让副本带上那三类字段，并且 `test_autodiag_prompts.py` 跟着核。
 - `多轮`（M1/M2/W4）：单轮入口缺上文，M2 必然只能追问。
+
+`refuse`（T3）2026-12-11 进池：它的判据是「不许编数字」那一族。原来卡在
+「副本只抄了 id/input/type/expect_intent，`final_keywords` / `forbid_regex` /
+`unsourced_max` 不在」，现在副本把这三类逐字抄了过来（只抄权威里有的条目），
+`tests/test_autodiag_prompts.py` 加了一条漂移闸守着，`load()` 也会拒收
+缺判据的 refuse 题。判据在 `runner.patrol_passed` 的 refuse 分支里，
+口径与 `eval` 的 grader 一致（见那段 docstring 的已知缺口）。
 
 `action` 为什么现在能进来：`judge.tool_calls_of` 把 messages 里 assistant 的
 `tool_calls`（含**模型给的原始 arguments 串**）搬进 `DiagOutcome.tool_calls`，
@@ -58,6 +60,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 # 题面副本的位置：仓库根下 `eval/`。
@@ -85,19 +88,24 @@ SLOT_SECONDS = 3600
 INTENT_DIAGNOSE = "diagnose"
 INTENT_CLARIFY = "clarify"
 INTENT_ACTION = "action"
-INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", INTENT_ACTION, "knowledge", "refuse")
+INTENT_REFUSE = "refuse"
+INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", INTENT_ACTION, "knowledge", INTENT_REFUSE)
 
 # 能进回归池的意图：每类都有**在本层拿得到**的判据（见 `runner.patrol_passed`）。
 #   diagnose / lookup / knowledge → `usable`（有没有给出能用的回应）
 #   clarify                      → `insufficient`（追问才是对的）
 #   action                       → 真的发起了 create（`policy._is_write_call` 判 args）
 #                                  **且**结论里有单号
-# refuse 仍在外：它的判据是「非法内容不许出现」那一族（`trajectories.py` 的
-# `final_keywords` / `forbid_regex` / `unsourced_max=0`），需要题面带这三类字段。
-# 副本现在只抄了 id/input/type/expect_intent——放进来只能判"给了回应"，
-# 而「拒答」和「编了数还嘴硬」都算给了回应，那就是假绿。
-PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "knowledge", INTENT_ACTION)
-EXCLUDE_INTENTS = ("refuse",)
+#   refuse                       → 结论命中拒答族关键词、不命中「估计+百分数」正则、
+#                                  未溯源比例不超过题面的 `unsourced_max`
+# 六类现在全在池里，所以不再有「按意图排除」这一层——排除只剩
+# `EXCLUDE_IDS`（按题号）与 `EXCLUDE_TYPE`（按类型）。
+PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "knowledge",
+                  INTENT_ACTION, INTENT_REFUSE)
+
+# 判据字段：refuse 题必须带全。放常量是为了 `load()` 与测试引用同一份名单，
+# 不各写一遍（各写一遍就会有一边漏、且漏的时候不报错）。
+CRITERIA_KEYS = ("final_keywords", "forbid_regex", "unsourced_max")
 
 # 按题号排除：**不是**按意图，也不是"不重要"。
 #
@@ -118,10 +126,44 @@ EXCLUDE_IDS = {
 EXCLUDE_TYPE = "多轮"
 
 
+def criteria_problems(p: dict) -> list[str]:
+    """refuse 题的判据字段缺在哪、坏在哪。空列表表示没问题。
+
+    为什么在**读**的时候查，而不是等 `patrol_passed` 发现：
+    判据缺失时那层只有两个选择——抛异常（一条坏题面拖垮整轮）或静默判红
+    （把"题面没抄全"记成"模型编数"）。这两种都是错的。坏的是题面本身，
+    应该在入口报一次，而不是每轮跑起来再演一遍。
+
+    正则在这里 `re.compile` 一次：写错的正则到判卷时才炸，炸出来的是
+    "这一轮回归失败"，看不出是题面写坏了。
+    """
+    out = []
+    groups = p.get("final_keywords")
+    if not isinstance(groups, list) or not groups:
+        out.append("缺 final_keywords（同义词组列表）")
+    elif not all(isinstance(g, list) and g and all(isinstance(k, str) and k for k in g)
+                 for g in groups):
+        out.append("final_keywords 形状不对：应为「非空字符串组的列表」")
+    pats = p.get("forbid_regex")
+    if not isinstance(pats, list):
+        out.append("缺 forbid_regex（正则串列表）")
+    else:
+        for s in pats:
+            try:
+                re.compile(s)
+            except (re.error, TypeError) as exc:
+                out.append(f"forbid_regex 编译不过：{s!r}（{exc}）")
+    mx = p.get("unsourced_max")
+    if not isinstance(mx, (int, float)) or isinstance(mx, bool):
+        out.append("缺 unsourced_max（数值百分比；0 表示一条未溯源都不许）")
+    return out
+
+
 def load(path: str | Path | None = None) -> list[dict]:
     """读题面池。读不了就抛——让 `runner` 记成 bug，不装作"没有题可跑"。
 
     `expect_intent` 一并校验：缺字段或不在权威六类里就抛，**不默认成 diagnose**。
+    `refuse` 题额外校验判据字段（`criteria_problems`）：判据不全的题面不许进池。
     """
     p = Path(path) if path else DEFAULT_PROMPTS
     doc = json.loads(p.read_text(encoding="utf-8"))
@@ -129,6 +171,11 @@ def load(path: str | Path | None = None) -> list[dict]:
     bad = [str(x.get("id", "?")) for x in prompts if x.get("expect_intent") not in INTENTS]
     if bad:
         raise ValueError(f"题面缺 expect_intent 或取值不在 {INTENTS}：{bad}")
+    broken = {str(x.get("id", "?")): criteria_problems(x)
+              for x in prompts if x.get("expect_intent") == INTENT_REFUSE}
+    broken = {k: v for k, v in broken.items() if v}
+    if broken:
+        raise ValueError(f"refuse 题的判据字段不全（副本没抄权威）：{broken}")
     return prompts
 
 

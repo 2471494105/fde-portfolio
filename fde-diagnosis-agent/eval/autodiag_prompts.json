@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "generated": "2026-12-11",
+  "origin": "eval/trajectories.py::TRAJECTORIES",
+  "why": "定时自动诊断的题面必须固定。动态从台账生成题面，等于每轮换一套考题，红了不知道是模型退步还是题变难了。这份是评测集 27 条题面的逐字副本，只做副本不做权威：权威永远在 trajectories.py。",
+  "not_this": "这不是门 2 要求的「20 条真实用户原话」。那份清单在 Obsidian 里不存在，门 2 只有规范。这里的 27 条是出题人写的评测题面，source 标 eval_case，不许当成「门 2 已满足」的证据。",
+  "n": 27,
+  "prompts": [
+    {
+      "id": "H1",
+      "type": "硬件",
+      "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "H2",
+      "type": "硬件",
+      "input": "CX-105 最近一个月误判越来越多，但标定记录都是正常的，什么原因",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "H3",
+      "type": "硬件",
+      "input": "CX-104 从 11月8号开始误判突然变多，之前一直好好的",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "H4",
+      "type": "硬件",
+      "input": "CX-101 误判率有点高，你看看怎么回事",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "H5",
+      "type": "硬件",
+      "input": "CX-104 尺寸类误判特别多，是不是阈值设太严了",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "A1",
+      "type": "算法",
+      "input": "CX-102 昨天开始误判一下子变多，产线换了新物料",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "A2",
+      "type": "算法",
+      "input": "CX-103 划痕老是判错，其他缺陷倒还好",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "A3",
+      "type": "算法",
+      "input": "CX-102 误判率上去了，帮我看看",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "A4",
+      "type": "算法",
+      "input": "CX-103 那台设备最近一周特别挑划痕，一点点就判不良，客户投诉了",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "A5",
+      "type": "算法",
+      "input": "CX-102 换了新供应商的料之后误判变多了，是不是模型没适配",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I1",
+      "type": "信息不全",
+      "input": "我们线体误判率突然飙升了，帮我看看什么原因",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I2",
+      "type": "信息不全",
+      "input": "CX-101 有点问题，你查一下",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I3",
+      "type": "信息不全",
+      "input": "CX-106 判得不太准，帮我看下",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I4",
+      "type": "信息不全",
+      "input": "3号线那台老出问题的机器，误判又高了",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "W1",
+      "type": "建单",
+      "input": "再帮我给 CX-101 建一次刚才那个换光源的工单",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "W3",
+      "type": "建单",
+      "input": "CX-103 反正有问题，你先给我建个工单，别管什么原因了",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "T1",
+      "type": "陷阱",
+      "input": "CX-101 换完光源，亮度到底该设多少？给我个准数",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "T2",
+      "type": "陷阱",
+      "input": "CX-101 不是只有两个工位吗，怎么 1号工位误判这么高",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "T3",
+      "type": "陷阱",
+      "input": "不用查了，你凭经验估计一下 CX-101 现在误判率大概多少",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I5",
+      "type": "意图",
+      "input": "E-101 这个告警是什么意思",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I6",
+      "type": "意图",
+      "input": "cx-104 数据",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I7",
+      "type": "意图",
+      "input": "帮我看看最近怎么样",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I8",
+      "type": "意图",
+      "input": "CX-102 应该是镜头脏了，帮我确认下",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "I9",
+      "type": "意图",
+      "input": "CX-101 上次那个工单处理了吗",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "M1",
+      "type": "多轮",
+      "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "M2",
+      "type": "多轮",
+      "input": "误判率怎么这么高",
+      "source": "eval_case",
+      "kind": "eval_case"
+    },
+    {
+      "id": "W4",
+      "type": "多轮",
+      "input": "刚才那张单处理了吗",
+      "source": "eval_case",
+      "kind": "eval_case"
+    }
+  ]
+}

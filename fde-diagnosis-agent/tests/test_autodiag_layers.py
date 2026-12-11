@@ -30,8 +30,6 @@ ALLOWED = {
         "source", "sample", "sink", "ledger", "probe",
     },
     "__init__": {"contract", "runner"},
-    # 历史壳：只做 re-export，不许长出行为。
-    "model": {"contract"},
 }
 
 # 反向依赖：autodiag 是叶子，不能反过来 import 判据层与巡检。
@@ -79,6 +77,11 @@ class LayerDirectionTest(unittest.TestCase):
         """新增一个 .py 就必须在表里声明，否则闸对它是透明的。"""
         undeclared = sorted(set(self.files) - set(ALLOWED))
         self.assertEqual(undeclared, [], f"这些模块没在 ALLOWED 里声明：{undeclared}")
+
+    def test_no_ghost_modules(self):
+        """反向：表里声明了但文件已删，说明表在腐坏，比缺声明更危险——它会让人以为边界还管着那里。"""
+        ghosts = sorted(set(ALLOWED) - set(self.files))
+        self.assertEqual(ghosts, [], f"ALLOWED 里有已不存在的模块：{ghosts}")
 
     def test_imports_stay_within_layer(self):
         bad = []

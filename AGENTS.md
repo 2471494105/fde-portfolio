@@ -264,9 +264,11 @@ Cursor rules、AGENTS.md 规范等一手材料——但那 13 条**只停在对�
    提醒是给人看的，表达式是给编译器和测试看的。
 
 怎么发现违反：`tests/test_autodiag_layers.py`——用 `ast` 扫每个文件的 import，对照
-DOC-152 第三节那张表，越界即红。六条断言：新增 `.py` 必须在表里声明（否则闸对它透明）、
-表里声明但文件已删也要红（防表腐坏）、import 不出层、五个 IO 模块互不 import、
-只有 `runner` / `__init__` 能 import `runner`、不许反向依赖 `evalgate` / `patrol`。
+DOC-152 第三节那张表，越界即红。七条断言：新增 `.py` 必须在表里声明（否则闸对它透明）、
+表里声明但文件已删也要红（防表腐坏）、import 不出层、六个 IO 模块互不 import、
+只有 `runner` / `__init__` 能 import `runner`、不许反向依赖 `evalgate` 与**包外**的 `app.patrol`
+（巡检；`app.autodiag.patrol` 是包内 IO 模块，两者同名但不是一回事，闸按「模块前缀 + level」判，
+不能只看名字）。
 
 现状：**已装**（2026-12-11）。装闸当场抓到第一例真违规：`model.py` 这个过渡壳把
 `judge` 的判定函数也一起 re-export 了，等于留着第二个真相源。处理是把壳收窄到只转形状，

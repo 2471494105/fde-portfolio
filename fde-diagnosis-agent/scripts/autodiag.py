@@ -1,9 +1,14 @@
 """跑一轮定时自动诊断，或不落库演练一遍。
 
-用法：
+两种输入，共用一把锁、一个探针、一本台账：
+
+    # 事件模式（默认）：挑一条挂着的红事件做根因，结论写回那条事件旁边
     python -X utf8 scripts/autodiag.py --once
     python -X utf8 scripts/autodiag.py --dry-run
-    python -X utf8 scripts/autodiag.py --once --dsn=postgresql://...
+
+    # 回归模式：按时间槽取固定题面各跑一遍，汇总成一条「定期回归」事件
+    python -X utf8 scripts/autodiag.py --from-prompts
+    python -X utf8 scripts/autodiag.py --from-prompts --limit 1 --dry-run
 
 退出码与 `app/autodiag/contract.py` 的 `ExitCode` 一致：
 0 正常 / 1 要人看 / 2 自身出错 / 3 环境不满足，拒跑。
@@ -40,19 +45,40 @@ def _load_dotenv(path: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="定时自动诊断：巡检红了就跑一次根因判断")
+    ap = argparse.ArgumentParser(description="定时自动诊断：巡检红了跑根因，或跑一轮定期回归")
     ap.add_argument("--once", action="store_true", help="跑一轮（默认，显式写出来便于日志搜）")
     ap.add_argument("--dry-run", action="store_true", help="照常诊断但回滚，不落库")
     ap.add_argument("--dsn", default="", help="覆盖 FDE_CLIENT_DSN（fde_client 库）")
+    ap.add_argument("--from-prompts", action="store_true",
+                    help="回归模式：跑固定题面而不是挑红事件")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="回归模式一轮跑几条（默认 PATROL_LIMIT）")
+    ap.add_argument("--prompts", default="",
+                    help="题面文件，默认 eval/autodiag_prompts.json")
     a = ap.parse_args(argv)
 
     _load_dotenv(ROOT / ".env")
 
-    from app.autodiag.runner import run_once
+    from app.autodiag.runner import PATROL_LIMIT, run_once
 
-    rep = run_once(a.dsn or None, dry_run=a.dry_run)
+    if a.limit is not None and not a.from_prompts:
+        ap.error("--limit 只对 --from-prompts 有意义；事件模式一轮固定 1 条")
 
-    print(f"自动诊断 · {rep.status}")
+    rep = run_once(
+        a.dsn or None,
+        dry_run=a.dry_run,
+        from_prompts=a.from_prompts,
+        limit=a.limit if a.limit is not None else PATROL_LIMIT,
+        prompts_path=a.prompts or None,
+    )
+
+    print(f"自动诊断 · {rep.status}" + ("（回归模式）" if a.from_prompts else ""))
+    for it in rep.extra.get("patrol_items", []):
+        mark = "ok " if it["usable"] else "红 "
+        print(f"  {mark}{it['id']:>3} · {it['status']:<12} {it['elapsed_s']:>5.1f}s · {it['headline']}")
+        if it["error"]:
+            last = it["error"].splitlines()[-1] if it["error"].splitlines() else it["error"]
+            print(f"           {last}")
     if rep.target:
         t = rep.target
         print(f"  挑中：{t.get('title')}")

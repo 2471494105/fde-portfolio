@@ -24,18 +24,21 @@ ALLOWED = {
     "sink": {"contract"},
     "ledger": {"contract"},
     "probe": set(),
+    "patrol": set(),
     "diagnose": {"contract", "judge"},
     "runner": {
         "contract", "judge", "prompt", "diagnose",
-        "source", "sample", "sink", "ledger", "probe",
+        "source", "sample", "sink", "ledger", "probe", "patrol",
     },
     "__init__": {"contract", "runner"},
 }
 
 # 反向依赖：autodiag 是叶子，不能反过来 import 判据层与巡检。
-FORBIDDEN_PREFIXES = ("app.evalgate", "evalgate", "app.patrol", "patrol")
+# 注意 `patrol` 这个名字两边都有：`app.autodiag.patrol` 是内部模块（合法），
+# `app.patrol` / `scripts/patrol.py` 才是巡检（禁止）。判定见 `test_no_reverse_dependency`。
+FORBIDDEN_PREFIXES = ("app.evalgate", "evalgate", "app.patrol")
 
-IO_MODULES = {"source", "sample", "sink", "ledger", "probe"}
+IO_MODULES = {"source", "sample", "sink", "ledger", "probe", "patrol"}
 
 
 def _imports(path):
@@ -106,16 +109,26 @@ class LayerDirectionTest(unittest.TestCase):
             self.assertNotIn("runner", _siblings(path), f"{stem}.py 绕过了 runner")
 
     def test_no_reverse_dependency(self):
-        """不许反向依赖判据层与巡检：它们是上层，autodiag 是叶子。"""
+        """不许反向依赖判据层与巡检：它们是上层，autodiag 是叶子。
+
+        `from app.autodiag import patrol` 是内部模块，不算反向依赖；
+        只有 `from app import patrol` / `import app.patrol` 才是。
+        这两句长得几乎一样，所以这里必须按「模块前缀 + level」分开判，
+        否则要么误红，要么连真违规一起放过。
+        """
         for stem, path in self.files.items():
-            for _level, mod, names in _imports(path):
+            for level, mod, names in _imports(path):
+                if level or mod.startswith("app.autodiag"):
+                    continue  # 包内或相对 import，归 ALLOWED 那几条管
                 for bad in FORBIDDEN_PREFIXES:
                     self.assertFalse(
                         mod == bad or mod.startswith(bad + "."),
                         f"{stem}.py 反向依赖了 {mod}",
                     )
-                for name in names:
-                    self.assertNotIn(name, {"evalgate", "patrol"}, f"{stem}.py 反向依赖了 {name}")
+                if mod in ("", "app"):
+                    for name in names:
+                        self.assertNotIn(name, {"evalgate", "patrol"},
+                                         f"{stem}.py 反向依赖了 {name}")
 
 
 if __name__ == "__main__":

@@ -39,8 +39,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.autodiag import ledger, probe, prompt, sample, sink, source
+from app.autodiag import ledger, patrol, probe, prompt, sample, sink, source
 from app.autodiag.contract import (
+    HEADLINE_MAX,
     SELF_CHECK_ID,
     DiagOutcome,
     DiagResult,
@@ -55,14 +56,28 @@ from app.autodiag.judge import assert_not_false_green
 # 为什么是乘法不是常数：DOC-152 第五节要求「两个必须同步的常量写成推导关系」，
 #   原先这里写死 300 再加一段「DIAG_TIMEOUT_S 调大时必须一起调」的注释，
 #   注释不会红，表达式会跟着变。
-# 失效条件：DIAG_TIMEOUT_S 被调大时锁会一起变长，这是想要的；但若诊断条数
-#   （MAX_PER_RUN）将来大于 1，TTL 必须改成 DIAG_TIMEOUT_S × MAX_PER_RUN × 5。
+# 失效条件：DIAG_TIMEOUT_S 被调大时锁会一起变长，这是想要的；但若一轮的诊断条数
+#   涨到让「最坏耗时 ≥ TTL」，下一轮会在上一轮还没跑完时抢到锁。下面的 assert 守这条。
 LOCK_TTL_S = int(DIAG_TIMEOUT_S * 5)
 
-# 一轮最多诊断几条。演示定 1：一条够让中控台出现结论，也够让「超时/失败」
-# 这类慢路径在演示里可控。
+# 一轮最多诊断几条（事件模式）。演示定 1：一条够让中控台出现结论，
+# 也够让「超时/失败」这类慢路径在演示里可控。
 # 放宽前先按 B-08 算成本：单条 token 量 × 条数 × 频次，没有计价口径就别放宽。
 MAX_PER_RUN = 1
+
+# 定期回归一轮跑几条题面。
+# 依据：单条实测约 12.6 s（27 条批量 340.1 s），3 条约 38 s；即使三条全部撞上
+#   60 s 硬上限也只有 180 s，仍在 300 s 锁 TTL 之内。
+# 失效条件：PATROL_LIMIT × DIAG_TIMEOUT_S ≥ LOCK_TTL_S 时（下面 assert 会拦），
+#   或单条 prompt 显著变长导致均值远超 12.6 s。
+PATROL_LIMIT = 3
+
+# 最坏耗时必须小于锁 TTL，否则第二轮会在第一轮未结束时抢锁——两道闸同时跑，
+# 在同一份数据上互相干扰，而台账看起来"两轮都正常"。
+assert PATROL_LIMIT * DIAG_TIMEOUT_S < LOCK_TTL_S, (
+    f"PATROL_LIMIT({PATROL_LIMIT}) × DIAG_TIMEOUT_S({DIAG_TIMEOUT_S}) "
+    f"必须小于 LOCK_TTL_S({LOCK_TTL_S})"
+)
 
 # 事件在哪个库：`fde_client`。与 `raise_alerts.py` / `runlog.py` 同源，
 # 从 runlog 取而不是再写一遍字面量——两处各写一遍，改一处忘一处就是把两个库指叉。
@@ -93,9 +108,15 @@ class RunReport:
 
     @property
     def red_count(self) -> int:
-        """这一轮落了几条红。可用结论才是红，amber 不算。"""
-        return 1 if (self.result is not None and self.result.outcome.usable) else 0
+        """这一轮落了几条红。
 
+        事件模式：可用结论才是红，amber 不算，所以是 0/1。
+        回归模式：没给出可用结论的**条数**——那才是这一轮真正要人看的量。
+        """
+        if "patrol_bad" in self.extra:
+            return int(self.extra["patrol_bad"])
+        return 1 if (self.result is not None and self.result.outcome.usable) else 0
+    
 
 def _dsn(dsn: str | None) -> str:
     return dsn or os.environ.get("FDE_CLIENT_DSN", DEFAULT_DSN)
@@ -139,11 +160,18 @@ def _conn(dsn: str):
 def run_once(dsn: str | None = None, *, dry_run: bool = False,
              diagnose=None, now: datetime | None = None,
              lock_path: Path | None = None,
-             record=None, env_probe=None) -> RunReport:
+             record=None, env_probe=None,
+             from_prompts: bool = False, limit: int = PATROL_LIMIT,
+             prompts_path=None) -> RunReport:
     """跑一轮。
 
     `diagnose` / `record` / `env_probe` 可注入，测试用它替换真模型、真台账、真探测；
     `dry_run` 会照常诊断但回滚，用于「只看结论不落库」的演练（也因此不拿锁、不记账）。
+
+    两种输入，共用一把锁、一个探针、一本台账：
+    - 默认（事件模式）：挑一条挂着的红事件，做根因诊断，结论写回那条事件旁边。
+    - `from_prompts=True`（回归模式）：按时间槽取 `limit` 条固定题面各跑一遍，
+      汇总成**一条**「定期回归」事件，不在事件流里堆行。
     """
     now = now or datetime.now(timezone.utc)
     path = lock_path or _LOCK_PATH
@@ -156,14 +184,20 @@ def run_once(dsn: str | None = None, *, dry_run: bool = False,
             return RunReport(status="locked", exit_code=ExitCode.OK, note=why)
 
     try:
-        rep = _run_locked(dsn, dry_run=dry_run, diagnose=diagnose, now=now,
-                          env_probe=env_probe)
+        if from_prompts:
+            rep = _run_patrol_locked(dsn, dry_run=dry_run, diagnose=diagnose, now=now,
+                                     env_probe=env_probe, limit=limit,
+                                     prompts_path=prompts_path)
+        else:
+            rep = _run_locked(dsn, dry_run=dry_run, diagnose=diagnose, now=now,
+                              env_probe=env_probe)
     finally:
         if got_lock:
             _release_lock(path)
 
     if not dry_run:
-        _write_ledger(rep, dsn, t0, record)
+        _write_ledger(rep, dsn, t0, record,
+                      check_id=patrol.CHECK_ID if from_prompts else SELF_CHECK_ID)
     return rep
 
 
@@ -270,7 +304,100 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
             pass
 
 
-def _write_ledger(rep: RunReport, dsn: str | None, t0: float, record) -> None:
+def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
+                       env_probe, limit: int, prompts_path) -> RunReport:
+    """定期回归：固定题面各跑一遍，汇总成**一条**状态灯事件。
+
+    这一步**不判对错**——判据层不在这里（DOC-152：autodiag 是叶子）。
+    它只回答「模型还答得动这类问题吗」，用五态说；答得对不对由离线 `rejudge` 说。
+    两个问题混成一个，就会出现「分数涨了但答案错」那种假绿。
+
+    全绿也写事件：不写的话，中控台永远停在最后一次红，读的人以为还红着——
+    那是「撤掉自动关单」之后最容易掉进的镜像坑。
+    """
+    env_dsn = _dsn(dsn)
+
+    env = (env_probe or probe.probe)(env_dsn)
+    if not env.ok:
+        return _refuse("；".join(env.failed), env.detail)
+
+    try:
+        batch = patrol.take(patrol.load(prompts_path), limit, now)
+    except Exception as exc:  # noqa: BLE001 — 题面读不了是自身问题，不是环境
+        return RunReport(status="failed", exit_code=ExitCode.BUG, verdict="bug",
+                         note=f"题面读不了：{type(exc).__name__}: {exc}")
+    if not batch:
+        return RunReport(status="no_candidate", exit_code=ExitCode.OK, verdict="no_work",
+                         note="题面池是空的，没有可回归的题")
+
+    try:
+        conn = _conn(env_dsn)
+    except Exception as exc:  # noqa: BLE001
+        return _refuse(f"连库失败：{type(exc).__name__}: {exc}", {})
+
+    try:
+        t0 = time.perf_counter()
+        items = []
+        for p in batch:
+            o = agent_diagnose(p["input"], invoke=diagnose)
+            assert_not_false_green(o)
+            items.append({
+                "id": p["id"],
+                "status": o.status.value,
+                "usable": o.usable,
+                "headline": o.headline[:HEADLINE_MAX],
+                "elapsed_s": round(o.elapsed_s, 1),
+                "error": o.error,
+            })
+
+        bad = [i for i in items if not i["usable"]]
+        n = len(items)
+        outcome = DiagOutcome(
+            status=DiagStatus.OK if not bad else DiagStatus.ERROR,
+            headline=(f"{n} 条全部给出结论" if not bad
+                      else f"{n} 条里 {len(bad)} 条没给出结论")[:HEADLINE_MAX],
+            elapsed_s=time.perf_counter() - t0,
+        )
+        result = DiagResult(
+            target_dedup_key=patrol.PATROL_KEY,
+            target_check_id=patrol.CHECK_ID,
+            target_title=f"定期回归 {n} 条题面",
+            outcome=outcome,
+        )
+
+        # 红/黄由「本轮有没有没给出结论的」定，不用 `DiagResult.severity`：
+        # 那套是「单条结论能不能用」，在回归模式下会把全绿也判成红。
+        alert_id, is_new = sink.write(conn, result, now,
+                                      severity="red" if bad else "amber")
+        if dry_run:
+            conn.rollback()
+        else:
+            conn.commit()
+        return RunReport(
+            status="ok",
+            exit_code=ExitCode.NEEDS_HUMAN if bad else ExitCode.OK,
+            verdict="model" if bad else "ok",
+            result=result, alert_id=alert_id, is_new=is_new,
+            note=(f"定期回归 {n} 条：{len(bad)} 条没给出结论"
+                  if bad else f"定期回归 {n} 条：全部给出结论"),
+            extra={"patrol_bad": len(bad), "patrol_items": items},
+        )
+    except Exception as exc:  # noqa: BLE001
+        try:
+            conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return RunReport(status="failed", exit_code=ExitCode.BUG, verdict="bug",
+                         note=f"运行出错：{type(exc).__name__}: {exc}")
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _write_ledger(rep: RunReport, dsn: str | None, t0: float, record,
+                  check_id: str = SELF_CHECK_ID) -> None:
     """记一行台账。这里不抛：写失败要写进 note 并把退出码升成 BUG，不能吞掉。"""
     if rep.status == "locked":
         return
@@ -290,8 +417,9 @@ def _write_ledger(rep: RunReport, dsn: str | None, t0: float, record) -> None:
             red_count=rep.red_count,
             details=detail,
             dsn=_dsn(dsn),
+            check_id=check_id,
         )
     except Exception as exc:  # noqa: BLE001 — 不吞：改成 note + BUG 退出码
         rep.exit_code = ExitCode.BUG
         rep.note = (rep.note + "；" if rep.note else "") + f"台账写入失败：{exc}"
-        print(f"[autodiag] 台账写入失败（{SELF_CHECK_ID}）：{exc}", file=sys.stderr)
+        print(f"[autodiag] 台账写入失败（{check_id}）：{exc}", file=sys.stderr)

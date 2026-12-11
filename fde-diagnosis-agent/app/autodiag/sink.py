@@ -101,14 +101,21 @@ def build_detail(result: DiagResult) -> dict[str, Any]:
     }
 
 
-def write(conn, result: DiagResult, now) -> tuple[int, bool]:
+def write(conn, result: DiagResult, now,
+          severity: str | None = None) -> tuple[int, bool]:
     """写自己那一条。返回 (alert_id, 是不是新建的)。
 
     更新也涨 `seen_count`：它回答「这件事存在了几轮」，不是「推了几次」
     （与 `raise_alerts.py` 的口径一致）。
+
+    `severity` 可覆盖 `result.severity`：`DiagResult.severity` 的语义是
+    「结论能不能用 → 红/黄」，只适合单条事件诊断。定期回归是**状态灯**，
+    全绿也要更新那条事件（否则中控台永远停在最后一次红，等于假红），
+    那时红/黄由「本轮有没有没给出结论的」决定，不能沿用 usable 那套。
     """
     key = self_key(result.target_dedup_key)
     title = build_title(result)
+    sev = severity or result.severity
     payload = json.dumps(build_detail(result), ensure_ascii=False, default=str)
 
     with conn.cursor() as cur:
@@ -118,12 +125,12 @@ def write(conn, result: DiagResult, now) -> tuple[int, bool]:
             alert_id = hit[0] if not isinstance(hit, dict) else hit["alert_id"]
             cur.execute(
                 _UPDATE_SQL,
-                (now, title, result.severity, payload, alert_id),
+                (now, title, sev, payload, alert_id),
             )
             return alert_id, False
         cur.execute(
             _INSERT_SQL,
-            (key, SELF_CHECK_ID, KIND_BORROWED, result.severity, title,
+            (key, SELF_CHECK_ID, KIND_BORROWED, sev, title,
              payload, SELF_OWNER, now, now),
         )
         row = cur.fetchone()

@@ -48,14 +48,20 @@ def status_for(verdict: str) -> str:
 
 
 def record(verdict: str, duration_ms: int, red_count: int = 0,
-           details: dict | None = None, dsn: str | None = None) -> int:
-    """写一行台账，返回 `run_id`。异常不吞——见模块 docstring 第 2 条。"""
+           details: dict | None = None, dsn: str | None = None,
+           check_id: str = SELF_CHECK_ID) -> int:
+    """写一行台账，返回 `run_id`。异常不吞——见模块 docstring 第 2 条。
+
+    `check_id` 可覆盖：定期回归用 `autodiag_patrol`，与事件诊断分开记。
+    分开的理由不是好看——`alert_sweep` 按 `check_id` 分组判静默，
+    两件事混在一行里，其中一件停了查不出来。
+    """
     from app.ds import runlog
 
     payload = {"verdict": verdict}
     payload.update(details or {})
     return runlog.record(
-        check_id=SELF_CHECK_ID,
+        check_id=check_id,
         status=status_for(verdict),
         red_count=max(0, int(red_count)),
         duration_ms=max(0, int(duration_ms)),

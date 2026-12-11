@@ -133,6 +133,18 @@ def mut_coverage_short_reason(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/app/ds/coverage.py"]
 
 
+def mut_lock_out_of_range(root: Path) -> list[str]:
+    """锁里的 openai 推到声明上界之外（`>=3.51.0,<4` → 锁写 4.1.0）。
+
+    挑 openai 不挑别的：它的版本是三段纯数字，改成 `4.1.0` 只触发"区间外"那一条，
+    不会撞上 `check_lock.py` 里"非数字段退 3"的分支。变异要落在**判据**上，
+    落在解析器上就只能证明解析器会报错，证明不了闸认得这个错。
+    """
+    p = root / "fde-diagnosis-agent" / "requirements.lock.txt"
+    _mutate_text(p, r"(?m)^openai==\S+$", lambda m: "openai==4.1.0", "锁里 openai 推过上界")
+    return ["fde-diagnosis-agent/requirements.lock.txt"]
+
+
 def mut_topology_dead_key(root: Path) -> list[str]:
     """把 ROUTE_PLAN 里那条已经删掉的 finalize 死键加回去。
 
@@ -456,6 +468,17 @@ TABLE = [
         "why": "无班次理由缩成「暂不接」：进表等于关掉一条监测，不说清为什么必须红",
     },
     {
+        # 2026-12-12，F-11：锁文件进了仓库三个月没人读，所以这道闸自己也得被证一次。
+        # 纯标准库、不连库，副本上直接能跑——控制组绿是"真锁真声明"，变异组把
+        # openai 推到 `<4` 之外，红必须出现在"声明和锁必须有一个改"那一句上。
+        "name": "lock_selfconsistent",
+        "gate": "fde-diagnosis-agent/scripts/check_lock.py",
+        "args": [],
+        "touch": "mut_lock_out_of_range",
+        "stdout": "声明和锁必须有一个改",
+        "why": "锁里 openai 推到声明上界之外：静默漂移必须当场被叫住",
+    },
+    {
         "name": "dual_rulers",
         "gate": "fde-diagnosis-agent/scripts/check_eval.py",
         "args": ["--only", "dual_rulers"],
@@ -725,6 +748,7 @@ _MUTATORS = {
     "mut_summary_drops_injection": mut_summary_drops_injection,
     "mut_readme_unit_tests": mut_readme_unit_tests,
     "mut_coverage_short_reason": mut_coverage_short_reason,
+    "mut_lock_out_of_range": mut_lock_out_of_range,
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,
     "mut_criteria_expect_stat": mut_criteria_expect_stat,

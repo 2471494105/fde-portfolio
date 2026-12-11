@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1721 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1740 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1721 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1740 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -411,6 +411,19 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_coverage_declared.py --no-db
+
+      # 依赖锁自洽（2026-12-12，F-11 的前一半）。锁文件 11-30 就进了仓库，
+      # 但**没有任何东西读它**：每个 job 仍按 requirements.txt 的区间装，于是
+      # 「三个月后还能不能装出同一套」这个问题锁答了、没人问——它退化成文档。
+      # 这一节只判「锁与声明自洽」四条（都钉死 / 同名不重复 / 直接依赖不缺 / 落在区间内），
+      # 不判「装出来的是不是锁」：后者要把全部 job 的安装源换成锁，而锁只在 Windows
+      # 上验过，Linux 未知（锁头注释自己写着"未验证"）。先把那件事留着，别拿全绿去赌。
+      # 反证：锁里 openai 改成 4.1.0（声明 `<4`）→ 退 1；改成 `>=3.60.0` → 退 1。
+      - name: 依赖锁自洽
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_lock.py
 
   # 闸覆盖（2026-12-03 补）：批 B/C/D 把 20 多节并进四个聚合入口，但入口一次
   # 都没进过 CI —— CI 里跑的还是那几个散装薄壳。于是"CI 连续十几轮全绿"与

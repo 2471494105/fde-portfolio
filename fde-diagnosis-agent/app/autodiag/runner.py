@@ -367,11 +367,11 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
 def patrol_passed(item: dict, intent: str) -> bool:
     """这条题算不算过。`intent` 是权威题面声明的意图，不是模型的成绩。
 
-    - `diagnose`：要 usable，也就是模型真给了能用的结论。
     - `clarify`：题面里没有一台具体设备，**只有追问算过**。硬给结论算红——
       猜对了也不记功，回归看的是规则守没守住，不是有没有蒙对。
+    - 其余（`diagnose` / `lookup` / `knowledge`）：要 usable，也就是给了能用的回应。
 
-    其余四类意图（lookup/action/knowledge/refuse）本不该进回归池，
+    `action` / `refuse` 本不该进池（判定要看工具参数 / 有没有编数字，这层拿不到），
     走这里就是 `selectable()` 漏了，抛出来变 bug，别静默判红。
     """
     if intent not in patrol.PATROL_INTENTS:

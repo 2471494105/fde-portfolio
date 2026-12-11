@@ -88,7 +88,8 @@ def main(argv: list[str]) -> int:
         # 「这轮跑了 3 条」不等于「池子里只有 3 条」。排除数打出来，
         # 免得看的人以为回归已经覆盖了全部题面。
         print(f"  题面：池 {pool['total']} 条 · 回归可用 {pool['usable']} 条"
-              f"（其余是查库/建单/问知识/多轮题，诊断入口答不了，见 patrol 模块头）")
+              f"（排除 action/refuse/多轮：过不过是「真建了单」「没编数字」，"
+              f"这层拿不到证据；多轮单跑缺上文）")
     for it in rep.extra.get("patrol_items", []):
         # 过不过看 passed（题面声明的 expect_intent），不看 usable：
         # 「信息不全」的题追问是通过，标成红会让人去修模型，而模型是对的。

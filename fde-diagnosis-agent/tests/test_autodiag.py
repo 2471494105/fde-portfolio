@@ -621,10 +621,17 @@ class PatrolExpectTest(unittest.TestCase):
         it = self._item(DiagStatus.OK.value, True)
         self.assertTrue(runner.patrol_passed(it, patrol.INTENT_DIAGNOSE))
 
-    def test_non_diagnosis_intent_is_a_bug_not_a_red(self):
-        """lookup/action/knowledge/refuse 流进来是过滤漏了，要炸，不许静默判红。"""
+    def test_lookup_and_knowledge_are_not_a_bug(self):
+        """这两类只看「有没有给出能用的回应」，usable 就是对的判据，该放行。"""
         it = self._item(DiagStatus.OK.value, True)
-        for bad in ("lookup", "action", "knowledge", "refuse"):
+        self.assertTrue(runner.patrol_passed(it, "lookup"))
+        self.assertTrue(runner.patrol_passed(it, "knowledge"))
+
+    def test_action_and_refuse_are_a_bug_not_a_red(self):
+        """action 要看 create/query 参数、refuse 要看有没有编数字，这层拿不到证据。
+        流进来就是过滤漏了，要炸，不许静默判红。"""
+        it = self._item(DiagStatus.OK.value, True)
+        for bad in ("action", "refuse"):
             with self.assertRaises(ValueError):
                 runner.patrol_passed(it, bad)
 
@@ -645,29 +652,32 @@ class PatrolExpectTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 patrol.load(p)
 
-    def test_selectable_drops_non_diagnosis_and_multi_turn(self):
+    def test_selectable_keeps_read_only_intents(self):
         pool = [
             {"id": "D", "expect_intent": "diagnose", "type": "硬件"},
             {"id": "C", "expect_intent": "clarify", "type": "信息不全"},
             {"id": "L", "expect_intent": "lookup", "type": "意图"},
-            {"id": "A", "expect_intent": "action", "type": "建单"},
             {"id": "K", "expect_intent": "knowledge", "type": "陷阱"},
+            {"id": "A", "expect_intent": "action", "type": "建单"},
             {"id": "R", "expect_intent": "refuse", "type": "陷阱"},
             {"id": "M", "expect_intent": "diagnose", "type": "多轮"},
         ]
-        self.assertEqual([p["id"] for p in patrol.selectable(pool)], ["D", "C"])
+        self.assertEqual([p["id"] for p in patrol.selectable(pool)], ["D", "C", "L", "K"])
 
     def test_real_pool_selection(self):
-        """真题面池：clarify 三条由权威给（不是我按题面自判的），可用池 17 条。"""
+        """真题面池：clarify 三条由权威给；可用池 21 条。
+
+        排除的 6 条：action 要看 create/query 参数、refuse 要看有没有编数字、
+        多轮单跑缺上文——都不是「入口没有工具」（`build.run` 本来就是完整图）。
+        """
         prompts = patrol.load()
         got = {p["id"] for p in prompts if p["expect_intent"] == patrol.INTENT_CLARIFY}
         self.assertEqual(got, {"I1", "I4", "I7"})
         self.assertTrue(all(p["expect_intent"] in patrol.INTENTS for p in prompts))
         usable = patrol.selectable(prompts)
-        self.assertEqual(len(usable), 17)
-        # 被排除的 10 条一条都不能混进来：混进来就是用错入口测出来的红
+        self.assertEqual(len(usable), 21)
         excluded = {p["id"] for p in prompts} - {p["id"] for p in usable}
-        self.assertEqual(excluded, {"W1", "W3", "T1", "T3", "I5", "I6", "I9", "W4", "M1", "M2"})
+        self.assertEqual(excluded, {"W1", "W3", "T3", "M1", "M2", "W4"})
 
 
 class PatrolCiteTest(unittest.TestCase):

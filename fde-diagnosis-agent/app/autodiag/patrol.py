@@ -28,11 +28,23 @@
 副本逐条照抄，`tests/test_autodiag_prompts.py` 比对——副本自己判就等于
 第二份定义，两条口径迟早分叉。
 
-**回归池不等于 27 条全跑**：诊断入口（`agent_diagnose`）只能答单轮诊断题。
-`lookup` 要查库、`action` 要建单、`knowledge` 是问知识、`refuse` 是要求它
-瞎猜，`多轮`依赖上文——拿诊断入口跑这些，红了是入口用错，不是模型退化。
-所以 `selectable()` 只放 `diagnose|clarify` 且非多轮的题进来，其余**明确排除**
-（不是悄悄少跑：`runner` 会把池子大小与被排除数记进台账）。
+**回归池不等于 27 条全跑**，但排除的理由必须是真的
+--------------------------------------------------
+`agent_diagnose` 调的是 `app.graph.build.run`——**编译好的完整图，带工具**，
+`eval/run_eval.py` 用的是同一个入口。所以不存在「入口缺工具」这回事：
+早先那句"诊断入口答不了建单题"是错的，`build.run` 里 `work_order` 就在。
+
+真正进不来的是三类，各有各的判定障碍：
+
+- `action`（W1/W3）：过不过是「有没有真的 create」。而现在 `items` 只留工具名，
+  `work_order` 的 create 与 query 在名字上分不出来（见 `policy._is_write_call`：
+  它要 args）。只看"给了回应"就会放过「说建好了其实没建」。
+- `refuse`（T3）：过不过是「有没有编数字」，那是评测层判据的事。而且它拒答时
+  常说「需要先查库确认」，会被 `looks_like_clarification` 命中判成追问。
+- `多轮`（M1/M2/W4）：单轮入口缺上文，M2 必然只能追问。
+
+`lookup` / `knowledge` 反而能跑：过不过是"查到了/答出来了"，`usable` 就是对的判据，
+而且它们只读、无副作用。
 """
 
 from __future__ import annotations
@@ -66,9 +78,11 @@ INTENT_DIAGNOSE = "diagnose"
 INTENT_CLARIFY = "clarify"
 INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "action", "knowledge", "refuse")
 
-# 诊断入口能判的两类：该给结论的、该追问的。
-# 其余四类（查库/建单/问知识/要求瞎猜）用诊断入口跑出来的红不是模型的错。
-PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY)
+# 能进回归池的意图：过不过是「有没有给出能用的回应」，`usable` 就是对的判据。
+# 另外两类有各自的判定障碍（见模块头）：action 要看 create/query 参数、refuse
+# 要看有没有编数字，patrol 都拿不到——放进来只能判"有回应"，那是假绿。
+PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "knowledge")
+EXCLUDE_INTENTS = ("action", "refuse")
 
 # 多轮题单跑缺上文：M2「误判率怎么这么高」没有上文就只能追问，
 # 而我们刚把「追问」在 diagnose 题上判成红——那会把入口缺上文记成模型退化。
@@ -90,10 +104,9 @@ def load(path: str | Path | None = None) -> list[dict]:
 
 
 def selectable(prompts: list[dict]) -> list[dict]:
-    """挑出诊断入口真能答的题。
+    """挑出回归真能判的题：意图在 `PATROL_INTENTS` 里，且不是多轮题。
 
-    两个条件缺一不可：意图是 `diagnose`/`clarify`，且不是多轮题。
-    没被挑中的不是"不重要"，是**换了入口才该跑**——理由写进模块头，
+    没被挑中的不是"不重要"，是**判定条件在当前层拿不到**（见模块头）。
     排除数量由 `runner` 记进台账，不靠这行代码让人自己推。
     """
     return [p for p in prompts

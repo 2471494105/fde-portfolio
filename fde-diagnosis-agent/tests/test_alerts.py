@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import inspect
 import sys
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -320,6 +321,59 @@ class SilentEdgeCases(unittest.TestCase):
                                scheduled={"freshness"})
         self.assertEqual(got["events"], [])
         self.assertEqual(got["unregistered"], ["data_health"])
+
+
+class OpenKeysFilter(unittest.TestCase):
+    """关闭指令只在目标**真的开着**时才出现。
+
+    `plan()` 是纯函数，它算的是「按推导该关」。不筛当前状态，`--dry-run` 就会每次
+    打「待关 20+ 条」而实际 `UPDATE ... WHERE state<>'closed'` 只命中一两行——
+    **计划说的和做的事不是一件事**。最坏的地方不是多几行字，是它会让人以为
+    「这一轮关掉了十几条」，于是下次真有一批事件该关而没关时没人会注意。
+
+    一手对照 terraform：`plan` 的第一步是 "Reads the current state of any
+    already-existing remote objects"，文档专门写了 `-refresh=false` 会让 plan
+    "incomplete or incorrect"。改之前那版就是 `-refresh=false` 的效果。
+    """
+
+    now = datetime(2026, 12, 11, 22, 0, tzinfo=TZ)
+
+    @staticmethod
+    def _ra():
+        return load_raise_alerts("raise_alerts_openkeys")
+
+    def _rows(self):
+        return [
+            {"check_id": "freshness", "run_id": 2, "ran_at": self.now - timedelta(hours=1),
+             "status": "ok", "red_count": 0, "details": {"ids": []}},
+            {"check_id": "freshness", "run_id": 1, "ran_at": self.now - timedelta(hours=8),
+             "status": "ok", "red_count": 0, "details": {"ids": []}},
+        ]
+
+    def test_without_open_keys_nothing_is_filtered(self):
+        """老调用点（不给当前状态）行为不变：该关的都列出来。"""
+        _, closes, _ = self._ra().plan(self._rows(), [], self.now)
+        self.assertIn("freshness:silent", {c["dedup_key"] for c in closes})
+
+    def test_empty_open_set_drops_every_close(self):
+        """库里一条都没开着：一条关闭指令都不该出——这正是「待关 21 条」的真相。"""
+        _, closes, _ = self._ra().plan(self._rows(), [], self.now, open_keys=set())
+        self.assertEqual(closes, [])
+
+    def test_only_live_keys_survive(self):
+        """只留命中的那个，别顺手把别的也留下。"""
+        _, closes, _ = self._ra().plan(self._rows(), [], self.now,
+                                       open_keys={"freshness:silent", "other:red"})
+        self.assertEqual({c["dedup_key"] for c in closes}, {"freshness:silent"})
+
+    def test_main_actually_loads_the_live_set(self):
+        """接线点：`main()` 必须真去读当前开着的那批。
+
+        漏接的后果不是崩，是过滤恒等——`--dry-run` 又变回「待关 21 条」，
+        而单测全绿（因为纯函数那三条自己会传 open_keys）。
+        """
+        src = inspect.getsource(self._ra().main)
+        self.assertIn("open_keys=load_open_keys", src)
 
 
 class Downgrade(unittest.TestCase):

@@ -144,6 +144,24 @@ def load_orders(dsn: str) -> list[dict]:
         return [dict(r) for r in cur.fetchall()]
 
 
+def load_open_keys(dsn: str) -> list[str]:
+    """库里当前**开着**（非 closed）的全部事件 dedup_key。
+
+    与 `load_open_order_keys` 的分工：那个回答「上一轮开着的整改单还在不在」，
+    用来判「单子消失了没有」；这个回答「这条关闭指令打不打得到东西」，用来保证
+    `plan()` 说出口的就是 `apply` 会做的。
+
+    连不上库要往外抛，不许退化成空集：空集会让所有关闭指令被过滤掉，
+    页面看起来「本轮无事」，而实际上是一条都没关——比多打几行字坏得多。
+    """
+    import psycopg
+
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT dedup_key FROM gov_alert WHERE state <> 'closed'"
+                    " ORDER BY dedup_key")
+        return [r[0] for r in cur.fetchall()]
+
+
 def load_open_order_keys(dsn: str) -> list[str]:
     """当前开着的逾期事件 dedup_key。
 
@@ -174,11 +192,16 @@ def as_run(row: dict) -> dict:
 
 
 def plan(rows: list[dict], orders: list[dict], now: datetime,
-         open_order_keys: Iterable[str] = ()) -> tuple[list[dict], list[dict], dict]:
+         open_order_keys: Iterable[str] = (),
+         open_keys: Iterable[str] | None = None) -> tuple[list[dict], list[dict], dict]:
     """纯函数部分全在 app/ds/alerts.py；这里只负责把库里的形状喂进去。
 
     `open_order_keys` 是库里当前开着的逾期事件（见 `load_open_order_keys`）；
     不给就是空集，行为与旧版一致（只产不关）。
+
+    `open_keys` 是库里当前**所有**开着的事件（见 `load_open_keys`），用来把
+    「按推导该关、但其实没开着」的那些从结果里剔掉。不给就不过滤。
+    这两个不能合并：前者判「单子消失了没有」，后者判「关闭指令打不打得到东西」。
     """
     by_check: dict[str, list[dict]] = {}
     for r in rows:
@@ -287,6 +310,25 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # 红通道和下面的 error 扫描各产一次，注释里就写了「靠 seen 去重」），
     # 用它统计会把「事件 6 条」说成 7 条，而真正写进库的只有 6 条。
     final = list(seen.values())
+
+    # 只留「真的开着」的那几条关闭指令。
+    #
+    # 为什么必须过这一道：`plan()` 是纯函数，它不知道库里现在是开是关，于是把
+    # 「按推导该关」的全列了出来。`--dry-run` 因此每次都打「待关 20+ 条」，
+    # 而真正执行时 `UPDATE ... WHERE state<>'closed'` 只命中一两行——**计划说的
+    # 和做的事不是一件事**。这种偏差最坏的地方不是多打几行字：它会让人以为
+    # 「这一轮关掉了十几条」，于是下次真有一批事件该关而没关时，没人会注意。
+    #
+    # 一手对照 terraform：`plan` 的第一步就是 "Reads the current state of any
+    # already-existing remote objects to make sure that the Terraform state is
+    # up-to-date"，然后才 compare / propose；文档还专门写了 `-refresh=false`
+    # 会让 plan **"incomplete or incorrect"**。我改之前那版就是 `-refresh=false` 的效果。
+    #   https://developer.hashicorp.com/terraform/cli/commands/plan
+    # 不给 `open_keys` = 不断言当前状态（老调用点、纯逻辑测试），行为与旧版一致。
+    if open_keys is not None:
+        live = set(open_keys)
+        closes = [c for c in closes if c["dedup_key"] in live]
+
     return final, closes, al.summarize([{"state": "open", **e} for e in final])
 
 
@@ -652,7 +694,8 @@ def main(argv: list[str]) -> int:
 
     rows = load_rows(dsn)
     events, closes, summary = plan(rows, load_orders(dsn), now,
-                                   open_order_keys=load_open_order_keys(dsn))
+                                   open_order_keys=load_open_order_keys(dsn),
+                                   open_keys=load_open_keys(dsn))
     print(f"判据运行 {len(rows)} 条 · 事件 {len(events)} 条（红 {summary['red']} / 黄 {summary['amber']}）· 待关 {len(closes)} 条")
     if quiet_spec:
         print(f"静默窗口 {quiet_spec} · 现在{'在' if deferred else '不在'}窗口内（门口 {now.strftime('%H:%M')}）")

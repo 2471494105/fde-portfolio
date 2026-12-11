@@ -29,6 +29,10 @@ TITLES = {
     "alert_sweep": "事件扫描（中控台自检）",
     # 定期回归（autodiag --from-prompts）。只在标题与静默里用，见 RED_FROM_LEDGER
     "autodiag_patrol": "自动诊断定期回归",
+    # `autodiag` 的**结论**事件由 sink 自己写标题（`目标 → 结论`），不走这张表；
+    # 但它的**静默**事件（`autodiag:silent`）走，不登记就会露出裸 id。
+    # 这个 id 是 TitleOwnerCoverage 的闸抓出来的，不是想到了才补的。
+    "autodiag": "自动诊断（按需跑一次根因）",
     # 下面四个原来漏登记，中控台上直接显示英文 id——`#15` 就是活证据：
     # `time_alignment：163 小时没复跑`，客户看不懂这是什么、也不知道该找谁。
     "freshness": "数据新鲜度（表停在旧时点或写进未来）",
@@ -107,6 +111,9 @@ OWNERS = {
     "data_contract": "数据管理员",
     "alert_sweep": "值班人",
     "autodiag_patrol": "值班人",
+    # 静默事件的责任人是「该去把它跑起来的人」，不是「自动诊断自己」——
+    # 结论事件的 owner 由 sink 写成 SELF_OWNER，两条事件写的是两件事。
+    "autodiag": "值班人",
     # 与 TITLES 同批补的：漏登记的判据，owner 会落到「待指派」，
     # 页面上看起来像"没人管"，实际只是没人登记（`#15` 就是这样）。
     "value_domain": "质量工程师",

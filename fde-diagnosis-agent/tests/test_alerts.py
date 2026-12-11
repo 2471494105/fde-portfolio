@@ -270,6 +270,150 @@ class OwnerRefreshedOnUpdate(unittest.TestCase):
         self.assertIn('None if (e.get("owner") or "待指派") == "待指派"', src)
 
 
+class TitleOwnerCoverage(unittest.TestCase):
+    """页面上的每一行都得念得出来、找得到人。
+
+    `TITLES`/`OWNERS` 原来只是"加了就用"，没有任何闸——于是四个判据在台账里跑过、
+    页面上却裸着英文 id，`#15` 挂了 163 小时没人接。这里把三份清单绑在一起：
+    巡检要跑的、按需跑的都必须在两张表里登记；从台账推红事件的必须有中文名。
+    """
+
+    def test_scheduled_checks_have_title_and_owner(self):
+        from app.ds.coverage import SCHEDULED_CHECK_IDS
+
+        self.assertFalse(SCHEDULED_CHECK_IDS - set(al.TITLES),
+                         "巡检在跑却没中文名：页面会显示裸 check_id")
+        self.assertFalse(SCHEDULED_CHECK_IDS - set(al.OWNERS),
+                         "巡检在跑却没责任人：页面会显示「待指派」")
+
+    def test_on_demand_checks_have_title_and_owner(self):
+        from app.ds.coverage import ON_DEMAND_CHECK_IDS
+
+        self.assertFalse(ON_DEMAND_CHECK_IDS - set(al.TITLES))
+        self.assertFalse(ON_DEMAND_CHECK_IDS - set(al.OWNERS))
+
+    def test_red_channel_has_title(self):
+        self.assertFalse(al.RED_FROM_LEDGER - set(al.TITLES))
+
+    def test_ledger_ids_seen_in_production_are_registered(self):
+        """这四个是 2026-12-11 实测台账里出现过、且不属于上面任何一份清单的。
+
+        写死清单是脆的，但它钉的正是漏洞所在：`time_alignment`（`check_schema` 子命令）、
+        `data_health`（独立脚本）不在巡检里，`freshness`/`ref_integrity` 在巡检里但没登记。
+        新判据上线时如果只写进 CHECKS、没写进 TITLES，`scheduled` 那条会先红。
+        """
+        for cid in ("time_alignment", "data_health", "freshness", "ref_integrity"):
+            self.assertIn(cid, al.TITLES, f"{cid} 缺中文名，页面会显示裸 id")
+            self.assertNotEqual(al.OWNERS.get(cid), None, f"{cid} 缺责任人")
+
+
+# ---------------------------------------------------------------- upsert 的行为测试
+# 前面那些测的是纯函数（要不要推、标题怎么写）。这一段测**真的写进库的那条 SQL**：
+# 纯函数全对、写库那一步把参数接错，页面上照样是错的——而且看起来一切正常。
+
+class _FakeCursor:
+    def __init__(self, log, find_hit):
+        self.log = log
+        self.find_hit = find_hit
+        self._queue: list = []
+        self.rowcount = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.log.append((sql, params))
+        self.rowcount = 1
+        self._queue = []
+        if "SELECT alert_id, state" in sql:
+            self._queue = [self.find_hit] if self.find_hit else []
+        elif "RETURNING alert_id" in sql:
+            self._queue = [{"alert_id": 101}]
+        return self
+
+    def fetchone(self):
+        return self._queue.pop(0) if self._queue else None
+
+
+class _FakeConn:
+    def __init__(self, log, find_hit):
+        self.log = log
+        self.find_hit = find_hit
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return _FakeCursor(self.log, self.find_hit)
+
+
+class UpsertWritesOwnerAndCascade(unittest.TestCase):
+    """写库那一步：owner 要跟着刷，级联关闭要钉 check_id。
+
+    这两条原来只有源码字符串闸，**拼对了却把参数接错**它照样绿。
+    这里用假连接把 `upsert` 真跑一遍，看它到底把什么参数递给了 psycopg。
+    """
+
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=TZ)
+
+    def _run(self, owner="数据管理员", find_hit=None):
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location(
+            "raise_alerts_under_test", ROOT / "scripts" / "raise_alerts.py")
+        ra = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ra)
+
+        log: list = []
+        event = {
+            "dedup_key": "time_alignment:silent", "check_id": "time_alignment",
+            "kind": "check_silent", "severity": "amber",
+            "title": "跨库时间对齐（…）：不在巡检清单里，没有任务会跑它",
+            "detail": {"hours": 163.0, "schedule_mode": "unmanned"},
+            "owner": owner, "notify": True,
+        }
+        closes = [{"dedup_key": "station_contract:red", "reason": "复跑归零（0 行违约，未经人工声明）"}]
+        hit = {"alert_id": 15, "state": "open", "seen_count": 3, "detail": {}}
+        with mock.patch("psycopg.connect", return_value=_FakeConn(log, hit if find_hit is None else find_hit)):
+            ra.upsert("dsn", [event], closes, self.now)
+        return log, ra
+
+    def test_update_writes_owner_when_registry_knows_it(self):
+        log, _ = self._run(owner="数据管理员")
+        upd = [(s, p) for s, p in log if "owner = COALESCE" in s]
+        self.assertEqual(len(upd), 1, "更新分支没写 owner：改登记表对已存在的事件无效")
+        # (now, title, severity, detail, owner, alert_id)
+        self.assertEqual(upd[0][1][4], "数据管理员",
+                         "owner 参数没接上：登记表有名字，库里还是「待指派」")
+
+    def test_update_does_not_overwrite_with_unassigned(self):
+        log, _ = self._run(owner=None)
+        upd = [(s, p) for s, p in log if "owner = COALESCE" in s]
+        self.assertIsNone(upd[0][1][4],
+                          "算出「待指派」要传 NULL，否则会把人工指过的责任人冲掉")
+
+    def test_cascade_close_pins_check_id(self):
+        log, ra = self._run()
+        cascade = [(s, p) for s, p in log if "check_id = %s" in s and "state = 'closed'" in s]
+        self.assertEqual(len(cascade), 1,
+                         "级联关闭的 SQL 没有 check_id：前缀写错一个字符就会关到别人")
+        self.assertEqual(cascade[0][1][-1], ra.al.AUTODIAG_CHECK_ID,
+                         "check_id 参数不是 autodiag，等于没钉")
+
+    def test_own_close_does_not_pin_check_id(self):
+        """关原事件那条**不能**钉 autodiag：它的 check_id 是判据名。"""
+        log, _ = self._run()
+        owned = [(s, p) for s, p in log if "state = 'closed'" in s and "check_id = %s" not in s]
+        self.assertEqual(len(owned), 1, "原事件的关闭被误加了 check_id，会一条都关不掉")
+
+
 class Overdue(unittest.TestCase):
     today = date(2026, 12, 10)
 

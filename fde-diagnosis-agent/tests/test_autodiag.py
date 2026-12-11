@@ -1,0 +1,400 @@
+"""定时自动诊断的单测：钉住「不许假绿」「只写自己」「只关自己」这三条。
+
+全部离线：库用假连接，模型用注入的 `invoke`。真跑一次另由
+`scripts/autodiag.py` 负责，不进单测（它要模型、要库、要几十秒）。
+"""
+
+from __future__ import annotations
+
+import time
+import unittest
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app.autodiag import runner, sink, source
+from app.autodiag.diagnose import agent_diagnose
+from app.autodiag.model import (
+    TITLE_MAX,
+    DiagOutcome,
+    DiagResult,
+    DiagStatus,
+    assert_not_false_green,
+    headline_of,
+    looks_like_clarification,
+)
+
+
+class FakeCursor:
+    def __init__(self, conn: "FakeConn"):
+        self.conn = conn
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql: str, params=None):
+        self.conn.calls.append((" ".join(sql.split()), params))
+
+    def fetchone(self):
+        return self.conn.rows.pop(0) if self.conn.rows else None
+
+    def fetchall(self):
+        out = self.conn.fetchall_rows
+        self.conn.fetchall_rows = []
+        return out
+
+
+@dataclass
+class FakeConn:
+    """够用的假连接：记下每次 execute 的 SQL 与参数，按队列吐 fetchone 结果。"""
+
+    rows: list = field(default_factory=list)
+    fetchall_rows: list = field(default_factory=list)
+    calls: list = field(default_factory=list)
+    committed: int = 0
+    rolled: int = 0
+    closed: int = 0
+
+    def cursor(self):
+        return FakeCursor(self)
+
+    def commit(self):
+        self.committed += 1
+
+    def rollback(self):
+        self.rolled += 1
+
+    def close(self):
+        self.closed += 1
+
+
+class HeadlineTest(unittest.TestCase):
+    def test_takes_first_sentence(self):
+        self.assertEqual(headline_of("根因是标定漂移。其余三行同理。"), "根因是标定漂移")
+
+    def test_skips_leading_markup_and_blank(self):
+        self.assertEqual(headline_of("\n\n## **结论：工位归属缺失**\n第二行"), "结论：工位归属缺失")
+
+    def test_empty_gives_empty(self):
+        self.assertEqual(headline_of("   \n \n"), "")
+
+    def test_truncated_to_limit(self):
+        self.assertLessEqual(len(headline_of("啊" * 200)), 60)
+
+
+class NoFalseGreenTest(unittest.TestCase):
+    def test_non_ok_with_no_abnormal_raises(self):
+        for bad in ("无异常", "未见异常", "一切正常", "没有问题"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    assert_not_false_green(DiagOutcome(DiagStatus.ERROR, f"诊断失败，{bad}"))
+
+    def test_ok_may_say_whatever(self):
+        # ok 态说「无异常」是合法结论（真查过、真有结论），不该被拦
+        assert_not_false_green(DiagOutcome(DiagStatus.OK, "无异常，三行已复核"))
+
+    def test_timeout_is_not_ok(self):
+        o = DiagOutcome(DiagStatus.TIMEOUT, "诊断超时 60s，没有结论")
+        self.assertFalse(o.usable)
+
+
+class PromptTest(unittest.TestCase):
+    def test_uses_issue_name_not_the_counted_title(self):
+        # 带计数的标题会诱导模型引用一个没有工具出处的数字，
+        # 而数字护栏会因此把结论拦成 blocked（2026-12-11 真跑踩过）。
+        msg = source.to_prompt({
+            "title": "缺陷记录字段越界或空批次：5 行（新增 0）",
+            "check_id": "defect_fields",
+            "detail": {"issue_name": "缺陷记录字段越界、时间穿越、批次为空"},
+        })
+        self.assertIn("缺陷记录字段越界、时间穿越、批次为空", msg)
+        self.assertNotIn("5 行", msg)
+
+    def test_carries_device_and_its_provenance(self):
+        msg = source.to_prompt({"title": "x", "check_id": "c1", "detail": {}},
+                               device="CX-101", evidence="biz_defect_record 的 5 行之一")
+        self.assertIn("CX-101", msg)
+        self.assertIn("biz_defect_record 的 5 行之一", msg)
+
+    def test_falls_back_to_title_when_issue_name_missing(self):
+        msg = source.to_prompt({"title": "某判据红了", "check_id": "c1", "detail": {}})
+        self.assertIn("某判据红了", msg)
+
+
+class RowCountTest(unittest.TestCase):
+    def test_prefers_red_count_over_new_ids(self):
+        # new_ids 是「本轮新增」不是总数：空数组会被算成 0，于是 prompt 说「0 行」
+        # 而标题说「5 行」，模型当场看见矛盾。
+        self.assertEqual(source._row_count({"red_count": 5, "new_ids": []}), 5)
+
+    def test_new_ids_alone_is_not_a_total(self):
+        self.assertIsNone(source._row_count({"new_ids": []}))
+
+    def test_falls_back_to_ids_length(self):
+        self.assertEqual(source._row_count({"ids": ["a", "b"]}), 2)
+
+
+class PickSqlTest(unittest.TestCase):
+    def test_passes_own_namespace_and_excludes_self(self):
+        conn = FakeConn(rows=[None])
+        source.pick(conn)
+        sql, params = conn.calls[0]
+        self.assertEqual(params["self_check_id"], "autodiag")
+        self.assertEqual(params["prefix"], "autodiag:")
+        self.assertIn("check_id <> %(self_check_id)s", sql)
+        self.assertIn("NOT EXISTS", sql)
+
+    def test_only_reads_check_red(self):
+        conn = FakeConn(rows=[None])
+        source.pick(conn)
+        self.assertIn("g.kind = 'check_red'", conn.calls[0][0])
+
+
+class SinkTest(unittest.TestCase):
+    def _result(self, status=DiagStatus.OK, head="根因：标定漂移"):
+        return DiagResult(
+            target_dedup_key="station_contract:red",
+            target_check_id="station_contract",
+            target_title="CX-101 工位归属不明",
+            outcome=DiagOutcome(status=status, headline=head, cite={"hit": 17, "qty": 17},
+                                trace_id="run_x", elapsed_s=12.3),
+        )
+
+    def test_self_key_is_namespaced(self):
+        self.assertEqual(sink.self_key("station_contract:red"), "autodiag:station_contract:red")
+
+    def test_insert_borrows_check_red_and_records_provenance(self):
+        conn = FakeConn(rows=[None, {"alert_id": 42}])  # FIND 无 → INSERT 回 id
+        alert_id, is_new = sink.write(conn, self._result(), datetime.now(timezone.utc))
+        self.assertEqual((alert_id, is_new), (42, True))
+        insert_sql, params = conn.calls[-1]
+        self.assertIn("INSERT INTO gov_alert", insert_sql)
+        self.assertEqual(params[0], "autodiag:station_contract:red")
+        self.assertEqual(params[1], "autodiag")
+        # 借用的 kind：014_alerts.sql 的 CHECK 只允许三个值
+        self.assertEqual(params[2], "check_red")
+        self.assertIn('"derived_from_kind": "check_red"', params[5])
+
+    def test_title_truncated(self):
+        long_result = DiagResult(
+            target_dedup_key="k", target_check_id="c",
+            target_title="很长的目标标题" * 20,
+            outcome=DiagOutcome(status=DiagStatus.OK, headline="结论" * 100),
+        )
+        self.assertLessEqual(len(sink.build_title(long_result)), TITLE_MAX)
+
+    def test_close_own_scopes_to_own_check_id(self):
+        conn = FakeConn(rows=[{"alert_id": 7}])
+        n = sink.close_own(conn, "station_contract:red", datetime.now(timezone.utc), "目标已归零")
+        self.assertEqual(n, 1)
+        sql, params = conn.calls[0]
+        self.assertIn("check_id = %s", sql)
+        self.assertIn("state <> 'closed'", sql)
+        self.assertEqual(params[2], "autodiag:station_contract:red")
+        self.assertEqual(params[3], "autodiag")
+
+    def test_orphan_cleanup_only_touches_own_rows(self):
+        conn = FakeConn(fetchall_rows=[{"alert_id": 20}])
+        n = sink.close_orphans(conn, datetime.now(timezone.utc))
+        self.assertEqual(n, 1)
+        sql, params = conn.calls[0]
+        self.assertIn("a.check_id = %s", sql)
+        self.assertIn("NOT EXISTS", sql)
+        self.assertEqual(params[1], "autodiag")
+
+    def test_orphan_sql_offset_matches_prefix_length(self):
+        # _ORPHAN_SQL 里写死的 substr(..., 10) 必须等于 KEY_PREFIX 长度 + 1，
+        # 前缀一改这里就得跟着改——钉住它，免得静默错位。
+        self.assertEqual(len(source.KEY_PREFIX) + 1, 10)
+
+
+class ClarifyMarkersTest(unittest.TestCase):
+    """2026-12-11 真跑抓到的形态：非空、没被拦、没超时，但内容是反问。"""
+
+    def test_asking_back_is_clarification(self):
+        self.assertTrue(looks_like_clarification("还缺一个设备编号"))
+        self.assertTrue(looks_like_clarification("请提供发生时间，我好排查"))
+
+    def test_conclusion_that_mentions_missing_is_not_clarification(self):
+        # 同时命中「缺少」和「建议」：按结论处理，不能藏进 amber
+        self.assertFalse(looks_like_clarification("缺少标定记录，建议先复标再复跑"))
+
+    def test_descriptive_missing_is_not_clarification(self):
+        # 「缺少字段级校验」是诊断结论，不是要东西。这条真结论曾被误判成反问。
+        self.assertFalse(looks_like_clarification(
+            "这不是设备硬件故障，而是缺陷记录写入侧缺少字段级校验（批次必填、置信度上限）"))
+
+    def test_plain_conclusion_is_not_clarification(self):
+        self.assertFalse(looks_like_clarification("根因是标定漂移"))
+        self.assertFalse(looks_like_clarification(""))
+
+
+class DiagnoseTriStateTest(unittest.TestCase):
+    def test_exception_becomes_error(self):
+        def boom(msg):
+            raise RuntimeError("连不上模型")
+
+        o = agent_diagnose("x", invoke=boom)
+        self.assertIs(o.status, DiagStatus.ERROR)
+        self.assertIn("RuntimeError", o.headline)
+        self.assertFalse(o.usable)
+
+    def test_slow_becomes_timeout_without_waiting_for_thread(self):
+        def slow(msg):
+            time.sleep(0.6)
+            return {"final_text": "迟到的结论"}
+
+        t0 = time.time()
+        o = agent_diagnose("x", timeout=0.05, invoke=slow)
+        spent = time.time() - t0
+        self.assertIs(o.status, DiagStatus.TIMEOUT)
+        # 主流程不等那条线程：远小于 0.6s
+        self.assertLess(spent, 0.4)
+
+    def test_blocked_wins_over_final_text(self):
+        def blocked(msg):
+            return {"final_text": "根因是标定漂移", "blocked": ["引用缺失"], "cite": {}}
+
+        o = agent_diagnose("x", invoke=blocked)
+        self.assertIs(o.status, DiagStatus.BLOCKED)
+        self.assertFalse(o.usable)
+
+    def test_empty_final_is_error_not_ok(self):
+        def empty(msg):
+            return {"final_text": "", "stop_reason": "budget_exhausted"}
+
+        o = agent_diagnose("x", invoke=empty)
+        self.assertIs(o.status, DiagStatus.ERROR)
+        self.assertIn("budget_exhausted", o.error)
+
+    def test_ok_carries_cite_and_trace(self):
+        def good(msg):
+            return {"final_text": "根因：标定漂移。建议先复标。",
+                    "cite": {"cite_hit": 17, "cite_qty": 17}, "trace_id": "run_1"}
+
+        o = agent_diagnose("x", invoke=good)
+        self.assertIs(o.status, DiagStatus.OK)
+        self.assertEqual(o.headline, "根因：标定漂移")
+        self.assertEqual(o.trace_id, "run_1")
+        self.assertTrue(o.usable)
+
+    def test_cite_stats_key_is_read(self):
+        # run() 返回原始 state，键名是 cite_stats；只认 cite 会拿到空 dict，
+        # 页面上显示「引用未回传」——看起来像模型没给，其实是读错了键。
+        def good(msg):
+            return {"final_text": "根因：标定漂移。", "cite_stats": {"cite_hit": 17, "cite_qty": 17}}
+
+        o = agent_diagnose("x", invoke=good)
+        self.assertEqual(o.cite.get("cite_hit"), 17)
+
+    def test_asking_back_is_insufficient_not_ok(self):
+        def ask(msg):
+            return {"final_text": "你提到「巡检判据 defect_fields 报缺陷记录字段越界或空…」，"
+                                  "还缺一个设备编号"}
+
+        o = agent_diagnose("x", invoke=ask)
+        self.assertIs(o.status, DiagStatus.INSUFFICIENT)
+        self.assertFalse(o.usable)
+
+
+class RunnerTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.lock = Path(self.tmp.name) / "autodiag.lock"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _patch_conn(self, conn):
+        orig = runner._conn
+        runner._conn = lambda dsn: conn
+        self.addCleanup(lambda: setattr(runner, "_conn", orig))
+
+    def _patch_sample(self, value):
+        """替掉「样本行 → 设备」那一步：它要真库，单测里不需要。
+
+        value 是 `(device, evidence)` 或 None。
+        """
+        orig = runner.sample.device_of
+        runner.sample.device_of = lambda conn, ev: value
+        self.addCleanup(lambda: setattr(runner.sample, "device_of", orig))
+
+    def test_no_candidate_exits_zero(self):
+        conn = FakeConn(rows=[None])
+        self._patch_conn(conn)
+        rep = runner.run_once("postgresql://x", dry_run=True)
+        self.assertEqual((rep.status, rep.exit_code), ("no_candidate", 0))
+        self.assertEqual(rep.note, "没有待诊断的活事件")
+
+    def test_lock_held_is_zero_not_error(self):
+        self.lock.write_text("pid=1 at=x", encoding="utf-8")
+        rep = runner.run_once("postgresql://x", lock_path=self.lock)
+        self.assertEqual((rep.status, rep.exit_code), ("locked", 0))
+
+    def test_ok_writes_one_and_commits(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "CX-101 红",
+                 "detail": {"ids": [1, 2]}, "last_seen": "2026-12-11"}
+        # 顺序：pick → 事件；is_alive → 活着；write 的 FIND → 无；INSERT → id
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        self._patch_conn(conn)
+        self._patch_sample(("CX-101", "public.biz_defect_record 的 5 行之一"))
+        rep = runner.run_once("postgresql://x", dry_run=False, lock_path=self.lock,
+                              diagnose=lambda msg: {"final_text": "根因：标定漂移。",
+                                                    "cite": {"cite_hit": 3, "cite_qty": 3}})
+        self.assertEqual(rep.status, "ok")
+        self.assertEqual(rep.exit_code, 0)
+        self.assertEqual(rep.alert_id, 9)
+        self.assertEqual(conn.committed, 1)
+        self.assertIsNotNone(rep.result)
+        self.assertLessEqual(len(sink.build_title(rep.result)), TITLE_MAX)
+
+    def test_failure_status_exits_one(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        self._patch_conn(conn)
+        self._patch_sample(("CX-101", "test"))
+        rep = runner.run_once("postgresql://x", dry_run=False, lock_path=self.lock,
+                              diagnose=lambda msg: {"final_text": "", "stop_reason": "x"})
+        self.assertEqual(rep.status, "ok")   # 跑完了
+        self.assertEqual(rep.exit_code, 1)   # 但结论不可用，要人看
+        self.assertFalse(rep.result.outcome.usable)
+
+    def test_no_device_skips_model_and_records_insufficient(self):
+        """落不到设备时不该调模型：省一次调用，也别让它反问出一条假结论。"""
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        self._patch_conn(conn)
+        self._patch_sample(None)
+        called = []
+
+        def should_not_run(msg):
+            called.append(msg)
+            return {"final_text": "不该跑到这里"}
+
+        rep = runner.run_once("postgresql://x", dry_run=False, lock_path=self.lock,
+                              diagnose=should_not_run)
+        self.assertEqual(called, [])
+        self.assertIs(rep.result.outcome.status, DiagStatus.INSUFFICIENT)
+        self.assertEqual(rep.exit_code, 1)
+        self.assertEqual(rep.result.device, "")
+
+    def test_target_closed_during_diagnosis_goes_stale(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        # pick → 事件；alive 查询 → None（已关）；close_own → 1 行
+        conn = FakeConn(rows=[event, None, {"alert_id": 5}])
+        self._patch_conn(conn)
+        self._patch_sample(("CX-101", "test"))
+        rep = runner.run_once("postgresql://x", dry_run=False, lock_path=self.lock,
+                              diagnose=lambda msg: {"final_text": "根因：标定漂移。"})
+        self.assertEqual((rep.status, rep.exit_code), ("stale", 1))
+        self.assertEqual(rep.closed_own, 1)
+        # 没有 INSERT：stale 时不许把结论落成一条新红
+        self.assertFalse(any("INSERT INTO gov_alert" in s for s, _ in conn.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

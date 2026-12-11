@@ -4,7 +4,7 @@
 >
 > - **技术清单**：[FDE-diagnosis-agent-technical-guide-20261207.pdf](https://github.com/2471494105/fde-portfolio/releases/download/v1.1.3/FDE-diagnosis-agent-technical-guide-20261207.pdf) —— 58 个技术点分九簇，每条带 `file:line` 与实测数字，30 页。**想知道这项目技术上到底做了什么，先看这份。**
 > - **项目介绍**：[`docs/20261120_项目介绍.pdf`](fde-diagnosis-agent/docs/20261120_项目介绍.pdf) —— 11 页：场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语。
-> - **文档索引**：[`docs/00_文档索引.md`](fde-diagnosis-agent/docs/00_文档索引.md) —— 148 篇里哪篇能信、哪篇只是历史，由 CI 守着三方一致。
+> - **文档索引**：[`docs/00_文档索引.md`](fde-diagnosis-agent/docs/00_文档索引.md) —— 149 篇里哪篇能信、哪篇只是历史，由 CI 守着三方一致。
 >
 > 想直接跑：见本页《先看一眼》，只装 Python，不连库、不要 key。整包下载：[Release v1.1.3](https://github.com/2471494105/fde-portfolio/releases/tag/v1.1.3)
 
@@ -44,7 +44,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 | 设备事实回指 | 29 条设备事实全部指回 facts 行，0 条指不回（回指清单 196 条） |
 | 结论要点覆盖 | 100%（26 条有措辞判据，0 条未满；I3 不设措辞判据，改由结构事实判，见 DOC-113） |
 | 单次全量耗时 | 340.1 s，平均 12.6 s/条 |
-| 单元测试 | 1396 条全绿，18.0 s（2026-12-11 本机复测；报告里记的 16 s 是 12-04 在空载机器上的数） |
+| 单元测试 | 1434 条全绿，20.8 s（2026-12-11 本机复测；报告里记的 16 s 是 12-04 在空载机器上的数） |
 | 四轴指纹 | code_hash `c557f18d43fc` / seed_hash `2822fbbb87d9` / grader_hash `2aec75747350` / cases_hash `9e65f9634650` / commit `544e74b` |
 
 > 上表与**当前代码同代**：本轮只在 `eval/` 与 `tests/` 下改判据、标注与断言，`code_hash` 一个字符没动。两个不参与横比的诊断轴：`prompt_hash b9c56222bf71`（prompt 文本单独指纹）与 `fixture_hash 32a844c7952c`（判据的考卷补到第几条反例）——它们改变不影响数字能不能比，只说明这把尺子验到什么程度。
@@ -82,7 +82,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 4. **在脏数据上真把它弄红过**：往库里塞一条脏记录，四种查法一致性判据会 `FAIL`、退出码 1，删掉后回到绿。
 
-判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（148 篇，索引由 CI 守着三方一致）。
+判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（149 篇，索引由 CI 守着三方一致）。
 
 ## 30 秒看懂
 
@@ -136,7 +136,7 @@ fde-diagnosis-agent/
   app/web/           FastAPI + 静态页，多轮会话靠 thread_id
   eval/              27 条用例（硬件5/算法5/信息不全4/建单2/陷阱3/意图5/多轮3）
   mock_qms/          模拟 QMS，刻意复现集成陷阱
-  docs/              工程清单、选型、意图层改造、Checkpointer、溯源校验、护栏设计（148 篇，有索引）
+  docs/              工程清单、选型、意图层改造、Checkpointer、溯源校验、护栏设计（149 篇，有索引）
   tests/             385条护栏单测（不连库、不发 HTTP）+ 全套共 1396 条
 mock-mes/            客户的库的替身：四账号权限、三条取数路、变更单流程、三个故障注入
 ```

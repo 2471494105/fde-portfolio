@@ -1,0 +1,58 @@
+"""巡检覆盖清单：哪些判据「有班次」。
+
+静默事件原来只说「多久没跑」。可选不是「多久没跑」，这三句话底下压着四件事：
+
+| 实际 | 事件看起来 | 会不会自己变绿 |
+|---|---|---|
+| 在清单里，这一轮还没轮到 | `X：26 小时没复跑` | 会，下一轮就跑 |
+| 不在清单里，没有任何任务跑它 | `X：163 小时没复跑` | **永远不会** |
+| 从没跑过（新上线、台账被清） | `X：从没跑过` | 看有没有班次 |
+
+第三种与第一、二种的分界见 `raise_alerts.plan` 的注释：
+只对「已经跑过的判据」查静默，从没跑过的属于上线问题。
+
+第二种是真事：`time_alignment`（`check_schema.py` 的子命令，要连两个库）
+和 `data_health`（`scripts/data_health.py`）都不在 `scripts/patrol.py` 的 CHECKS 里，
+12-05 之后没再跑过，`gov_alert #15` 挂了 163 小时、标题还是英文 id、
+责任人「待指派」。人看到「163 小时没复跑」会以为等到下一轮就好，
+而下一轮不会来——它不是迟到了，是**没有班次**。
+
+所以这张表把「有班次」显式写下来，静默事件按它分两种说法。
+`data_contract+source_values` 是一个脚本产两个 check_id，展开成两个；
+`alert_sweep` 不在 CHECKS 里，但巡检的最后一步就是跑它（`patrol.py` 的
+`run_one("raise_alerts.py", ...)`），所以它也有班次。
+
+**不 import `scripts/patrol.py`**：`app/ds` 是纯函数层，不能反向依赖脚本
+（`app/autodiag` 是叶子，ds 依赖它已经要小心，再反向成环更难查）。
+两边一致靠 `tests/test_alerts.py::PatrolCoverageTest` 逐条比 CHECKS 展开后的集合——
+漂了会红，不会静默对不上。
+
+失效条件：这份表只在「巡检由同一套计划任务驱动」时成立。
+如果以后 `time_alignment` / `data_health` 被接进 CHECKS，**必须同时改这里**，
+否则它们会被一直报成「没有任务会跑它」——那是另一种假红。
+"""
+
+from __future__ import annotations
+
+# 与 `scripts/patrol.py::CHECKS` 展开后的 check_id 逐字相同（含 `+` 拆分与 alert_sweep）
+SCHEDULED_CHECK_IDS = frozenset({
+    "station_contract",
+    "status_policy",
+    "defect_fields",
+    "data_contract",
+    "source_values",
+    "alarm_ack",
+    "source_schema",
+    "freshness",
+    "ref_integrity",
+    # 巡检的最后一步：跑 raise_alerts 自己。它写 alert_sweep 那行台账。
+    "alert_sweep",
+})
+
+# 按需触发：有人显式跑才动，没有固定班次。
+# 与「没班次」**必须分开说**：
+#   - 这两个不是坏了，是本来就没排班（用户明确要求不自动跑）；
+#   - 报成「没有任务会跑它」会让人以为"本该有个任务、没启动"，去查定时器。
+# `autodiag_patrol` 设计上按 1 小时时间槽轮转，但调度没接；
+# `autodiag` 只在 D-1 真跑与人手动触发时出现。
+ON_DEMAND_CHECK_IDS = frozenset({"autodiag", "autodiag_patrol"})

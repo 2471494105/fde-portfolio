@@ -37,6 +37,7 @@ if str(ROOT) not in sys.path:
 
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
+from app.ds.coverage import ON_DEMAND_CHECK_IDS, SCHEDULED_CHECK_IDS  # noqa: E402
 
 CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
 QUIET_ENV = "FDE_ALERT_QUIET"
@@ -156,8 +157,13 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
 
     last = {cid: as_run(rs[0]) for cid, rs in by_check.items()
             if rs and not al.is_external(cid)}
-    # 只对「已经跑过的判据」查静默：从没跑过的判据属于上线问题，不该混进数据问题里
-    events.extend(al.silent_events(last, now, expected=list(last.keys()) or []))
+    # 只对「已经跑过的判据」查静默：从没跑过的判据属于上线问题，不该混进数据问题里。
+    # 但「跑过」不等于「有人在跑它」：time_alignment / data_health 都不在巡检清单里，
+    # 它们出现在 last 里只因为有人手动跑过一次。传 scheduled 让它说真话——
+    # 在清单里是「迟到了」，不在清单里是「没有班次」，后者等多久都不会绿。
+    events.extend(al.silent_events(last, now, expected=list(last.keys()) or [],
+                                   scheduled=SCHEDULED_CHECK_IDS,
+                                   on_demand=ON_DEMAND_CHECK_IDS))
     events.extend(al.overdue_events(orders, now.date()))
 
     # 同一个 dedup_key 一次只能出一条，去重放在最后一道
@@ -237,10 +243,13 @@ def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> d
                 (now, c["reason"], c["dedup_key"]),
             )
         for k in al.cascade_keys(closes):
+            # 第二道锁：`cascade_keys` 已经只产 `autodiag:` 前缀的键，但前缀匹配
+            # 写错一个字符就会关到别人。SQL 上再钉一次 check_id，见
+            # 《定时自动诊断》7.1「能关的只有自己」。
             cur.execute(
                 "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
-                " WHERE dedup_key = %s AND state <> 'closed'",
-                (now, "目标红已关闭，诊断结论随之归档", k),
+                " WHERE dedup_key = %s AND check_id = %s AND state <> 'closed'",
+                (now, "目标红已关闭，诊断结论随之归档", k, al.AUTODIAG_CHECK_ID),
             )
             cascaded += cur.rowcount
     return {"pushed": pushed, "cascaded": cascaded}
@@ -417,11 +426,20 @@ def cmd_state(dsn: str, alert_id: int, state: str, by: str | None, reason: str |
             # 只拿第一条的 rowcount 判断「这次到底改了没有」：后面几条是顺手
             # 归档，它们不存在也不该把这次操作说成失败。
             for i, k in enumerate(al.close_targets(key)):
-                cur.execute(
-                    "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
-                    " WHERE dedup_key = %s AND state <> 'closed'",
-                    (now, reason if i == 0 else "目标红已手动关闭，诊断结论随之归档", k),
-                )
+                # i==0 是用户点的那条（check_id 是判据名，不能钉）；
+                # i>0 是跟着归档的诊断结论，SQL 上钉死 check_id —— 同 upsert 的理由。
+                if i == 0:
+                    cur.execute(
+                        "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                        " WHERE dedup_key = %s AND state <> 'closed'",
+                        (now, reason, k),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                        " WHERE dedup_key = %s AND check_id = %s AND state <> 'closed'",
+                        (now, "目标红已手动关闭，诊断结论随之归档", k, al.AUTODIAG_CHECK_ID),
+                    )
                 if i == 0:
                     own = cur.rowcount
         got = own

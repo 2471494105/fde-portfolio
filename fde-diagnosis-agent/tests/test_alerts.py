@@ -140,6 +140,120 @@ class Silence(unittest.TestCase):
         self.assertNotIn("autodiag_patrol：", ev["title"], "标题不该露出裸 check_id")
 
 
+class NoShift(unittest.TestCase):
+    """静默分两种：在清单里是迟到了，不在清单里是**没有班次**。
+
+    后者等多久都不会绿。把两件事压成一句话，人会一直等一个不会来的下一轮——
+    `gov_alert #15 time_alignment` 就这么挂了 163 小时。
+    """
+
+    now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
+
+    def test_in_schedule_says_late(self):
+        last = {"freshness": {"ran_at": self.now - timedelta(hours=30)}}
+        ev = al.silent_events(last, self.now, expected=["freshness"],
+                              scheduled={"freshness"})[0]
+        self.assertIn("30 小时没复跑", ev["title"])
+        self.assertTrue(ev["detail"]["scheduled"])
+
+    def test_not_in_schedule_says_nobody_will_run_it(self):
+        last = {"time_alignment": {"ran_at": self.now - timedelta(hours=163)}}
+        ev = al.silent_events(last, self.now, expected=["time_alignment"],
+                              scheduled={"freshness"})[0]
+        self.assertIn("不在巡检清单里", ev["title"])
+        self.assertNotIn("163 小时", ev["title"],
+                         "没有班次时「多久没跑」不是重点：等到天亮也不会好")
+        self.assertFalse(ev["detail"]["scheduled"])
+
+    def test_unknown_schedule_keeps_old_wording(self):
+        # 调用方没给清单时不许说「没有班次」——不知道不等于没有
+        last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
+        ev = al.silent_events(last, self.now, expected=["time_alignment"])[0]
+        self.assertIn("30 小时没复跑", ev["title"])
+        self.assertIsNone(ev["detail"]["scheduled"])
+
+    def test_no_shift_still_uses_chinese_title(self):
+        # 两种说法都必须有中文名，不许露裸 check_id
+        last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
+        ev = al.silent_events(last, self.now, expected=["time_alignment"],
+                              scheduled=set())[0]
+        self.assertIn("跨库时间对齐", ev["title"])
+        self.assertNotIn("time_alignment：", ev["title"])
+
+    def test_on_demand_is_not_reported_as_unmanned(self):
+        """按需触发 vs 没班次：说反了会让人去查定时器，或者以为它坏了。"""
+        last = {"autodiag": {"ran_at": self.now - timedelta(hours=30)}}
+        ev = al.silent_events(last, self.now, expected=["autodiag"],
+                              scheduled={"freshness"},
+                              on_demand={"autodiag"})[0]
+        self.assertIn("按需触发", ev["title"])
+        self.assertNotIn("没有任务会跑它", ev["title"])
+        self.assertEqual(ev["detail"]["schedule_mode"], "on_demand")
+
+    def test_unmanned_mode_is_explicit(self):
+        last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
+        ev = al.silent_events(last, self.now, expected=["time_alignment"],
+                              scheduled={"freshness"})[0]
+        self.assertEqual(ev["detail"]["schedule_mode"], "unmanned")
+
+
+class Downgrade(unittest.TestCase):
+    """red → warn 也算一次变化：要通知，但只通知一次。"""
+
+    def test_fail_to_warn_notifies_when_count_drops(self):
+        prev = run(1, ["4", "5", "6", "7", "8"], status="fail")
+        cur = run(2, ["4", "5", "6"], status="warn")
+        e = al.plan_transition("defect_fields", prev, cur)["events"][0]
+        self.assertTrue(e["notify"],
+                        "3 < 5 且没有新增编号，只靠 grew 会漏掉这次降档")
+        self.assertEqual(e["severity"], "amber")
+        self.assertTrue(e["detail"]["downgraded"])
+        self.assertEqual(e["detail"]["severity_from"], "red")
+        self.assertIn("档位下调", e["title"])
+
+    def test_warn_to_warn_does_not_notify_again(self):
+        prev = run(1, ["4", "5"], status="warn")
+        cur = run(2, ["4", "5"], status="warn")
+        e = al.plan_transition("defect_fields", prev, cur)["events"][0]
+        self.assertFalse(e["notify"], "降档只推一次，不能每轮都推")
+        self.assertFalse(e["detail"]["downgraded"])
+
+    def test_warn_to_fail_is_not_downgrade(self):
+        prev = run(1, [], status="warn")
+        cur = run(2, ["4"], status="fail")
+        e = al.plan_transition("defect_fields", prev, cur)["events"][0]
+        self.assertTrue(e["notify"])
+        self.assertFalse(e["detail"]["downgraded"], "升档不是降档")
+
+
+class PatrolCoverage(unittest.TestCase):
+    """覆盖清单只有一个真相：`scripts/patrol.py` 的 CHECKS。
+
+    `app/ds/coverage.py` 是它的镜像（ds 层不 import 脚本）。两份漂了，
+    静默事件就会把「有班次」和「没班次」说反——而这两种说反都是静默的。
+    """
+
+    def test_scheduled_matches_patrol_checks(self):
+        import importlib.util
+
+        from app.ds.coverage import SCHEDULED_CHECK_IDS
+
+        spec = importlib.util.spec_from_file_location(
+            "patrol_under_coverage_test", ROOT / "scripts" / "patrol.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        got: set[str] = set()
+        for check_id, _label, _script in mod.CHECKS:
+            # 「data_contract+source_values」是一个脚本产两个 check_id
+            got |= {x for x in check_id.split("+") if x}
+        # 巡检最后一步跑 raise_alerts.py，它写 alert_sweep 那行台账
+        got.add("alert_sweep")
+
+        self.assertEqual(got, set(SCHEDULED_CHECK_IDS),
+                         "CHECKS 加了判据而 coverage 没跟上，静默会把它说成「没有班次」")
+
+
 class Overdue(unittest.TestCase):
     today = date(2026, 12, 10)
 

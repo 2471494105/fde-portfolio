@@ -115,11 +115,34 @@ def take_lock(path: str, ttl: int) -> tuple[bool, str]:
     return True, ""
 
 
+def _default_lock_ttl(check_timeout: int) -> int:
+    """最坏一轮的总耗时上界，用作锁的默认 TTL。
+
+    约束来源：每个 `CHECKS` 条目各卡满一次 `check_timeout`，再加最后那次
+    事件扫描（`run_one("raise_alerts.py")`）。`CHECKS` 里「data_contract+source_values」
+    是**一个脚本产两个 check_id**，所以按脚本数算，不按 check_id 数算。
+
+    为什么单独一个函数：原来 900 是硬编码，和「8×180」从来没有被写在一起对过，
+    最坏路径上锁先过期，第二个巡检能合法抢进来，两轮同时写台账
+    （《谁在看着闸》§5）。抽成函数后 `tests/test_patrol_lock.py` 能直接算它，
+    不用跑一遍 main 去反推。
+
+    失效条件（任一成立，这个乘法就不再覆盖最坏路径）：
+    ① 巡检改成并发跑判据——要按最长路径重算，不是求和；
+    ② `CHECKS` 里出现会自己 spawn 子进程的脚本；
+    ③ `_patrol` 里新增了 `run_one` 调用而这里没跟着 +1。
+    显式 `--lock-ttl=` 走另一条路，不与 `check_timeout` 联动（反证要用）。
+    """
+    return (len(CHECKS) + 1) * check_timeout
+
+
 def main(argv: list[str]) -> int:
     quiet = "--quiet" in argv
     extra: list[str] = []
     lock_file = os.path.join(ROOT, "logs", "patrol.lock")
-    lock_ttl = 900
+    # 默认 TTL 由 `_default_lock_ttl` 现算（见那里的约束与失效条件）；
+    # `--lock-ttl=` 显式给了就按给定的来。原来这里是硬编码 900，覆盖不了最坏一轮。
+    lock_ttl = None
     # 单条判据的超时。实测 8 道合计 12 s、最慢单条 14.2 s（edge 渲染那条在 mock-mes 侧，
     # 这里最快），180 s 约 12 倍余量；原来是 300 s（25 倍），人手动跑时卡住要干等 5 分钟。
     # 可配：`--check-timeout=1` 就是用来反证「超时会不会被正确报成 exit=2」的。
@@ -133,6 +156,8 @@ def main(argv: list[str]) -> int:
             lock_ttl = int(a.split("=", 1)[1])
         elif a.startswith("--check-timeout="):
             check_timeout = int(a.split("=", 1)[1])
+    if lock_ttl is None:
+        lock_ttl = _default_lock_ttl(check_timeout)
 
     got, why = take_lock(lock_file, lock_ttl)
     if not got:

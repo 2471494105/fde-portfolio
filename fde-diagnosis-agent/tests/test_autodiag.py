@@ -580,6 +580,32 @@ class CascadePrefixTest(unittest.TestCase):
 
         self.assertEqual(al.AUTODIAG_PREFIX, KEY_PREFIX)
 
+    def test_check_id_matches_sink(self):
+        """级联 close 的 SQL 带 `AND check_id = 这个值`：漂了就一条都关不掉。
+
+        关不掉和关错都是静默的——`rowcount=0` 不会有人看。
+        """
+        from app.autodiag.contract import SELF_CHECK_ID
+
+        self.assertEqual(al.AUTODIAG_CHECK_ID, SELF_CHECK_ID)
+
+    def test_sink_cannot_write_state(self):
+        """B-07 的闸：sink 的 SQL 里不许出现 state 赋值。
+
+        读源码，不跑一遍：跑了只能证明「这一次没写到」，读源码能证明「以后也写不了」。
+        `state <> 'closed'` 是读条件（判断这条还活着），不算写，所以正则只抓赋值。
+        """
+        import re
+
+        repo = Path(__file__).resolve().parents[1]
+        src = (repo / "app" / "autodiag" / "sink.py").read_text(encoding="utf-8")
+        self.assertIsNone(
+            re.search(r"\bstate\s*=", src),
+            "sink 只能写 title/severity/detail，改 state 是巡检与人（raise_alerts）的事",
+        )
+        for forbidden in ("closed_at", "closed_reason", "DELETE "):
+            self.assertNotIn(forbidden, src, f"sink 不许出现 {forbidden}：关闭与删除都不归它")
+
     def test_only_red_events_cascade(self):
         closes = [
             {"dedup_key": "station_contract:red", "reason": "复跑归零"},

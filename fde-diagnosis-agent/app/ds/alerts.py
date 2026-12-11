@@ -29,6 +29,15 @@ TITLES = {
     "alert_sweep": "事件扫描（中控台自检）",
     # 定期回归（autodiag --from-prompts）。只在标题与静默里用，见 RED_FROM_LEDGER
     "autodiag_patrol": "自动诊断定期回归",
+    # 下面四个原来漏登记，中控台上直接显示英文 id——`#15` 就是活证据：
+    # `time_alignment：163 小时没复跑`，客户看不懂这是什么、也不知道该找谁。
+    "freshness": "数据新鲜度（表停在旧时点或写进未来）",
+    "ref_integrity": "跨表引用对不上（join 不起来）",
+    "data_health": "数据健康度（重复、空值、分布异常）",
+    "time_alignment": "跨库时间对齐（两边记的不是同一时刻）",
+    # 判据在 app/ds/checks.py 里，从未进过巡检与台账；先登记名字，
+    # 等它接线时标题不会裸着出现。不登记 owner 是因为还没人认领它。
+    "work_order_state_stage_conflict": "工单状态与工序阶段冲突",
 }
 
 # 自动诊断写的结论事件前缀。**必须与 `app.autodiag.contract.KEY_PREFIX` 逐字相同**：
@@ -36,6 +45,11 @@ TITLES = {
 # 两边漂了不会报错，只会「关了一条不存在的键」——看起来关过，其实没关。
 # `tests/test_autodiag.py::CascadePrefixTest` 钉住这两个字符串相等。
 AUTODIAG_PREFIX = "autodiag:"
+
+# 诊断结论那一行的 check_id。**必须与 `app.autodiag.contract.SELF_CHECK_ID` 逐字相同**：
+# 这是《定时自动诊断》7.1「能关的只有自己」在语句层的第二道锁——
+# 只靠 dedup_key 前缀匹配，写错一个字符就会关到别人。
+AUTODIAG_CHECK_ID = "autodiag"
 
 
 def cascade_keys(closes: list[dict], prefix: str = AUTODIAG_PREFIX) -> list[str]:
@@ -93,6 +107,13 @@ OWNERS = {
     "data_contract": "数据管理员",
     "alert_sweep": "值班人",
     "autodiag_patrol": "值班人",
+    # 与 TITLES 同批补的：漏登记的判据，owner 会落到「待指派」，
+    # 页面上看起来像"没人管"，实际只是没人登记（`#15` 就是这样）。
+    "value_domain": "质量工程师",
+    "freshness": "数据管理员",
+    "ref_integrity": "数据管理员",
+    "data_health": "数据管理员",
+    "time_alignment": "数据管理员",
 }
 
 SILENT_HOURS = 24
@@ -104,6 +125,12 @@ UNITS = {
     "source_values": "列",
     "status_policy": "条",
     "alarm_ack": "条",
+    # 这三个的量词由各自的 red_count 口径定，不是估的：
+    # freshness 的 dataset 写的就是「表级新鲜度（N 张表）」；
+    # time_alignment 的红是「对不上的测量项」；data_health 是 `len(issues)`。
+    "freshness": "表",
+    "time_alignment": "项",
+    "data_health": "项",
 }
 
 # 类别登记表是「客户怎么讲这件事」的唯一来源：事件里带过去，页面不再自己拼名字
@@ -137,12 +164,17 @@ def diff_ids(prev: Iterable[Any] | None, cur: Iterable[Any] | None) -> dict[str,
     }
 
 
-def _title(check_id: str, n: int, delta: int | None = None) -> str:
+def _title(check_id: str, n: int, delta: int | None = None,
+           downgraded: bool = False) -> str:
     base = TITLES.get(check_id, check_id)
     unit = UNITS.get(check_id, "行")
     if delta is None:
-        return f"{base}：{n} {unit}"
-    return f"{base}：{n} {unit}（新增 {delta}）"
+        head = f"{base}：{n} {unit}"
+    else:
+        head = f"{base}：{n} {unit}（新增 {delta}）"
+    # 降档单独标出来。否则标题从「5 行」变成「3 行」看着只是少了两行，
+    # 而实际是这条判据从「拒跑」退到了「只提醒」——严重度换了一档。
+    return f"{head}（档位下调：红→黄）" if downgraded else head
 
 
 def plan_transition(
@@ -198,12 +230,20 @@ def plan_transition(
         # 判据自己判「黄」时（warn：有越界但没到拒跑），事件也必须是黄：
         # 把黄写成红，客户第一次看到就会问「你不是说这只是提醒吗」。
         sev = "amber" if cur.get("status") == "warn" else "red"
+        # 档位下调也算一次变化：fail→warn 是「这条判据从拒跑退到只提醒」，
+        # 只靠条数看会漏——red 5 行 → warn 3 行时 3 < 5、new 也空，
+        # `grew=False`，于是「变好了」这件事永远不通知（`谁在看着闸` 的欠账）。
+        # 只在真降档的那一次为 True：靠 prev/cur 的 status 比，不比条数，
+        # 所以下一轮 warn→warn 不会重复推（防抖）。
+        prev_sev = "amber" if (prev or {}).get("status") == "warn" else "red"
+        downgraded = bool(prev) and prev_sev == "red" and sev == "amber"
         event = {
             "dedup_key": key_red,
             "check_id": check_id,
             "kind": "check_red",
             "severity": sev,
-            "title": _title(check_id, cur_n, len(d["new"]) if comparable else None),
+            "title": _title(check_id, cur_n, len(d["new"]) if comparable else None,
+                            downgraded=downgraded),
             "detail": {
                 "run_id": cur.get("run_id"),
                 "red_count": cur_n,
@@ -212,10 +252,13 @@ def plan_transition(
                 "new_ids": d["new"],
                 "gone_ids": d["gone"],
                 "same_count": len(d["same"]),
+                # 档位从哪来、降到哪去：标题只说结论，字段留证据
+                "severity_from": prev_sev if prev else None,
+                "downgraded": downgraded,
                 **issue_fields(check_id),
             },
             "owner": owner,
-            "notify": bool(first or grew),
+            "notify": bool(first or grew or downgraded),
         }
         events.append(event)
         closes.append({"dedup_key": key_silent, "reason": "判据已恢复运行"})
@@ -233,10 +276,27 @@ def silent_events(
     expected: Iterable[str] | None = None,
     threshold_hours: int = SILENT_HOURS,
     owners: dict[str, str] | None = None,
+    scheduled: Iterable[str] | None = None,
+    on_demand: Iterable[str] | None = None,
 ) -> list[dict]:
-    """超过阈值没跑的判据：一类单独的事件。没登记过运行记录的判据也算静默。"""
+    """超过阈值没跑的判据：一类单独的事件。没登记过运行记录的判据也算静默。
+
+    `scheduled` / `on_demand` 来自 `app.ds.coverage`，把静默拆成三句话——
+    这是三件不同的事，压成一句就会让人一直等：
+
+    | 类别 | 标题 | 会不会自己变绿 |
+    |---|---|---|
+    | 有班次 | `X：26 小时没复跑` | 会，下一轮就跑 |
+    | 按需触发 | `X：按需触发，没有定时任务` | 不会，但不该期待它自己跑 |
+    | 没有班次 | `X：不在巡检清单里，没有任务会跑它` | **永远不会** |
+
+    `#15 time_alignment` 挂在页面上 163 小时，就是被写成了第一句。
+    两个参数都传 None 时保持老行为：「不知道有没有班次」不许写成「没班次」。
+    """
     expected = list(TITLES) if expected is None else list(expected)
     owners = owners or OWNERS
+    sched: set[str] | None = None if scheduled is None else set(scheduled)
+    demand: set[str] = set(on_demand or ())
     out: list[dict] = []
     for check_id in expected:
         last = last_runs.get(check_id)
@@ -249,18 +309,31 @@ def silent_events(
             hours = (now - ran_at).total_seconds() / 3600.0 if ran_at else None
         if hours is not None and hours < threshold_hours:
             continue
+        base = TITLES.get(check_id, check_id)
+        if sched is not None and check_id in demand:
+            title = f"{base}：按需触发，没有定时任务"
+            mode = "on_demand"
+        elif sched is not None and check_id not in sched:
+            title = f"{base}：不在巡检清单里，没有任务会跑它"
+            mode = "unmanned"
+        elif hours is None:
+            title = f"{base}：从没跑过"
+            mode = None if sched is None else "scheduled"
+        else:
+            title = f"{base}：{hours:.0f} 小时没复跑"
+            mode = None if sched is None else "scheduled"
         out.append(
             {
                 "dedup_key": f"{check_id}:silent",
                 "check_id": check_id,
                 "kind": "check_silent",
                 "severity": "amber",
-                "title": (
-                    f"{TITLES.get(check_id, check_id)}：从没跑过"
-                    if hours is None
-                    else f"{TITLES.get(check_id, check_id)}：{hours:.0f} 小时没复跑"
-                ),
+                "title": title,
                 "detail": {"hours": None if hours is None else round(hours, 1), "threshold": threshold_hours,
+                           # 有没有班次：None 表示调用方没给清单，不是「没有」
+                           "scheduled": None if sched is None else check_id in sched,
+                           # 三选一：scheduled / on_demand / unmanned；None = 不知道
+                           "schedule_mode": mode,
                            # 静默不是数据问题，类别固定归「判据没人复跑」，别混进数据类
                            **issue_fields("alert_sweep")},
                 "owner": owners.get(check_id) or "待指派",

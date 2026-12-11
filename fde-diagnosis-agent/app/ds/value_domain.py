@@ -134,23 +134,69 @@ def _median(nums: list) -> float:
     return xs[mid] if n % 2 else (xs[mid - 1] + xs[mid]) / 2.0
 
 
-def check_range(col: str, values: list, dom: dict) -> list:
+class Findings(list):
+    """判据的返回值：还是 list，但多带一份「看了多少」。
+
+    为什么是 list 子类，不是 tuple，也不是另开一个函数返回统计：
+      - 既有断言写的是 `assertEqual(check_x(...), [])`，43 处。list 子类空时相等、
+        非空时按内容比较，语义与改造前一模一样，这些断言一行不用改。
+      - 改签名为 `(findings, stats)` 要改 43 处解包；另开 `stats_of()` 等于让判据
+        有第二个真相源，两边会漂（F-19 同族）。
+
+    为什么必须有：
+      判据报绿和判据空转，在旧输出里长得一模一样——「200 行只比了 1 行」和
+      「200 行全比过」都返回 `[]`。`checked` 是真正比过的个数，`skipped` 是按原因
+      分桶的跳过数，两者相加才是分母（AGENTS.md 第十六节第 1 条）。
+
+    `unit` 只用于文案（值 / 行 / 不同取值），不参与判断。
+    """
+
+    def __init__(self, items=(), *, checked: int = 0, skipped=None, unit: str = "值"):
+        super().__init__(items)
+        self.checked = checked
+        self.skipped = dict(skipped or {})
+        self.unit = unit
+
+    @property
+    def considered(self) -> int:
+        """进过判据视野的个数 = 比过的 + 跳过的。为 0 表示这条判据不适用。"""
+        return self.checked + sum(self.skipped.values())
+
+    def merge(self, other) -> "Findings":
+        """把另一份的条目与计数并进来。`findings += check_x(...)` 走这里。"""
+        self.extend(other)
+        if isinstance(other, Findings):
+            self.checked += other.checked
+            for reason, n in other.skipped.items():
+                self.skipped[reason] = self.skipped.get(reason, 0) + n
+        return self
+
+    def __iadd__(self, other):
+        return self.merge(other)
+
+    def report(self) -> dict:
+        # 跳过原因全报，包括 0：这一列没有空值，本身是该知道的信息
+        return {"checked": self.checked, "skipped": dict(sorted(self.skipped.items())),
+                "considered": self.considered, "unit": self.unit}
+
+
+def check_range(col: str, values: list, dom: dict) -> Findings:
     """只有声明了 range 才比数值。声明了 format 或 enum 的列不该走这里——它们是文本。"""
     if not dom.get("range"):
-        return []
+        return Findings()
     lo, hi = dom["range"]
     # 登记导出写的是 spec.severity（一个统一的档位字段），不是 range_severity。
     # 只读后一个等于把"声明改成黄"这件事吞掉，所有越界都按红报——口径由登记决定，不能由键名决定。
     sev = dom.get("severity") or dom.get("range_severity") or RED
     filled = [v for v in values if str(v).strip() != ""]
-    if not filled:
-        return []
     unparsed = [v for v in filled if _num(v) is None]
-    out = []
+    nums = [n for n in (_num(v) for v in filled) if n is not None]
+    out = Findings(checked=len(nums),
+                   skipped={"empty": len(values) - len(filled),
+                            "non_numeric": len(unparsed)})
     if unparsed:
         out.append(_finding(col, "range", sev,
                             f"有 {len(unparsed)}/{len(filled)} 个值不是数值", unparsed[:3]))
-    nums = [n for n in (_num(v) for v in filled) if n is not None]
     if not nums:
         return out
     if hi and lo is not None and hi > 0:
@@ -189,25 +235,28 @@ def check_range(col: str, values: list, dom: dict) -> list:
     return out
 
 
-def check_enum(col: str, values: list, dom: dict) -> list:
+def check_enum(col: str, values: list, dom: dict) -> Findings:
     allowed = {str(x) for x in (dom.get("enum") or [])}
     if not allowed:
-        return []
+        return Findings()
     seen = [str(v).strip() for v in values if str(v).strip() != ""]
+    out = Findings(checked=len(seen), skipped={"empty": len(values) - len(seen)})
     new = sorted({v for v in seen if v not in allowed})
     if not new:
-        return []
-    return [_finding(col, "enum", YELLOW,
-                     f"出现词表外的值 {len(new)} 个（声明 {sorted(allowed)}）", new[:5])]
+        return out
+    out.append(_finding(col, "enum", YELLOW,
+                        f"出现词表外的值 {len(new)} 个（声明 {sorted(allowed)}）", new[:5]))
+    return out
 
 
-def check_format(col: str, values: list, dom: dict) -> list:
+def check_format(col: str, values: list, dom: dict) -> Findings:
     fmt = dom.get("format")
     if not fmt:
-        return []
+        return Findings()
     filled = [str(v).strip() for v in values if str(v).strip() != ""]
+    out = Findings(checked=len(filled), skipped={"empty": len(values) - len(filled)})
     if not filled:
-        return []
+        return out
     bad = []
     for v in filled:
         try:
@@ -215,19 +264,22 @@ def check_format(col: str, values: list, dom: dict) -> list:
         except ValueError:
             bad.append(v)
     if not bad:
-        return []
+        return out
     if len(bad) == len(filled):
         for alt in DATE_CANDIDATES:
             if alt == fmt:
                 continue
             if all(_parses(v, alt) for v in filled):
-                return [_finding(col, "format", BREAKING,
-                                 f"日期格式整体改了：声明 {fmt}，实际全都能按 {alt} 解析",
-                                 filled[:2])]
-        return [_finding(col, "format", BREAKING,
-                         f"全部 {len(filled)} 个值都解析不了（声明 {fmt}）", filled[:2])]
-    return [_finding(col, "format", RED,
-                     f"{len(bad)}/{len(filled)} 个值不符合 {fmt}", bad[:3])]
+                out.append(_finding(col, "format", BREAKING,
+                                    f"日期格式整体改了：声明 {fmt}，实际全都能按 {alt} 解析",
+                                    filled[:2]))
+                return out
+        out.append(_finding(col, "format", BREAKING,
+                            f"全部 {len(filled)} 个值都解析不了（声明 {fmt}）", filled[:2]))
+        return out
+    out.append(_finding(col, "format", RED,
+                        f"{len(bad)}/{len(filled)} 个值不符合 {fmt}", bad[:3]))
+    return out
 
 
 def _parses(v: str, fmt: str) -> bool:
@@ -238,7 +290,7 @@ def _parses(v: str, fmt: str) -> bool:
         return False
 
 
-def check_empty(col: str, values: list, dom: dict, required: bool | None = None) -> list:
+def check_empty(col: str, values: list, dom: dict, required: bool | None = None) -> Findings:
     """空值率。判"允不允许"要三处一起看，缺一处就会把可空列报成违规。
 
     优先级：`domains` 里的 `allow_empty`（显式声明） > 列上的 `required` > 默认不允许。
@@ -246,20 +298,25 @@ def check_empty(col: str, values: list, dom: dict, required: bool | None = None)
     每个空值都报「声明不允许空」——它不是数据问题，是判据没看登记的另一半。
     空值本身仍然报出来，只是档位不同：允许空的报 note（留痕），不允许的报 yellow。
     """
+    if not values:
+        return Findings()
+    out = Findings(checked=len(values))
     empty = sum(1 for v in values if str(v).strip() == "")
-    if not values or not empty:
-        return []
+    if not empty:
+        return out
     allowed = dom.get("allow_empty")
     if allowed is None:
         allowed = (not required) if required is not None else False
     if allowed:
-        return [_finding(col, "empty", NOTE,
-                         f"空值 {empty}/{len(values)}（列可空）", [])]
-    return [_finding(col, "empty", YELLOW,
-                     f"空值 {empty}/{len(values)}（列声明 NOT NULL）", [])]
+        out.append(_finding(col, "empty", NOTE,
+                            f"空值 {empty}/{len(values)}（列可空）", []))
+    else:
+        out.append(_finding(col, "empty", YELLOW,
+                            f"空值 {empty}/{len(values)}（列声明 NOT NULL）", []))
+    return out
 
 
-def check_future(col: str, values: list, dom: dict, now=None) -> list:
+def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
     """已发生的时间戳出现在未来。
 
     `check_format` 只问"这串字像不像时间"，`check_range` 只问"这个数在不在区间"，
@@ -273,19 +330,21 @@ def check_future(col: str, values: list, dom: dict, now=None) -> list:
     """
     fmt = dom.get("format")
     if not fmt:
-        return []
+        return Findings()
     if dom.get("temporal_role") == "planned":
-        return []
+        return Findings()
     filled = [str(v).strip() for v in values if str(v).strip() != ""]
-    if not filled:
-        return []
     ref = now or datetime.now()
     future = []
+    unparsable = 0
+    uncomparable = 0
     for v in filled:
         try:
             dt = datetime.strptime(v, fmt)
         except ValueError:
-            # 解析不了是格式问题，归 check_format 报，这里不重复记一笔
+            # 解析不了是格式问题，归 check_format 报，这里不重复记一笔；
+            # 但必须计数——否则「全都解析不了」等于这条判据没跑，而旧输出看不出来。
+            unparsable += 1
             continue
         if dt.tzinfo is not None and ref.tzinfo is None:
             ref_cmp = ref.astimezone()
@@ -295,17 +354,23 @@ def check_future(col: str, values: list, dom: dict, now=None) -> list:
             ahead = dt > ref_cmp + timedelta(days=FUTURE_TOLERANCE_DAYS)
         except TypeError:
             # 一边带 tz 一边不带，无法比较。不猜，直接跳过并交给格式判据。
+            uncomparable += 1
             continue
         if ahead:
             future.append(v)
+    out = Findings(checked=len(filled) - unparsable - uncomparable,
+                   skipped={"empty": len(values) - len(filled),
+                            "unparsable": unparsable,
+                            "tz_uncomparable": uncomparable})
     if not future:
-        return []
-    return [_finding(col, "future", RED,
-                     f"{len(future)}/{len(filled)} 个值在 {FUTURE_TOLERANCE_DAYS} 天之后"
-                     f"（已发生的时间戳不该在未来）", future[:3])]
+        return out
+    out.append(_finding(col, "future", RED,
+                        f"{len(future)}/{len(filled)} 个值在 {FUTURE_TOLERANCE_DAYS} 天之后"
+                        f"（已发生的时间戳不该在未来）", future[:3]))
+    return out
 
 
-def check_coverage(col: str, values: list, dom: dict) -> list:
+def check_coverage(col: str, values: list, dom: dict) -> Findings:
     """声明的取值里，有值从未出现过。
 
     典型是布尔列：46 行 `is_active` 全是 true，false 与 null 都是 0 行。
@@ -317,14 +382,21 @@ def check_coverage(col: str, values: list, dom: dict) -> list:
     """
     expected = {str(x).strip().lower() for x in (dom.get("expected_values") or [])}
     if not expected:
-        return []
+        return Findings()
     seen = {str(v).strip().lower() for v in values if str(v).strip() != ""}
+    # 分母是「声明了几个取值」而不是「读了几行」——这条判据问的是维度用没用过，
+    # 行数多寡改变不了结论。所以 46 行里 1 行 false 就能让它转绿（F-30 的成因），
+    # 这里只负责把 |expected| 报出来，让「转绿」这件事至少有个分母可比。
+    out = Findings(checked=len(expected),
+                   skipped={"empty": sum(1 for v in values if str(v).strip() == "")},
+                   unit="声明取值")
     missing = sorted(expected - seen)
     if not missing:
-        return []
-    return [_finding(col, "coverage", YELLOW,
-                     f"声明应出现的取值里有 {len(missing)} 个从未出现：{missing}"
-                     f"（实际只见到 {sorted(seen)}）", missing)]
+        return out
+    out.append(_finding(col, "coverage", YELLOW,
+                        f"声明应出现的取值里有 {len(missing)} 个从未出现：{missing}"
+                        f"（实际只见到 {sorted(seen)}）", missing))
+    return out
 
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub,
@@ -359,7 +431,7 @@ def _safe_eval(node, env: dict):
     raise ValueError(f"派生公式里有不支持的写法：{ast.dump(node)}")
 
 
-def check_derived(col: str, rows: list, dom: dict, values: list) -> list:
+def check_derived(col: str, rows: list, dom: dict, values: list) -> Findings:
     """派生列与它的来源列对不上。
 
     `pass_rate` 就是这种列：库里 8/8 条都精确等于
@@ -372,10 +444,10 @@ def check_derived(col: str, rows: list, dom: dict, values: list) -> list:
     """
     spec = dom.get("derived_from")
     if not spec:
-        return []
+        return Findings()
     formula = spec.get("formula")
     if not formula:
-        return []
+        return Findings()
     tol = float(spec.get("tolerance", DEFAULT_DERIVED_TOL))
     try:
         tree = ast.parse(formula, mode="eval")
@@ -383,24 +455,33 @@ def check_derived(col: str, rows: list, dom: dict, values: list) -> list:
         raise ValueError(f"{col} 的派生公式写不通：{formula!r} ({exc})") from exc
 
     compared = 0
+    stored_missing = 0
+    unevaluable = 0
     off = []
     for i, row in enumerate(rows):
         stored = _num(values[i]) if i < len(values) else None
         if stored is None:
+            stored_missing += 1
             continue
         # 只把能转成数的列放进环境；文本列放进去会是 None，公式引用到就返回 None 跳过。
         env = {k: _num(v) for k, v in row.items()}
         want = _safe_eval(tree, env)
         if want is None:
+            unevaluable += 1
             continue
         compared += 1
         if abs(stored - want) > tol:
             off.append(f"{stored}≠{round(want, 4)}")
+    out = Findings(checked=compared,
+                   skipped={"stored_missing": stored_missing,
+                            "formula_unevaluable": unevaluable},
+                   unit="行")
     if not off:
-        return []
-    return [_finding(col, "derived", RED,
-                     f"{len(off)}/{compared} 行与公式 {formula} 对不上（容差 {tol}）",
-                     off[:3])]
+        return out
+    out.append(_finding(col, "derived", RED,
+                        f"{len(off)}/{compared} 行与公式 {formula} 对不上（容差 {tol}）",
+                        off[:3]))
+    return out
 
 
 
@@ -433,7 +514,8 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
     else:
         src = ss.ROOT / reg["source_path"]
         rows, scanned = observe_values(src, limit)
-    findings = []
+    findings = Findings()
+    coverage: list = []
     col_meta = {c.get("name"): c for c in (reg.get("columns") or [])}
     for col, dom in doms.items():
         if col not in (rows[0] if rows else {}):
@@ -441,13 +523,28 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
             continue
         values = [_text(r.get(col), dom) for r in rows]
         required = (col_meta.get(col) or {}).get("required")
-        findings += check_range(col, values, dom)
-        findings += check_enum(col, values, dom)
-        findings += check_format(col, values, dom)
-        findings += check_empty(col, values, dom, required=required)
-        findings += check_future(col, values, dom, now=now)
-        findings += check_coverage(col, values, dom)
-        findings += check_derived(col, rows, dom, values)
+        parts = (
+            ("range", check_range(col, values, dom)),
+            ("enum", check_enum(col, values, dom)),
+            ("format", check_format(col, values, dom)),
+            ("empty", check_empty(col, values, dom, required=required)),
+            ("future", check_future(col, values, dom, now=now)),
+            ("coverage", check_coverage(col, values, dom)),
+            ("derived", check_derived(col, rows, dom, values)),
+        )
+        for name, part in parts:
+            findings += part
+            if not part.considered:
+                continue          # 不适用：没声明这一项，既不算分母也不报空转
+            coverage.append({"column": col, "check": name, **part.report()})
+            if not part.checked:
+                # 空转要单独报一条：它和「判过且没问题」返回值都是 []，
+                # 不报的话报告上那一格绿得跟真判过一样（AGENTS.md 第十六节第 1 条）。
+                findings.append(_finding(
+                    col, name, YELLOW,
+                    f"判据空转：{part.considered} 个{part.unit}全部跳过"
+                    f"（{'，'.join(f'{k}={v}' for k, v in part.skipped.items())}），"
+                    f"这条判据没有给出任何结论"))
 
     severities = {f["severity"] for f in findings}
     exit_code = 3 if BREAKING in severities else (1 if RED in severities else 0)
@@ -458,6 +555,7 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         "rows_scanned": scanned,
         "domains_checked": sorted(doms),
         "findings": findings,
+        "coverage": coverage,
         "status": {3: "breaking", 1: "red", 0: "ok" if not findings else "warn"}[exit_code],
         "exit": exit_code,
     }

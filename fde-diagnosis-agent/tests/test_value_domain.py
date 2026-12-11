@@ -296,5 +296,74 @@ class TestDerived(unittest.TestCase):
             vd.check_derived("c", [{"a": 1}], dom, ["1"])
 
 
+class TestFindingsCounts(unittest.TestCase):
+    """判据必须报「看了多少」：checked + skipped 才是分母（AGENTS.md 第十六节第 1 条）。
+
+    这一组同时是反证：每条的输入都是旧代码下**静默通过**的那种，
+    断言不看结论（都是 []），只看分母有没有被记下来。
+    """
+
+    def test_list_behaviour_is_unchanged(self):
+        """43 处 `assertEqual(check_x(...), [])` 靠这条：空则相等，非空按内容比。"""
+        self.assertEqual(vd.Findings(), [])
+        self.assertEqual(vd.Findings([{"a": 1}]), [{"a": 1}])
+        self.assertIsInstance(vd.Findings(), list)
+
+    def test_range_reports_each_skip_reason(self):
+        f = vd.check_range("v", ["", "abc", "50"], {"range": [0, 100]})
+        self.assertEqual(f.checked, 1)
+        self.assertEqual(f.skipped, {"empty": 1, "non_numeric": 1})
+        self.assertEqual(f.considered, 3)
+
+    def test_derived_one_row_compared_out_of_many(self):
+        """200 行只比 1 行——旧输出是 []，和全比过长得一样。"""
+        rows = [{"a": "1", "b": "1", "p": str(i)} for i in range(200)]
+        f = vd.check_derived("p", rows, {"derived_from": {"formula": "a*b"}}, ["1"] + [""] * 199)
+        self.assertEqual(f.checked, 1)
+        self.assertEqual(f.skipped.get("stored_missing"), 199)
+
+    def test_derived_division_by_zero_is_counted(self):
+        rows = [{"a": "10", "b": "0", "p": "1"} for _ in range(5)]
+        f = vd.check_derived("p", rows, {"derived_from": {"formula": "a/b"}}, ["1"] * 5)
+        self.assertEqual(f.checked, 0)
+        self.assertEqual(f.skipped.get("formula_unevaluable"), 5)
+
+    def test_future_counts_unparsable(self):
+        f = vd.check_future("t", ["不是时间", "2026-01-01 08:00:00"],
+                            {"format": "%Y-%m-%d %H:%M:%S"}, now=datetime(2026, 12, 12))
+        self.assertEqual(f.skipped.get("unparsable"), 1)
+        self.assertEqual(f.checked, 1)
+
+    def test_coverage_denominator_is_declared_values(self):
+        f = vd.check_coverage("flag", ["true", "true", ""],
+                              {"expected_values": ["true", "false"]})
+        self.assertEqual(f.checked, 2)              # 分母是「声明了几个取值」
+        self.assertEqual(f.skipped.get("empty"), 1)
+        self.assertEqual(len(f), 1)                 # false 从未出现
+
+    def test_not_applicable_counts_as_zero(self):
+        """没声明 range 的列不算「跳过了 10 个」，否则 coverage 段全是噪音。"""
+        f = vd.check_range("v", ["x"] * 10, {})
+        self.assertEqual(f.considered, 0)
+        self.assertEqual(f.skipped, {})
+
+    def test_analyze_exposes_coverage(self):
+        p = _csv([["1", "91"], ["2", ""]], ["rec_id", "conf_pct"])
+        r = vd.analyze("client_a", "defect_logs", path=p)
+        names = {(c["column"], c["check"]) for c in r["coverage"]}
+        self.assertIn(("conf_pct", "range"), names)
+        self.assertIn(("conf_pct", "empty"), names)
+        # 这一列没声明 derived_from，不该占分母
+        self.assertNotIn(("conf_pct", "derived"), names)
+
+    def test_idle_judge_is_reported_as_yellow(self):
+        """全列缺值 → 一个都没判。旧代码返回 []，报告上是个绿灯。"""
+        p = _csv([["1", ""], ["2", ""]], ["rec_id", "conf_pct"])
+        r = vd.analyze("client_a", "defect_logs", path=p)
+        idle = [f for f in r["findings"] if "空转" in f["message"]]
+        self.assertTrue(idle, r["findings"])
+        self.assertTrue(all(f["severity"] == "yellow" for f in idle))
+
+
 if __name__ == "__main__":
     unittest.main()

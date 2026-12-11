@@ -250,22 +250,62 @@ def check_enum(col: str, values: list, dom: dict) -> Findings:
 
 
 def check_format(col: str, values: list, dom: dict) -> Findings:
+    """判这一列「是不是真的时间」，**不判它「长得像不像声明的 strftime」**。
+
+    为什么改（2026-12-12）：库里取出来的 `datetime` 如果先按 `dom["format"]` 渲染成
+    字符串、本判据再按同一个 format 解析回来，那它验证的是**自己的渲染结果**——
+    任何 format 覆盖不到的精度（秒、微秒、时区）永远通过。这不是漏判，是判据在自证。
+
+    一手依据：GX 官方《Why we don't do transformations for Expectations (and when we do)》
+    （2021-12-01）——`parse_strings_as_datetimes` 与 `allow_cross_type_comparisons` 在 V3
+    被废弃，理由原文「We want to encourage transformations ... to be positioned in the ETL
+    processes of your data pipeline, **not the data validation processes**」。
+    也就是说：**转换属于管线，判据层拿到的应该是原值**。
+
+    改法按**输入类型**分支，而不是按"渲染后的样子"：
+      - `datetime` / `date`（库路径的原值）：判类型对不对、时区有没有登记得那么全；
+      - `str`（CSV 路径的原值）：源数据本来就是字，才需要按 format 解析。
+
+    时区口径（不判错，只留痕）：登记没写 `%z` 而库里带 tz 时，报一条 `note`
+    「时区不参与判定」——否则「时区」，会像以前一样彻底看不见；但也不该因此判红，
+    因为那是**登记没写**，不是数据错了。
+    """
     fmt = dom.get("format")
     if not fmt:
         return Findings()
-    filled = [str(v).strip() for v in values if str(v).strip() != ""]
+    filled = [v for v in values if not _is_blank(v)]
     out = Findings(checked=len(filled), skipped={"empty": len(values) - len(filled)})
     if not filled:
         return out
-    bad = []
+
+    wants_tz = "%z" in fmt or "%Z" in fmt
+    bad, tz_unstated = [], 0
     for v in filled:
-        try:
-            datetime.strptime(v, fmt)
-        except ValueError:
+        if isinstance(v, datetime):
+            if wants_tz and v.tzinfo is None:
+                bad.append(v)          # 声明带时区，库里是 naive——这才叫不符
+            elif not wants_tz and v.tzinfo is not None:
+                tz_unstated += 1       # 库里有 tz、登记没写：留痕，不判错
+            continue
+        if isinstance(v, date):
+            # 纯日期值没有时间部分：登记写了 %H/%M 才叫不符（`%Y-%m-%d` 的正常情形放过）
+            if any(k in fmt for k in ("%H", "%M", "%S", "%z", "%Z")):
+                bad.append(v)
+            continue
+        if not _parses(str(v).strip(), fmt):
             bad.append(v)
+
+    if tz_unstated:
+        out.append(_finding(col, "format", NOTE,
+                            f"{tz_unstated}/{len(filled)} 个值带时区，登记 {fmt} 没写 %z"
+                            f"——时区不参与判定（要判就先把登记补成带 %z 的格式）", []))
+
     if not bad:
         return out
-    if len(bad) == len(filled):
+
+    # 下面这两条 BREAKING 只在「整列都是字」时成立：CSV 路径才谈得上"格式整体改了"。
+    # 库路径给的是对象，没有"格式"可言，别拿 format 去解释它。
+    if all(isinstance(v, str) for v in filled) and len(bad) == len(filled):
         for alt in DATE_CANDIDATES:
             if alt == fmt:
                 continue
@@ -277,9 +317,19 @@ def check_format(col: str, values: list, dom: dict) -> Findings:
         out.append(_finding(col, "format", BREAKING,
                             f"全部 {len(filled)} 个值都解析不了（声明 {fmt}）", filled[:2]))
         return out
+    if len(bad) == len(filled):
+        out.append(_finding(col, "format", BREAKING,
+                            f"全部 {len(filled)} 个值都与声明 {fmt} 不符"
+                            f"（这一列的类型或精度不是登记的那个）", [str(x) for x in filled[:2]]))
+        return out
     out.append(_finding(col, "format", RED,
-                        f"{len(bad)}/{len(filled)} 个值不符合 {fmt}", bad[:3]))
+                        f"{len(bad)}/{len(filled)} 个值不符合 {fmt}",
+                        [str(x) for x in bad[:3]]))
     return out
+
+
+def _is_blank(v) -> bool:
+    return v is None or (isinstance(v, str) and not v.strip())
 
 
 def _parses(v: str, fmt: str) -> bool:
@@ -333,19 +383,27 @@ def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
         return Findings()
     if dom.get("temporal_role") == "planned":
         return Findings()
-    filled = [str(v).strip() for v in values if str(v).strip() != ""]
+    filled = [v for v in values if not _is_blank(v)]
     ref = now or datetime.now()
     future = []
     unparsable = 0
     uncomparable = 0
     for v in filled:
-        try:
-            dt = datetime.strptime(v, fmt)
-        except ValueError:
-            # 解析不了是格式问题，归 check_format 报，这里不重复记一笔；
-            # 但必须计数——否则「全都解析不了」等于这条判据没跑，而旧输出看不出来。
-            unparsable += 1
-            continue
+        # 原值是 datetime 就直接用：先按 format 渲染再解析回来，秒与偏移会在
+        # 渲染那一步丢掉——那条路走的是 `%Y-%m-%d %H:%M`，`08:00:59` 变 `08:00`，
+        # 「差 59 秒到未来」就永远判不出来。CSV 路径的值本来就是字，才需要解析。
+        if isinstance(v, datetime):
+            dt = v
+        elif isinstance(v, date):
+            dt = datetime(v.year, v.month, v.day)
+        else:
+            try:
+                dt = datetime.strptime(str(v).strip(), fmt)
+            except ValueError:
+                # 解析不了是格式问题，归 check_format 报，这里不重复记一笔；
+                # 但必须计数——否则「全都解析不了」等于这条判据没跑，而旧输出看不出来。
+                unparsable += 1
+                continue
         if dt.tzinfo is not None and ref.tzinfo is None:
             ref_cmp = ref.astimezone()
         else:
@@ -366,7 +424,8 @@ def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
         return out
     out.append(_finding(col, "future", RED,
                         f"{len(future)}/{len(filled)} 个值在 {FUTURE_TOLERANCE_DAYS} 天之后"
-                        f"（已发生的时间戳不该在未来）", future[:3]))
+                        f"（已发生的时间戳不该在未来）",
+                        [str(x) for x in future[:3]]))
     return out
 
 
@@ -521,14 +580,18 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         if col not in (rows[0] if rows else {}):
             findings.append(_finding(col, "missing", RED, "样本里没有这一列", []))
             continue
-        values = [_text(r.get(col), dom) for r in rows]
+        raw = [r.get(col) for r in rows]
+        values = [_text(v, dom) for v in raw]
         required = (col_meta.get(col) or {}).get("required")
         parts = (
             ("range", check_range(col, values, dom)),
             ("enum", check_enum(col, values, dom)),
-            ("format", check_format(col, values, dom)),
+            # 这里传 raw 而不是 values：`values` 是**按声明 format 渲染过**的文本，
+            # 拿它去判 format 等于判自己的渲染结果（恒真）。库路径下 raw 是 datetime，
+            # 判据据此判"类型与时区对不对"；CSV 路径下 raw 本来就是字，才谈得上解析。
+            ("format", check_format(col, raw, dom)),
             ("empty", check_empty(col, values, dom, required=required)),
-            ("future", check_future(col, values, dom, now=now)),
+            ("future", check_future(col, raw, dom, now=now)),
             ("coverage", check_coverage(col, values, dom)),
             ("derived", check_derived(col, rows, dom, values)),
         )

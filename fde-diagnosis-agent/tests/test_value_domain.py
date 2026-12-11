@@ -5,7 +5,7 @@
 
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from app.ds import value_domain as vd
@@ -363,6 +363,88 @@ class TestFindingsCounts(unittest.TestCase):
         idle = [f for f in r["findings"] if "空转" in f["message"]]
         self.assertTrue(idle, r["findings"])
         self.assertTrue(all(f["severity"] == "yellow" for f in idle))
+
+
+class TestFormatJudgesTypeNotRendering(unittest.TestCase):
+    """`check_format` 判「是不是真时间」，不判「像不像它自己的渲染结果」。
+
+    2026-12-12 改：`analyze` 曾经把原值按 `dom["format"]` 渲染成字符串再交给本判据，
+    判据再按同一个 format 解析回来——它验证的是自己的渲染产物，任何 format 覆盖不到的
+    精度（秒、微秒、时区）永远通过。一手依据 GX《Why we don't do transformations for
+    Expectations (and when we do)》：转换属于 ETL，**不属于验证**（V3 已废弃
+    `parse_strings_as_datetimes`）。
+    """
+
+    TZ = timezone(timedelta(hours=8))
+
+    def test_datetime_with_tz_but_no_percent_z_is_a_note(self):
+        """库里有 tz、登记没写 %z → 留痕，但不判错（错的是登记不全，不是数据）。"""
+        dom = {"format": "%Y-%m-%d %H:%M"}
+        r = vd.check_format("t", [datetime(2027, 1, 1, 8, 0, tzinfo=self.TZ),
+                                  datetime(2027, 1, 2, 8, 0, tzinfo=self.TZ)], dom)
+        self.assertEqual([f["severity"] for f in r], ["note"], r)
+        self.assertIn("2/2", r[0]["message"])
+
+    def test_naive_datetime_but_registry_wants_tz_is_breaking(self):
+        """整列都不符 → breaking（拒跑），不是 red。
+
+        只有"部分不符"才配 red：那说明有新边界的数据混进来。
+        整列不符说明**这一列的语义与登记不是一回事**，这时任何下游结论都不可信。
+        """
+        dom = {"format": "%Y-%m-%d %H:%M%z"}
+        r = vd.check_format("t", [datetime(2027, 1, 1, 8, 0)], dom)
+        self.assertEqual(r[0]["severity"], "breaking", r)
+
+    def test_pure_date_ok_for_date_format_breaking_for_datetime_format(self):
+        self.assertEqual(len(vd.check_format("d", [date(2027, 1, 1)], {"format": "%Y-%m-%d"})), 0)
+        r = vd.check_format("d", [date(2027, 1, 1)], {"format": "%Y-%m-%d %H:%M"})
+        self.assertEqual(r[0]["severity"], "breaking", r)
+
+    def test_analyze_feeds_raw_values_not_rendered_ones(self):
+        """钉住 `analyze` 里那一行接线：给判据的是 raw，不是 `_text()` 渲染后的文本。
+
+        为什么非补不可：上面几条测的是判据函数本身。把 `analyze` 的参数从 `raw` 改回
+        `values`，那几条**全绿**——函数对、接线错，正好是「牙好、眼瞎」，
+        也正是第十六节要的第四件事（反证必须改到能红的那个位置）。
+
+        只有库路径分得出来：CSV 路径下 `raw` 与 `_text(raw)` 是同一个字符串。
+        """
+        from unittest import mock
+
+        rows = [{"rec_id": 1, "captured_at": datetime(2027, 1, 1, 8, 0, tzinfo=self.TZ)}]
+        reg = {
+            "observed_via": "db", "source_path": "(public.t)", "key_columns": ["rec_id"],
+            "domains": {"captured_at": {"format": "%Y-%m-%d %H:%M",
+                                        "temporal_role": "actual", "allow_empty": True}},
+            "columns": [{"name": "captured_at", "required": False}],
+        }
+        with mock.patch("app.ds.source_schema.load", return_value=reg), \
+                mock.patch.object(vd, "observe_values_db", return_value=(rows, 1)):
+            r = vd.analyze("client_fake", "t", dsn="postgresql://u:p@localhost:5432/db")
+
+        fmt = [f for f in r["findings"] if f["check"] == "format"]
+        self.assertTrue(fmt, r["findings"])
+        self.assertEqual(fmt[0]["severity"], "note", fmt)
+        self.assertIn("带时区", fmt[0]["message"])
+
+    def test_string_path_unchanged(self):
+        """CSV 路径的值本来就是字：那时按 format 解析才成立，行为不许变。"""
+        dom = {"format": "%Y-%m-%d"}
+        self.assertEqual(len(vd.check_format("d", ["2027-01-01"], dom)), 0)
+        self.assertEqual(vd.check_format("d", ["2027/01/01"], dom)[0]["severity"], "breaking")
+
+    def test_seconds_survive_into_the_future_check(self):
+        """带 tz 的原值能和 naive 的 now 比，不该落进 tz_uncomparable。
+
+        旧路：原值先渲染成 `%Y-%m-%d %H:%M`（不带 %z）再解析 → 拿到的是 naive，
+        时区在那一步就没了，比较永远在 naive 之间做。
+        """
+        dom = {"format": "%Y-%m-%d %H:%M"}
+        r = vd.check_future("t", [datetime(2027, 1, 1, 8, 0, 0, 500000, tzinfo=self.TZ)],
+                            dom, now=datetime(2026, 12, 12))
+        self.assertEqual(r.skipped["tz_uncomparable"], 0, r)
+        self.assertEqual(len(r), 1)
+        self.assertIn("08:00:00.500000", r[0]["samples"][0])
 
 
 if __name__ == "__main__":

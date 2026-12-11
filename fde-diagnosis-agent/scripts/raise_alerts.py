@@ -134,7 +134,7 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
 
     events: list[dict] = []
     closes: list[dict] = []
-    for check_id in al.TITLES:
+    for check_id in al.RED_FROM_LEDGER:
         # 扫描自己的 red_count 是「本次新增推送数」，不是违约行；拿它做红事件会自指造噪音
         if check_id == "alert_sweep":
             continue

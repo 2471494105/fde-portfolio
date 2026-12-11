@@ -124,6 +124,21 @@ class Silence(unittest.TestCase):
         # 从没跑过的判据由调用方显式给 expected；不给就不编事件
         self.assertEqual(al.silent_events({}, self.now, expected=[]), [])
 
+    def test_patrol_has_title_but_no_red_channel(self):
+        """回归判据要有中文名，但**不许**从台账推红事件——它的事件由 sink 自己写。"""
+        self.assertIn("autodiag_patrol", al.TITLES)
+        self.assertNotIn("autodiag_patrol", al.RED_FROM_LEDGER)
+        # 原来那批推红的判据一个都不能漏（漏了就是静默地不推红了）
+        for cid in ("station_contract", "defect_fields", "alarm_ack", "data_contract"):
+            self.assertIn(cid, al.RED_FROM_LEDGER)
+
+    def test_patrol_silent_uses_chinese_title(self):
+        last = {"autodiag_patrol": {"ran_at": self.now - timedelta(hours=30)}}
+        ev = al.silent_events(last, self.now, expected=["autodiag_patrol"])[0]
+        self.assertEqual(ev["dedup_key"], "autodiag_patrol:silent")
+        self.assertIn("自动诊断定期回归", ev["title"])
+        self.assertNotIn("autodiag_patrol：", ev["title"], "标题不该露出裸 check_id")
+
 
 class Overdue(unittest.TestCase):
     today = date(2026, 12, 10)

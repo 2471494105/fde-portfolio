@@ -27,7 +27,25 @@ TITLES = {
     "data_contract": "脏数据被挡在主表外、或契约断言不达标",
     # 扫描自己也是一条要被观测的判据：它停了，中控台上的数字就不再代表现在
     "alert_sweep": "事件扫描（中控台自检）",
+    # 定期回归（autodiag --from-prompts）。只在标题与静默里用，见 RED_FROM_LEDGER
+    "autodiag_patrol": "自动诊断定期回归",
 }
+
+# 谁会「从台账推红事件」。与 TITLES 分开：TITLES 只解决「客户怎么念这件事」，
+# 而 autodiag_patrol 的事件由 sink 自己写（带 severity 覆盖），再让它走
+# plan_transition 就会一式两份。三件事混在一个字典里，早晚会有人加了个标题
+# 顺手打开了一条推送通道。
+RED_FROM_LEDGER = frozenset({
+    "station_contract",
+    "status_policy",
+    "defect_fields",
+    "alarm_ack",
+    "source_schema",
+    "source_values",
+    "value_domain",
+    "data_contract",
+    "alert_sweep",  # 循环里另有 skip，见 raise_alerts.plan
+})
 
 # 每道判据的默认责任方（与登记表 owner 一致，缺省写「待指派」而不是编一个人）
 OWNERS = {
@@ -39,6 +57,7 @@ OWNERS = {
     "source_schema": "数据管理员",
     "data_contract": "数据管理员",
     "alert_sweep": "值班人",
+    "autodiag_patrol": "值班人",
 }
 
 SILENT_HOURS = 24

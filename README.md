@@ -36,7 +36,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 | 设备事实回指 | 29 条设备事实全部指回 facts 行，0 条指不回（回指清单 196 条） |
 | 结论要点覆盖 | 100%（26 条有措辞判据，0 条未满；I3 不设措辞判据，改由结构事实判，见 DOC-113） |
 | 单次全量耗时 | 340.1 s，平均 12.6 s/条 |
-| 单元测试 | 1380 条全绿，19.9 s（2026-12-09 本机复测；报告里记的 16 s 是 12-04 在空载机器上的数） |
+| 单元测试 | 1396 条全绿，18.0 s（2026-12-11 本机复测；报告里记的 16 s 是 12-04 在空载机器上的数） |
 | 四轴指纹 | code_hash `c557f18d43fc` / seed_hash `2822fbbb87d9` / grader_hash `2aec75747350` / cases_hash `9e65f9634650` / commit `544e74b` |
 
 > 上表与**当前代码同代**：本轮只在 `eval/` 与 `tests/` 下改判据、标注与断言，`code_hash` 一个字符没动。两个不参与横比的诊断轴：`prompt_hash b9c56222bf71`（prompt 文本单独指纹）与 `fixture_hash 32a844c7952c`（判据的考卷补到第几条反例）——它们改变不影响数字能不能比，只说明这把尺子验到什么程度。
@@ -74,7 +74,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 4. **在脏数据上真把它弄红过**：往库里塞一条脏记录，四种查法一致性判据会 `FAIL`、退出码 1，删掉后回到绿。
 
-判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（146 篇，索引由 CI 守着三方一致）。
+判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（147 篇，索引由 CI 守着三方一致）。
 
 ## 30 秒看懂
 
@@ -128,8 +128,8 @@ fde-diagnosis-agent/
   app/web/           FastAPI + 静态页，多轮会话靠 thread_id
   eval/              27 条用例（硬件5/算法5/信息不全4/建单2/陷阱3/意图5/多轮3）
   mock_qms/          模拟 QMS，刻意复现集成陷阱
-  docs/              工程清单、选型、意图层改造、Checkpointer、溯源校验、护栏设计（146 篇，有索引）
-  tests/             385条护栏单测（不连库、不发 HTTP）+ 全套共 1380 条
+  docs/              工程清单、选型、意图层改造、Checkpointer、溯源校验、护栏设计（147 篇，有索引）
+  tests/             385条护栏单测（不连库、不发 HTTP）+ 全套共 1396 条
 mock-mes/            客户的库的替身：四账号权限、三条取数路、变更单流程、三个故障注入
 ```
 
@@ -157,7 +157,7 @@ python scripts\replay.py --file eval\demo\trace_cx101_workorder.jsonl # 建单 �
 
 前置三件：PostgreSQL 18 + pgvector、Python 3.12+、一个 OpenAI 兼容端点的 key（`.env.example` 有全部变量）。Ollama 只在灌手册向量时用（`nomic-embed-text`），不装就只能跑诊断主链、`search_manual` 会报错。
 
-2026-12-02 在干净目录实测了一遍（commit `b46ddfc`，从 GitHub clone，不是从工作区拷）：clone 7.5 s / 534 个文件 9.0 MB；`python -m venv` + `pip install -r requirements.txt` 2.3 min；`import app.graph.build, app.web.server, mock_qms.server, app.meta` 4.1 s（`code_hash=9ed88e3a05e9`）；七道不连库的闸合计 3.3 s，全 exit 0；`python -m unittest discover -s tests` 当时 1032 条 12.2 s 全绿（1 条 skip），当前全套是 1380 条、本机 19.9 s。走到"单测全绿"约 3 分钟，不含下面第 1 步的建库和 key——**单测不碰库这件事也是实测的**：把 `PGPORT` 指到死端口再跑一遍，仍是 1032 条 OK / 1 skip。
+2026-12-02 在干净目录实测了一遍（commit `b46ddfc`，从 GitHub clone，不是从工作区拷）：clone 7.5 s / 534 个文件 9.0 MB；`python -m venv` + `pip install -r requirements.txt` 2.3 min；`import app.graph.build, app.web.server, mock_qms.server, app.meta` 4.1 s（`code_hash=9ed88e3a05e9`）；七道不连库的闸合计 3.3 s，全 exit 0；`python -m unittest discover -s tests` 当时 1032 条 12.2 s 全绿（1 条 skip），当前全套是 1396 条、本机 18.0 s。走到"单测全绿"约 3 分钟，不含下面第 1 步的建库和 key——**单测不碰库这件事也是实测的**：把 `PGPORT` 指到死端口再跑一遍，仍是 1032 条 OK / 1 skip。
 
 配置样例见 `fde-diagnosis-agent/.env.example`，复制成 `.env` 再填 key。
 

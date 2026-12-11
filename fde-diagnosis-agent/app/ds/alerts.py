@@ -337,7 +337,7 @@ def silent_events(
     | 类别 | 标题 | 会不会自己变绿 |
     |---|---|---|
     | 有班次 | `X：26 小时没复跑` | 会，下一轮就跑 |
-    | 有班次但在外部任务里 | `X：外部任务每日跑，26 小时没有记录` | 会，外部任务下一次就跑 |
+    | 有班次但在外部任务里 | `X：班次在外部任务里，26 小时没有记录` | 会，外部任务下一次就跑 |
     | 按需触发 | 不报 | 不适用 |
     | 没有班次 | `X：不在巡检清单里，没有任务会跑它` | **永远不会** |
 
@@ -430,8 +430,10 @@ def silent_events(
         elif hours < 0:
             title = f"{base}：上次运行记录在未来（早了 {-hours:.0f} 小时），时钟或时区不对"
         elif mode == "external":
-            # 「没复跑」会让人去查巡检；它的班次在别的计划任务里，得说清去哪儿看。
-            title = f"{base}：外部任务每日跑，已 {hours:.0f} 小时没有记录"
+            # 「没复跑」会让人去查巡检；它的班次在别的任务里，得说清去哪儿看。
+            # 不写「每日」：`data_health` 是每天，`autodiag_patrol`（开关打开时）
+            # 是每小时——同一句话对着两种频率说，就会有一半是错的。
+            title = f"{base}：班次在外部任务里，已 {hours:.0f} 小时没有记录"
         else:
             title = f"{base}：{hours:.0f} 小时没复跑"
         detail = {"hours": None if hours is None else round(hours, 1), "threshold": threshold_hours,

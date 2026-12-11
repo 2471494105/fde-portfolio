@@ -305,7 +305,9 @@ class SilentEdgeCases(unittest.TestCase):
         """
         cases = [
             ("freshness", {"freshness"}, set(), "scheduled", "小时没复跑"),
-            ("data_health", {"freshness"}, {"data_health"}, "external", "外部任务每日跑"),
+            # 文案不写「每日」：data_health 是每天，autodiag_patrol（开关打开时）
+            # 是每小时——同一句话对着两种频率说，就有一半是错的
+            ("data_health", {"freshness"}, {"data_health"}, "external", "班次在外部任务里"),
         ]
         for check_id, sched, ext, want_mode, want_title in cases:
             with self.subTest(check_id=check_id):

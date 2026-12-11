@@ -10,8 +10,13 @@
     python -X utf8 scripts/autodiag.py --from-prompts
     python -X utf8 scripts/autodiag.py --from-prompts --limit 1 --dry-run
 
+    # 定时入口（计划任务调它）：开关 `FDE_AUTODIAG_SCHEDULE` 默认 off，
+    # off 时打一行 [skip] 就退出（不写台账）；on 时等价于 --from-prompts
+    python -X utf8 scripts/autodiag.py --scheduled
+
 退出码与 `app/autodiag/contract.py` 的 `ExitCode` 一致：
 0 正常 / 1 要人看 / 2 自身出错 / 3 环境不满足，拒跑。
+`--scheduled` 在开关关闭时返回 0（"按设计不跑"不是错误，也不该让计划任务报红）。
 """
 
 from __future__ import annotations
@@ -57,9 +62,32 @@ def main(argv: list[str]) -> int:
                     help="题面文件，默认 eval/autodiag_prompts.json")
     ap.add_argument("--shadow", action="store_true",
                     help="回归模式读影子库（FDE_SHADOW_DSN），先核结构一致与同步时间")
+    ap.add_argument("--scheduled", action="store_true",
+                    help="定时入口：先看 FDE_AUTODIAG_SCHEDULE，off（默认）就跳过退出")
     a = ap.parse_args(argv)
+    if a.scheduled and a.once:
+        ap.error("--scheduled 是回归定时入口，不能和 --once（事件模式）同用")
 
     _load_dotenv(ROOT / ".env")
+
+    if a.scheduled:
+        # 定时入口：开关关着就**什么都不做**地退出——不写台账、不产事件。
+        # 写一行 status=ok 就是「跑过但没做事」，下一步静默判定会以为它刚跑过，
+        # 那是 `#12` 那一类假绿的入口。不跑就不留痕。
+        from app.autodiag import schedule
+
+        try:
+            state = schedule.parse(os.environ.get(schedule.ENV_KEY))
+        except ValueError as exc:
+            # 配置写错是「自身出错」，按 exit 2 报，不按 off 静默降级：
+            # 把开关写成 true/1 的人以为自己开着，日志却天天 skip，最难查。
+            print(f"[X] {exc}")
+            return 2
+        if state != schedule.ON:
+            print(f"[skip] 定时开关关闭（{schedule.ENV_KEY}={state}），按设计不跑；"
+                  f"手动跑用 --once / --from-prompts")
+            return 0
+        a.from_prompts = True
 
     from app.autodiag.runner import PATROL_LIMIT, run_once
     from app.autodiag import patrol

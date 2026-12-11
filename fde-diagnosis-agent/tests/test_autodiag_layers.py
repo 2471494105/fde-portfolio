@@ -26,6 +26,10 @@ ALLOWED = {
     "probe": set(),
     "patrol": set(),
     "shadow": set(),
+    # 开关解析：不 import 任何 autodiag 兄弟。它只在 `modes()` 里延迟 import
+    # `app.ds.coverage` 取两份清单——那是**下游方向**（autodiag → ds），
+    # 与 runner 依赖 sink/ledger 同理；反过来 ds 不许 import 本模块。
+    "schedule": set(),
     "diagnose": {"contract", "judge"},
     "runner": {
         "contract", "judge", "prompt", "diagnose",

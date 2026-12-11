@@ -39,9 +39,11 @@ if str(ROOT) not in sys.path:
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
 from app.ds.coverage import (  # noqa: E402
-    EXTERNAL_SCHEDULED_CHECK_IDS, ON_DEMAND_CHECK_IDS, SCHEDULED_CHECK_IDS,
-    UNMANNED_CHECK_IDS,
+    SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
 )
+from app.autodiag import schedule  # noqa: E402
+from app.autodiag.schedule import is_on as schedule_is_on  # noqa: E402
+from app.autodiag.schedule import modes as schedule_modes  # noqa: E402
 
 CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
 QUIET_ENV = "FDE_ALERT_QUIET"
@@ -279,8 +281,15 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     #   - ON_DEMAND 认识它但不报（`silent_events` 里直接跳过）——并进来是为了让
     #     「按需触发」那条分支真的可执行；以前 autodiag 从不进题面，那段代码一行都没跑过；
     #   - `last` 里冒出来的陌生 id → unregistered，必须报。
+    #
+    # `autodiag_patrol` 归哪一档**跟着开关走**（`app.autodiag.schedule.modes`）：
+    # 开关 off（常态）→ 按需，不报；开关 on（计划任务已挂）→ external，判静默。
+    # 不这么切的话，任务挂上后它仍算「按需」，停摆就没人知道——刚接上的监测自己摘掉。
+    on_demand_ids, external_ids = schedule_modes()
     expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS)
-                      | set(EXTERNAL_SCHEDULED_CHECK_IDS) | set(ON_DEMAND_CHECK_IDS))
+                      | set(external_ids) | set(on_demand_ids))
+    print(f"  定时开关 {os.environ.get(schedule.ENV_KEY) or '（未设=off）'}："
+          f"autodiag_patrol 归 {'有班次（判静默）' if schedule_is_on() else '按需（不报静默）'}")
     # 剩下的两种说法靠 scheduled/on_demand 传下去：在清单里是「迟到了」，
     # 不在清单里是「没有班次」——后者等多久都不会绿（time_alignment 挂在页面上 163 小时那次）。
     #
@@ -290,8 +299,8 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # `:silent` 的关闭一起跳掉，`#12 alert_sweep:silent` 因此挂了 12 天。
     silent = al.silent_events(last, now, expected=expected,
                               scheduled=SCHEDULED_CHECK_IDS,
-                              external=EXTERNAL_SCHEDULED_CHECK_IDS,
-                              on_demand=ON_DEMAND_CHECK_IDS,
+                              external=external_ids,
+                              on_demand=on_demand_ids,
                               unmanned=UNMANNED_CHECK_IDS)
     events.extend(silent["events"])
     closes.extend(silent["closes"])

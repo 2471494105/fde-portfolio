@@ -23,6 +23,20 @@ from app.ds import alerts as al  # noqa: E402
 TZ = timezone(timedelta(hours=8))
 
 
+def load_raise_alerts(name="raise_alerts_under_test"):
+    """`scripts/raise_alerts.py` 里的纯函数（补推策略、关闭条件）按文件加载。
+
+    不 `import scripts.raise_alerts`：那个脚本一进来就 `sys.path.insert` 并读 `.env`，
+    测试里要的是函数，不是它的启动副作用。
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "raise_alerts.py")
+    ra = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ra)
+    return ra
+
+
 def run(n, ids, status="fail"):
     return {"run_id": n, "ran_at": datetime(2026, 11, 26, 23, 0, tzinfo=TZ),
             "status": status, "red_count": len(ids) if ids is not None else n, "ids": ids}
@@ -420,12 +434,7 @@ class PlanSelfError(unittest.TestCase):
 
     @staticmethod
     def _ra():
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "raise_alerts_self_error", ROOT / "scripts" / "raise_alerts.py")
-        ra = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(ra)
-        return ra
+        return load_raise_alerts("raise_alerts_self_error")
 
     def _row(self, cid, status="error"):
         return {"check_id": cid, "run_id": 9, "ran_at": self.now, "status": status,
@@ -738,6 +747,44 @@ class ManualClose(unittest.TestCase):
     def test_silent_is_not_a_diagnosis_target(self):
         self.assertEqual(al.close_targets("defect_fields:silent"),
                          ["defect_fields:silent"])
+
+
+class RedeliveryPolicy(unittest.TestCase):
+    """`owed` 只认 `deferred` 的时候，「推失败」等于「永久不推」。
+
+    2026-12-11 发现：通道抖动一次 → `_mark_delivery` 在事件上写 `ok: False`
+    → 下一轮 `is_new=False`、`new_ids` 空 → 不推；红消了 → 事件被关，更不推。
+    页面上事件还在、`delivery.ok=false` 也留着，但**通知链路断了就断了**，
+    页面没人盯的时候没人知道。这和「静默窗口压住必须补推」是同一个要求的两半：
+    被压住的不许丢，推失败的也不许丢。
+    """
+
+    def setUp(self):
+        self.ra = load_raise_alerts("raise_alerts_redelivery")
+
+    def test_never_sent_is_not_owed(self):
+        self.assertFalse(self.ra.needs_redelivery(None))
+        self.assertFalse(self.ra.needs_redelivery({}))
+
+    def test_delivered_is_not_owed(self):
+        self.assertFalse(self.ra.needs_redelivery(
+            {"channel": "feishu", "ok": True, "error": None}))
+
+    def test_deferred_by_quiet_window_is_owed(self):
+        self.assertTrue(self.ra.needs_redelivery({"deferred": "22:00-08:00", "ok": False}))
+
+    def test_failed_delivery_is_owed(self):
+        """改前必红：老代码只看 `deferred`，这里会是 False，于是失败一次就永远不补。"""
+        self.assertTrue(self.ra.needs_redelivery(
+            {"channel": "feishu", "ok": False, "error": "URLError: timed out"}))
+
+    def test_success_clears_the_debt(self):
+        """补推成功后写 `ok: True`，不许每轮重复推（刷屏等于没有告警）。"""
+        self.assertFalse(self.ra.needs_redelivery({"channel": "feishu", "ok": True}))
+
+    def test_only_real_false_counts(self):
+        """只认布尔 `False`。字符串 `"false"` 是脏数据，不拿它当「没送到」的理由去重推。"""
+        self.assertFalse(self.ra.needs_redelivery({"channel": "feishu", "ok": "false"}))
 
 
 if __name__ == "__main__":

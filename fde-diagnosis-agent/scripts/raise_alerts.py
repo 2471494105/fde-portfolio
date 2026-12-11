@@ -238,6 +238,23 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
     return list(seen.values()), closes, al.summarize([{"state": "open", **e} for e in events])
 
 
+def needs_redelivery(old_dl: dict | None) -> bool:
+    """上轮**建了事件但没送到人手上**的那条，这一轮要补推。
+
+    两种没送到：撞上静默窗口被压住（`deferred`），或者真的推了但失败（`ok is False`）。
+    原先只认 `deferred`——那等于说「被压住的不许丢，推失败的可以丢」。而推失败更常见：
+    通道抖动一次、webhook 换了个错的、飞书限流，都会走到这一支。
+
+    只认 `deferred` 的后果不是「少推一条」，是**那条消息永久消失**：下一轮 `is_new=False`、
+    `new_ids` 空 → 不推；红消了 → 事件被关，更不会推。页面上事件还在、`delivery.ok=false`
+    也留着，但通知链路断了就断了，页面没人盯的时候没人知道。
+
+    成功那一轮由 `_mark_delivery` 写 `ok: True`，所以补推一次成功后就不再重复。
+    """
+    d = old_dl or {}
+    return bool(d.get("deferred")) or d.get("ok") is False
+
+
 def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> dict:
     """开/更新事件，关掉已归零的事件。返回本次真正推出去的条数与级联关掉的条数。
 
@@ -298,7 +315,7 @@ def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> d
             # 「同一批红再跑一次」只涨 seen_count，不推——刷屏等于没有告警。
             # 第三类：上轮撞上静默窗口、被压住的那条。不补推，静默就变成丢消息。
             new_ids = (e.get("detail") or {}).get("new_ids") or []
-            owed = bool((old_dl or {}).get("deferred"))
+            owed = needs_redelivery(old_dl)
             if (e.get("notify") and (is_new or new_ids)) or owed:
                 pushed.append({**e, "alert_id": alert_id, "is_new": is_new, "owed": owed})
         cascaded = 0

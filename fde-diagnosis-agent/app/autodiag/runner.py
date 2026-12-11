@@ -420,6 +420,22 @@ def _env_like(item: dict) -> bool:
     return bool(writes) and all(c.get("failed") for c in writes)
 
 
+def _patrol_verdict(bad: list) -> str:
+    """回归一轮的归因：`ok` / `model` / `env`。
+
+    抽成纯函数是因为「接线」本身要能测。原来这三档是在 `RunReport(...)`
+    的实参里现算的，只能靠 `inspect.getsource` 断言源码里有那串字符——
+    那种断言两头都不成立：变量改个名就红（假阳性），
+    表达式还在只是没传进 `verdict=` 也照样绿（假阴性）。
+
+    `env` 只认「所有红都是写调用发出去、工具报错」。混进一条非 env 的红就
+    降级成 `model`——那时人去修提示词才有意义，不能拿环境当挡箭牌。
+    """
+    if not bad:
+        return "ok"
+    return "env" if all(_env_like(i) for i in bad) else "model"
+
+
 def patrol_passed(item: dict, intent: str) -> bool:
     """这条题算不算过。`intent` 是权威题面声明的意图，不是模型的成绩。
 
@@ -572,7 +588,10 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
         # 红的归因分两层：全是「写调用发出去、工具报错」的红算 env，
         # 否则算 model。混成一档的后果是人照着 model 去修提示词，
         # 而真正没起来的是 QMS。
-        env_only = bool(bad) and all(_env_like(i) for i in bad)
+        # `env_only` 由 verdict 推导，不再各算一遍——两处独立算就多一个
+        # 「note 说 env、台账写 model」的不一致口子。
+        verdict = _patrol_verdict(bad)
+        env_only = verdict == "env"
         n = len(items)
         outcome = DiagOutcome(
             status=DiagStatus.OK if not bad else DiagStatus.ERROR,
@@ -603,7 +622,7 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
             # 它挡的是「QMS 没起被记成模型退化」——`probe` 只探库，探不到 8010。
             # 注意事件照发、退出码照给 1：环境不好也是要人处理的红，
             # 只是**归因**指向环境，不改"这一轮没达标"这个事实。
-            verdict=("env" if env_only else "model") if bad else "ok",
+            verdict=verdict,
             result=result, alert_id=alert_id, is_new=is_new,
             note=((f"定期回归 {n} 条：{len(bad)} 条未达预期"
                    + ("（写调用报错，先查工单系统是否在跑）" if env_only else ""))

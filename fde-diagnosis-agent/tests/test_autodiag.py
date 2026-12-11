@@ -19,7 +19,8 @@ from app.autodiag import patrol, prompt, runner, sink, source
 from app.ds import alerts as al
 from app.autodiag.diagnose import agent_diagnose
 from app.autodiag.probe import EnvReport
-from app.autodiag.contract import HEADLINE_MAX, TITLE_MAX, DiagOutcome, DiagResult, DiagStatus
+from app.autodiag.contract import (HEADLINE_MAX, TITLE_MAX, DiagOutcome, DiagResult,
+                                   DiagStatus, ExitCode)
 from app.autodiag.judge import (
     assert_not_false_green,
     headline_of,
@@ -873,16 +874,71 @@ class ToolCallsTest(unittest.TestCase):
         self.assertFalse(runner._env_like(self._item(
             [{"name": "work_order", "write": True, "failed": True}], intent="diagnose")))
 
-    def test_patrol_verdict_wired_to_env_like(self):
-        """`_env_like` 定义了却没接进 verdict，等于没有——红照旧全记成 model。
+    # ---- 归因出口：verdict 是报告字段，不是源码文本 ----------------------
+    def test_patrol_verdict_ok_when_nothing_red(self):
+        self.assertEqual(runner._patrol_verdict([]), "ok")
 
-        源码断言够用：这里要钉的是**接线**，判定逻辑在 `_env_like` 那几条里测。
-        漏接的后果是静默的：单测全绿，台账里 QMS 挂了仍写 model。
+    def test_patrol_verdict_env_when_every_red_is_tool_side(self):
+        """全红都是「写调用发出去、工具报错」→ env。"""
+        bad = [self._item([{"name": "work_order", "write": True, "failed": True}]),
+               self._item([{"name": "work_order", "write": True, "failed": True}])]
+        self.assertEqual(runner._patrol_verdict(bad), "env")
+
+    def test_patrol_verdict_model_when_one_red_is_not_tool_side(self):
+        """混进一条「模型压根没发写调用」的红 → 降级 model。
+
+        不能因为同批别的题是环境问题，就把这条模型的错一起洗白。
         """
-        import inspect
-        src = inspect.getsource(runner)
-        self.assertIn("env_only = bool(bad) and all(_env_like(i) for i in bad)", src)
-        self.assertIn('verdict=("env" if env_only else "model") if bad else "ok"', src)
+        bad = [self._item([{"name": "work_order", "write": True, "failed": True}]),
+               self._item([])]
+        self.assertEqual(runner._patrol_verdict(bad), "model")
+
+    def test_patrol_verdict_model_for_non_action_reds(self):
+        """diagnose 题红了与工具无关，永远是 model。"""
+        self.assertEqual(runner._patrol_verdict([self._item([], intent="diagnose")]),
+                         "model")
+
+    def test_run_patrol_puts_env_verdict_into_report(self):
+        """真跑一遍回归分支：`RunReport.verdict` 必须是 env。
+
+        这是被换掉的那条 `inspect.getsource` 的替代。源码断言两头都不成立：
+        变量改名就红（假阳性），表达式还在但没传进 `verdict=` 也绿（假阴性）。
+        而漏传的后果是静默的——`_write_ledger` 里 `rep.verdict or "no_work"`
+        会把「这一轮红了」记成「没活可干」。
+        """
+        from unittest import mock
+
+        one = {"id": "W3", "type": "建单", "input": "给 CX-103 建单",
+               "source": "eval_case", "kind": "eval_case",
+               "expect_intent": patrol.INTENT_ACTION}
+        # 模型真发了 create，QMS 返回 error，结论里没有单号 → 工具侧的红。
+        state = {
+            "evidence": [{"tool": "work_order", "args": {"action": "create"},
+                          "result": '[work_order{action=create}] '
+                                    '{"error": "mock QMS 不可达"}'}],
+            "final_text": "",
+        }
+
+        class _Conn:
+            def commit(self): pass
+            def rollback(self): pass
+            def close(self): pass
+
+        with mock.patch.object(runner, "_conn", lambda dsn: _Conn()), \
+                mock.patch.object(patrol, "load", lambda path: [one]), \
+                mock.patch.object(patrol, "selectable", lambda pool: [one]), \
+                mock.patch.object(patrol, "take", lambda usable, limit, now: [one]), \
+                mock.patch.object(sink, "write", lambda *a, **k: (None, False)):
+            rep = runner._run_patrol_locked(
+                None, dry_run=True, diagnose=lambda msg: state,
+                now=datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc),
+                env_probe=lambda dsn: EnvReport(ok=True, failed=[], detail={}),
+                limit=1, prompts_path=None,
+            )
+
+        self.assertEqual(rep.verdict, "env", rep.note)
+        self.assertEqual(rep.exit_code, ExitCode.NEEDS_HUMAN)
+        self.assertEqual(rep.extra.get("patrol_bad"), 1)
 
 
 class PatrolCiteTest(unittest.TestCase):

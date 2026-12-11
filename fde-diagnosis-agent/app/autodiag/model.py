@@ -1,7 +1,10 @@
-"""过渡期兼容层：实现已按 DOC-152 拆到 `contract`（形状/常量）与 `judge`（判定）。
+"""过渡期兼容层：形状与身份已搬到 `contract`，判定已搬到 `judge`。
 
-本文件只做 re-export，让 `tests/test_autodiag.py` 那 38 条用例的 import 不用改。
-**下一批删掉它**，把 import 直接指向 `contract` / `judge`——留着会变成第二个真相源。
+本文件只 re-export **形状那一半**（`DiagStatus` / `DiagOutcome` / `DiagResult`
+与几个长度常量）。判定函数（`headline_of` 等）不在这里转手——壳一旦什么都转，
+它就成了第二个真相源，改一处漏一处。用判定的地方直接 `from app.autodiag.judge import`。
+
+**下一批删掉整个文件**，把 import 直接指向 `contract` / `judge`。
 
 历史（原 `model.py` 的文档，保留是因为它记着一次真跑推翻设计的过程）
 -------------------------------------------------------------------
@@ -28,14 +31,8 @@ from app.autodiag.contract import (  # noqa: F401
     DiagStatus,
     ExitCode,
 )
-from app.autodiag.judge import (  # noqa: F401
-    assert_not_false_green,
-    headline_of,
-    looks_like_clarification,
-)
 
 __all__ = [
     "HEADLINE_MAX", "KEY_PREFIX", "SELF_CHECK_ID", "TITLE_MAX",
     "DiagOutcome", "DiagResult", "DiagStatus", "ExitCode",
-    "assert_not_false_green", "headline_of", "looks_like_clarification",
 ]

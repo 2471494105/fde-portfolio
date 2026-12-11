@@ -15,11 +15,9 @@ from tempfile import TemporaryDirectory
 
 from app.autodiag import prompt, runner, sink, source
 from app.autodiag.diagnose import agent_diagnose
-from app.autodiag.model import (
-    TITLE_MAX,
-    DiagOutcome,
-    DiagResult,
-    DiagStatus,
+from app.autodiag.probe import EnvReport
+from app.autodiag.contract import TITLE_MAX, DiagOutcome, DiagResult, DiagStatus
+from app.autodiag.judge import (
     assert_not_false_green,
     headline_of,
     looks_like_clarification,
@@ -187,30 +185,6 @@ class SinkTest(unittest.TestCase):
         )
         self.assertLessEqual(len(sink.build_title(long_result)), TITLE_MAX)
 
-    def test_close_own_scopes_to_own_check_id(self):
-        conn = FakeConn(rows=[{"alert_id": 7}])
-        n = sink.close_own(conn, "station_contract:red", datetime.now(timezone.utc), "目标已归零")
-        self.assertEqual(n, 1)
-        sql, params = conn.calls[0]
-        self.assertIn("check_id = %s", sql)
-        self.assertIn("state <> 'closed'", sql)
-        self.assertEqual(params[2], "autodiag:station_contract:red")
-        self.assertEqual(params[3], "autodiag")
-
-    def test_orphan_cleanup_only_touches_own_rows(self):
-        conn = FakeConn(fetchall_rows=[{"alert_id": 20}])
-        n = sink.close_orphans(conn, datetime.now(timezone.utc))
-        self.assertEqual(n, 1)
-        sql, params = conn.calls[0]
-        self.assertIn("a.check_id = %s", sql)
-        self.assertIn("NOT EXISTS", sql)
-        self.assertEqual(params[1], "autodiag")
-
-    def test_orphan_sql_offset_matches_prefix_length(self):
-        # _ORPHAN_SQL 里写死的 substr(..., 10) 必须等于 KEY_PREFIX 长度 + 1，
-        # 前缀一改这里就得跟着改——钉住它，免得静默错位。
-        self.assertEqual(len(source.KEY_PREFIX) + 1, 10)
-
 
 class ClarifyMarkersTest(unittest.TestCase):
     """2026-12-11 真跑抓到的形态：非空、没被拦、没超时，但内容是反问。"""
@@ -305,6 +279,13 @@ class RunnerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.lock = Path(self.tmp.name) / "autodiag.lock"
+        # 环境探测与台账都走真 IO，单测里换成常量：这里只验编排，不验它们。
+        orig_probe = runner.probe.probe
+        runner.probe.probe = lambda dsn: EnvReport(ok=True)
+        self.addCleanup(lambda: setattr(runner.probe, "probe", orig_probe))
+        orig_rec = runner.ledger.record
+        runner.ledger.record = lambda **kw: 1
+        self.addCleanup(lambda: setattr(runner.ledger, "record", orig_rec))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -384,16 +365,121 @@ class RunnerTest(unittest.TestCase):
 
     def test_target_closed_during_diagnosis_goes_stale(self):
         event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
-        # pick → 事件；alive 查询 → None（已关）；close_own → 1 行
-        conn = FakeConn(rows=[event, None, {"alert_id": 5}])
+        # pick → 事件；alive 查询 → None（已关）。不再有 close_own 那一步。
+        conn = FakeConn(rows=[event, None])
         self._patch_conn(conn)
         self._patch_sample(("CX-101", "test"))
         rep = runner.run_once("postgresql://x", dry_run=False, lock_path=self.lock,
                               diagnose=lambda msg: {"final_text": "根因：标定漂移。"})
         self.assertEqual((rep.status, rep.exit_code), ("stale", 1))
-        self.assertEqual(rep.closed_own, 1)
+        # DOC-151：不再自动关单。旧结论留在原地，等人认领。
+        self.assertEqual(rep.closed_own, 0)
+        self.assertEqual(rep.verdict, "no_work")
         # 没有 INSERT：stale 时不许把结论落成一条新红
         self.assertFalse(any("INSERT INTO gov_alert" in s for s, _ in conn.calls))
+
+
+class LedgerAndEnvTest(unittest.TestCase):
+    """DOC-151/152：env 拒跑、台账落 verdict、台账写失败不静默、dry-run 不记账。"""
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.lock = Path(self.tmp.name) / "autodiag.lock"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _patch(self, conn, env_ok=True, record=None, device=("CX-101", "test")):
+        orig_conn = runner._conn
+        runner._conn = lambda dsn: conn
+        self.addCleanup(lambda: setattr(runner, "_conn", orig_conn))
+        # 设备 join 要真库（gov_check_run.details + 样本行），这里给一台假的。
+        orig_sample = runner.sample.device_of
+        runner.sample.device_of = lambda conn, ev: device
+        self.addCleanup(lambda: setattr(runner.sample, "device_of", orig_sample))
+        orig_probe = runner.probe.probe
+        runner.probe.probe = lambda dsn: EnvReport(
+            ok=env_ok, failed=[] if env_ok else ["数据库连不上"])
+        self.addCleanup(lambda: setattr(runner.probe, "probe", orig_probe))
+        calls = []
+        orig_rec = runner.ledger.record
+
+        def fake_record(**kw):
+            calls.append(kw)
+            return record(**kw) if record is not None else 1
+
+        runner.ledger.record = fake_record
+        self.addCleanup(lambda: setattr(runner.ledger, "record", orig_rec))
+        return calls
+
+    def test_env_down_refuses_exit_three_and_pushes_nothing(self):
+        conn = FakeConn()
+        calls = self._patch(conn, env_ok=False)
+        rep = runner.run_once("postgresql://x", dry_run=False, lock_path=self.lock)
+        self.assertEqual(rep.status, "refused")
+        self.assertEqual(rep.exit_code, 3)
+        self.assertEqual(rep.verdict, "env")
+        self.assertFalse(any("gov_alert" in s for s, _ in conn.calls))
+        self.assertEqual(calls[0]["verdict"], "env")
+
+    def test_ok_ledger_carries_verdict_and_run_id(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        calls = self._patch(conn)
+        rep = runner.run_once(
+            "postgresql://x", dry_run=False, lock_path=self.lock,
+            diagnose=lambda msg: {"final_text": "根因是标定漂移。"},
+        )
+        self.assertEqual(rep.run_id, 1)
+        self.assertEqual(calls[0]["verdict"], "ok")
+        self.assertEqual(calls[0]["red_count"], 1)
+        self.assertEqual(calls[0]["details"]["alert_id"], 9)
+
+    def test_unusable_conclusion_ledgers_model(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        calls = self._patch(conn)
+        runner.run_once(
+            "postgresql://x", dry_run=False, lock_path=self.lock,
+            diagnose=lambda msg: {"final_text": ""},
+        )
+        self.assertEqual(calls[0]["verdict"], "model")
+        self.assertEqual(calls[0]["red_count"], 0)
+
+    def test_ledger_failure_is_not_silent(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+
+        def boom(**kw):
+            raise RuntimeError("库满了")
+
+        self._patch(conn, record=boom)
+        rep = runner.run_once(
+            "postgresql://x", dry_run=False, lock_path=self.lock,
+            diagnose=lambda msg: {"final_text": "根因是标定漂移。"},
+        )
+        self.assertEqual(rep.exit_code, 2)
+        self.assertIn("台账写入失败", rep.note)
+        self.assertIsNone(rep.run_id)
+
+    def test_no_device_ledgers_no_device_not_model(self):
+        """落不到设备时模型根本没被调用，记成 model 是撒谎。"""
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        calls = self._patch(conn, device=None)
+        runner.run_once(
+            "postgresql://x", dry_run=False, lock_path=self.lock,
+            diagnose=lambda msg: {"final_text": "不该跑到这里"},
+        )
+        self.assertEqual(calls[0]["verdict"], "no_device")
+
+    def test_dry_run_writes_no_ledger(self):
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        calls = self._patch(conn)
+        runner.run_once("postgresql://x", dry_run=True, lock_path=self.lock,
+                        diagnose=lambda msg: {"final_text": "根因是标定漂移。"})
+        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

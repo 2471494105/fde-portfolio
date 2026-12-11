@@ -1,14 +1,24 @@
-"""写：往 `gov_alert` 里写**自己那一条**，以及只关自己那一条。
+"""写：往 `gov_alert` 里写**自己那一条**。**不关任何事件。**
 
-边界（Obsidian《定时自动诊断》7.1）在这里落成 SQL：
+边界（Obsidian《定时自动诊断》7.1，DOC-151 收紧）在这里落成 SQL：
 
 - 写：`dedup_key = 'autodiag:' + 目标 key`、`check_id = 'autodiag'`
 - 不写：目标事件任何字段
-- 关：`WHERE check_id = 'autodiag'` 是硬约束，不是习惯
+- **不关：** `close_own` / `close_orphans` 已在 DOC-151 撤掉。
+
+为什么不再自动关
+----------------
+原实现每轮开跑先扫「目标已归零、自己还开着」的结论并关掉，理由是「不留失效的红」。
+但那是把两件事判成一件事：**目标归零 ≠ 这件事查清了**。判据红消失可能只是数据被改回去了，
+根因还在；自动关单会让中控台上那行结论无声消失，读的人以为问题解决了。
+关单改由人认领——「撤掉还必须不响」的反面不是「撤掉就自动关」，是「撤掉要留痕」。
+
+代价：目标归零后，那条诊断结论会一直挂着，直到有人关。这是有意的：
+它挂着的时候，`detail.autodiag.target_dedup_key` 还能告诉人它当初是哪条红的结论。
 
 `kind` 为什么写 `check_red`
 --------------------------
-`mock-mes/sql/014_alerts.sql:17` 把 kind 用 CHECK 锁成三个值，没有「自动诊断」。
+`mock-mes/sql/014_alerts.sql` 把 kind 用 CHECK 锁成三个值，没有「自动诊断」。
 演示件选择借 `check_red`（语义上这条事件确实是「因判据红而生」），
 代价是 kind 不再能精确区分「判据红」与「诊断产物」；补偿是把真实来源写进
 `detail.autodiag.derived_from_kind`，并且 `check_id='autodiag'` 是第二道可区分标识。
@@ -48,38 +58,6 @@ UPDATE gov_alert
    SET last_seen = %s, seen_count = seen_count + 1,
        title = %s, severity = %s, detail = %s::jsonb
  WHERE alert_id = %s
-"""
-
-# 关自己：`check_id = %s` 那一条不是装饰。少写它，一条 dedup_key 撞车的
-# UPDATE 就能把巡检的事件关掉——这正是 B-07「无人值守改 state」要堵的口子。
-_CLOSE_SQL = """
-UPDATE gov_alert
-   SET state = 'closed', closed_at = %s, closed_reason = %s
- WHERE dedup_key = %s AND check_id = %s AND state <> 'closed'
-RETURNING alert_id
-"""
-
-# 清孤儿：目标已经关掉、自己还开着的那些，关掉。
-#
-# 为什么必须有这一步：`runner` 只在「诊断期间目标归零」时关自己（stale 分支）。
-# 如果目标是在**两次运行之间**被别人关掉的（复跑归零、人工 close），下一次
-# `source.pick` 根本不会挑它，于是那条诊断结论永远挂在中控台上——一条没人管、
-# 也没人知道它已经失效的红。这正是 B-05「撤掉还必须不响」的反面。
-#
-# `substr(a.dedup_key, 10)`：`'autodiag:'` 是 9 个字符，1-based 所以从第 10 位起。
-# 这个魔数必须跟着 KEY_PREFIX 一起改（单测里钉住了两者的长度关系）。
-_ORPHAN_SQL = """
-UPDATE gov_alert a
-   SET state = 'closed', closed_at = %s,
-       closed_reason = '目标事件已归零，这条诊断结论随之失效'
- WHERE a.check_id = %s
-   AND a.state <> 'closed'
-   AND NOT EXISTS (
-        SELECT 1 FROM gov_alert t
-         WHERE t.dedup_key = substr(a.dedup_key, 10)
-           AND t.state <> 'closed'
-   )
-RETURNING a.alert_id
 """
 
 
@@ -127,7 +105,7 @@ def write(conn, result: DiagResult, now) -> tuple[int, bool]:
     """写自己那一条。返回 (alert_id, 是不是新建的)。
 
     更新也涨 `seen_count`：它回答「这件事存在了几轮」，不是「推了几次」
-    （与 `raise_alerts.py:175` 的口径一致）。
+    （与 `raise_alerts.py` 的口径一致）。
     """
     key = self_key(result.target_dedup_key)
     title = build_title(result)
@@ -150,21 +128,3 @@ def write(conn, result: DiagResult, now) -> tuple[int, bool]:
         )
         row = cur.fetchone()
         return (row[0] if not isinstance(row, dict) else row["alert_id"]), True
-
-
-def close_own(conn, target_key: str, now, reason: str) -> int:
-    """目标已经归零时，关掉自己那条。只认 check_id='autodiag'。"""
-    with conn.cursor() as cur:
-        cur.execute(_CLOSE_SQL, (now, reason, self_key(target_key), SELF_CHECK_ID))
-        row = cur.fetchone()
-        return 0 if row is None else 1
-
-
-def close_orphans(conn, now) -> int:
-    """把「目标已关、自己还开着」的诊断事件全部关掉。返回关了几条。
-
-    每轮开跑时先跑一次。它不是清理垃圾，是让中控台上不会留着已经失效的红。
-    """
-    with conn.cursor() as cur:
-        cur.execute(_ORPHAN_SQL, (now, SELF_CHECK_ID))
-        return len(cur.fetchall() or [])

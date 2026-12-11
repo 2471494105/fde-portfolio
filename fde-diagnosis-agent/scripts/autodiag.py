@@ -5,7 +5,8 @@
     python -X utf8 scripts/autodiag.py --dry-run
     python -X utf8 scripts/autodiag.py --once --dsn=postgresql://...
 
-退出码与 `app/autodiag/runner.py` 一致：0 正常 / 1 要人看 / 2 自身出错。
+退出码与 `app/autodiag/contract.py` 的 `ExitCode` 一致：
+0 正常 / 1 要人看 / 2 自身出错 / 3 环境不满足，拒跑。
 """
 
 from __future__ import annotations
@@ -67,12 +68,12 @@ def main(argv: list[str]) -> int:
     if rep.alert_id:
         print(f"  写回：gov_alert.alert_id={rep.alert_id}"
               f"（{'新建' if rep.is_new else '更新'}）" + (" · dry-run 已回滚" if a.dry_run else ""))
-    if rep.closed_own:
-        print(f"  关掉自己的旧事件：{rep.closed_own} 条")
+    if rep.verdict:
+        print(f"  归因：{rep.verdict}" + (f" · 台账 run_id={rep.run_id}" if rep.run_id else ""))
     if rep.note:
         print(f"  说明：{rep.note}")
     print(f"退出码 {rep.exit_code}")
-    return rep.exit_code
+    return int(rep.exit_code)
 
 
 if __name__ == "__main__":

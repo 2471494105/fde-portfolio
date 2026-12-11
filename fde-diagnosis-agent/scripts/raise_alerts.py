@@ -204,11 +204,19 @@ def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> d
                 merged["delivery"] = old_dl
             payload = json.dumps(merged, ensure_ascii=False, default=str)
             if hit:
+                # owner 也要跟着刷。原来只在 INSERT 时写，于是「登记表补了责任人」
+                # 对已经存在的事件无效——#15 的 owner 改完代码还是「待指派」，
+                # 页面上看起来像改了没生效。用 COALESCE 而不是直接覆盖：
+                # 算出「待指派」时不写（保留库里可能已经人工指过的值），
+                # 算出了具体人时才纠正。
                 cur.execute(
                     "UPDATE gov_alert SET last_seen = %s, seen_count = seen_count + 1,"
-                    " title = %s, severity = %s, detail = %s::jsonb"
+                    " title = %s, severity = %s, detail = %s::jsonb,"
+                    " owner = COALESCE(%s, owner)"
                     " WHERE alert_id = %s",
-                    (now, e["title"], e["severity"], payload, hit["alert_id"]),
+                    (now, e["title"], e["severity"], payload,
+                     None if (e.get("owner") or "待指派") == "待指派" else e["owner"],
+                     hit["alert_id"]),
                 )
                 alert_id = hit["alert_id"]
                 is_new = False

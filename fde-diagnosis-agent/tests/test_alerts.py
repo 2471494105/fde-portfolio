@@ -254,6 +254,22 @@ class PatrolCoverage(unittest.TestCase):
                          "CHECKS 加了判据而 coverage 没跟上，静默会把它说成「没有班次」")
 
 
+class OwnerRefreshedOnUpdate(unittest.TestCase):
+    """登记表补了责任人，**已存在的事件**也要跟着刷。
+
+    原来只在 INSERT 写 owner：补完 `OWNERS`，`#15` 的 owner 还是「待指派」——
+    页面上看起来就是"改了没生效"（实测：标题变了、责任人没变）。
+    用 COALESCE 而不是直接覆盖：算出「待指派」时不写，保留库里已指过的值。
+    """
+
+    def test_update_sql_refreshes_owner(self):
+        src = (ROOT / "scripts" / "raise_alerts.py").read_text(encoding="utf-8")
+        self.assertIn("owner = COALESCE(%s, owner)", src,
+                      "UPDATE 不带 owner，改登记表对已存在的事件无效")
+        # 「待指派」不许写进去：那会把人工指过的责任人冲掉
+        self.assertIn('None if (e.get("owner") or "待指派") == "待指派"', src)
+
+
 class Overdue(unittest.TestCase):
     today = date(2026, 12, 10)
 

@@ -34,11 +34,20 @@ CLARIFY_MARKERS = (
 CONCLUSION_MARKERS = ("根因", "原因", "建议", "应该", "因为")
 
 
+# 超长标题可以在哪些字上断。只收**句内**停顿，不收句号——句号上面已经切过了。
+_PAUSE_MARKS = "，,、：: "
+
+
 def headline_of(text: str, limit: int = HEADLINE_MAX) -> str:
     """从结论全文里取第一句能当标题的话。
 
     取第一个非空行，再按中文句号/换行切成第一句。不自己概括——
     概括就是第二次生成，等于凭空造结论。
+
+    超长时优先断在句内停顿上，断不了才硬切；**两种都补「…」**。
+    原先直接 `s[:limit]` 的毛病不是丢了字，是丢得看不出来：中控台第一眼
+    看到的标题末尾没有省略号，读的人会以为那句话本来就说完了，而实际
+    被砍掉的可能正是"因此建议先复标"这种落点。
     """
     for line in (text or "").splitlines():
         # 两端的 markdown 记号一起剥：只在左边剥会把 `**结论**` 的右半边留在标题里，
@@ -51,7 +60,15 @@ def headline_of(text: str, limit: int = HEADLINE_MAX) -> str:
             if i > 0:
                 s = s[:i]
                 break
-        return s[:limit]
+        if len(s) <= limit:
+            return s
+        room = limit - 1  # 给省略号留一位，标题总长仍不超过 limit
+        cut = max(s.rfind(ch, 0, room) for ch in _PAUSE_MARKS)
+        # 停顿落在前半段就以它断句：再短就不像原来那句话了，等于换了个标题。
+        # 这个一半是取舍不是标准——短于一半的标题读者已经认不出原句。
+        if cut >= room // 2:
+            return s[:cut] + "…"
+        return s[:room] + "…"
     return ""
 
 

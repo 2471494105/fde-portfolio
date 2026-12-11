@@ -312,6 +312,14 @@ _SC_DIAGS = """
 """
 
 
+_SC_RUNS = """
+    select check_id, max(ran_at) as last_run, count(*) as runs
+    from gov_check_run
+    where check_id in ('autodiag', 'autodiag_patrol')
+    group by check_id
+"""
+
+
 @app.get("/v1/selfcheck/summary")
 def selfcheck_summary(response: Response):
     """设备自检看板：只读聚合，**不判据、不产生事件**。
@@ -331,6 +339,7 @@ def selfcheck_summary(response: Response):
             alarms_code = conn.execute(_SC_ALARM_CODE).fetchall()
             items = conn.execute(_SC_ITEMS).fetchall()
             diags = conn.execute(_SC_DIAGS).fetchall()
+            runs = conn.execute(_SC_RUNS).fetchall()
             as_of = conn.execute("select now() as t").fetchone()["t"]
     except Exception as e:
         response.status_code = 503
@@ -371,6 +380,17 @@ def selfcheck_summary(response: Response):
         "alarms_by_device": ad,
         "alarms_by_code": ac,
         "check_items": its,
+        # 台账时点：只给「最后一次什么时候跑的、跑过几轮」，**不在这里判静默**。
+        # 静默的判据在 fde-diagnosis-agent 的 app/ds/alerts.py（SILENT_HOURS=24），
+        # 由 raise_alerts 出事件送到 /console。这里再判一次就会出现两把尺子：
+        # 页面说超时、事件流却没报，读的人不知道该信谁。
+        "scheduler": {
+            r["check_id"]: {
+                "last_run": jsonable(r["last_run"]),
+                "runs": r["runs"],
+            }
+            for r in runs
+        },
         "diagnoses": dgs,
     }
 

@@ -253,6 +253,19 @@
     var s = String(v).replace("T", " ");
     return s.length >= 16 ? s.slice(0, 16) : s;
   };
+  // 「多久以前跑的」。基准用服务端的 as_of 而不是本机时钟——
+  // 现场那台机器的时间没人校，用它算「2 小时前」可能算成「2 小时后」。
+  // 只给事实，不给红黄：静默由 raise_alerts 按 SILENT_HOURS 判，这里不重复判。
+  var ago = function (v, base) {
+    if (!v) return "";
+    var t = Date.parse(v);
+    if (isNaN(t)) return stamp(v);
+    var h = (base - t) / 3600000;
+    if (!(h >= 0)) return stamp(v);
+    if (h < 1) return Math.max(1, Math.round(h * 60)) + " 分钟前";
+    if (h < 48) return Math.round(h) + " 小时前";
+    return Math.round(h / 24) + " 天前";
+  };
   var n = function (v) {
     return (v === null || v === undefined) ? "—" : String(v);
   };
@@ -262,8 +275,19 @@
     return '<span class="' + k + '">' + esc(n(v)) + "</span>";
   };
 
-  function renderKpi(k) {
+  function renderKpi(k, d) {
     var alarmOpen = (k.alarms_unacked || 0) + (k.alarms_uncleared || 0) > 0;
+    // 诊断结论**必须带时点**：只写「N 条」，读的人会以为这是刚跑出来的。
+    // 一周没跑也一样显示 7 条——那正是「关掉=修好」最爱藏身的地方。
+    var base = Date.parse((d && d.as_of) || "") || Date.now();
+    var sched = (d && d.scheduler) || {};
+    var auto = sched.autodiag, patrol = sched.autodiag_patrol;
+    var autoNote = auto
+      ? '最近一次 ' + ago(auto.last_run, base) + ' · 累计 ' + n(auto.runs) + ' 轮'
+      : "还没有跑过自动诊断";
+    var patrolNote = patrol
+      ? '巡检 ' + ago(patrol.last_run, base) + ' · 累计 ' + n(patrol.runs) + ' 轮'
+      : "巡检还没有跑过";
     var html = [
       '<div class="kpi"><div class="label">在册设备</div>' +
         '<div class="value">' + n(k.devices) + '<small> 台</small></div>' +
@@ -281,10 +305,10 @@
         '<div class="note">未接 ' + n(k.alarms_unacked) + ' 条 · 未销 ' + n(k.alarms_uncleared) + ' 条' +
         '<span class="n2">这是计数，不是判定</span></div></div>',
 
-      '<div class="kpi"><div class="label">诊断结论</div>' +
+      '<div class="kpi' + (auto ? "" : " flag") + '"><div class="label">诊断结论</div>' +
         '<div class="value">' + n(k.diagnoses) + '<small> 条</small></div>' +
-        '<div class="note">自动诊断跑出来的根因判断' +
-        '<span class="n2">检查项登记 ' + n(k.check_items) + ' 项</span></div></div>'
+        '<div class="note">' + autoNote +
+        '<span class="n2">' + patrolNote + ' · 检查项登记 ' + n(k.check_items) + ' 项</span></div></div>'
     ];
     $("#kpis").innerHTML = html.join("");
   }
@@ -431,7 +455,7 @@
         var d = res.body;
         $("#account").textContent = d.account || "ro_reader";
         $("#ts").textContent = stamp(d.as_of);
-        renderKpi(d.kpi);
+        renderKpi(d.kpi, d);
         renderDevices(d.devices || []);
         renderInspection(d.inspection || []);
         renderAlarms(d.alarms_by_device || []);

@@ -80,9 +80,10 @@ class AgeTest(unittest.TestCase):
         meta = {"synced_at": (NOW - timedelta(hours=3)).isoformat(timespec="seconds")}
         self.assertAlmostEqual(shadow.age_hours(meta, NOW), 3.0, places=2)
 
-    def test_naive_timestamp_treated_as_utc(self):
-        meta = {"synced_at": "2026-12-11 12:00:00"}
-        self.assertAlmostEqual(shadow.age_hours(meta, NOW), 0.0, places=2)
+    def test_naive_timestamp_is_unknown_not_utc(self):
+        """无时区不猜。以前当 UTC 算——同步侧若写本地时间就差 8 小时，且不报错：
+        该报过期时显示 16 小时前、该是 1 小时时显示 9 小时前。"""
+        self.assertIsNone(shadow.age_hours({"synced_at": "2026-12-11 12:00:00"}, NOW))
 
     def test_garbage_is_none(self):
         self.assertIsNone(shadow.age_hours({"synced_at": "昨天下午"}, NOW))
@@ -115,6 +116,15 @@ class CheckTest(unittest.TestCase):
         rep = shadow.check("x", FakeShapeConn(rows), NOW, main_conn=self._main(rows))
         self.assertFalse(rep.ok)
         self.assertIn("没有同步记录", rep.why)
+
+    def test_naive_meta_refuses_with_its_own_reason(self):
+        """有记录但没时区 ≠ 没有记录：前者改同步脚本，后者重建影子库。"""
+        rows = [{"table_name": "t1", "sig": "a"}]
+        meta = [{"k": "synced_at", "v": "2026-12-11 12:00:00"}]
+        rep = shadow.check("x", FakeShapeConn(rows, meta), NOW, main_conn=self._main(rows))
+        self.assertFalse(rep.ok)
+        self.assertIn("没带时区", rep.why)
+        self.assertNotIn("没有同步记录", rep.why)
 
     def test_stale_is_not_refused(self):
         """过期不拒跑：拒跑会让「一天没同步」变成「一条都不测」。"""

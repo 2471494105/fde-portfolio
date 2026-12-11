@@ -123,24 +123,72 @@ def _dsn(dsn: str | None) -> str:
     return dsn or os.environ.get("FDE_CLIENT_DSN", DEFAULT_DSN)
 
 
+def _try_create(path: Path) -> bool:
+    """`O_CREAT | O_EXCL` 建锁：创建即独占，已存在就失败。
+
+    为什么不用 `exists()` + `write_text()` 两步
+    ------------------------------------------
+    那两步之间有窗口。定时触发与手动 `--from-prompts` 撞在同一毫秒时，
+    两边都看到「不存在」、都写成功、都认为自己拿到了锁——然后在同一份
+    影子库上跑两轮，而台账看起来「两轮都正常」。这是 TOCTOU，
+    换任何语言都一样；`O_EXCL` 是内核替我们把「检查 + 创建」做成一个动作。
+    """
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    except PermissionError:
+        # Windows 上文件被别的进程占着时给的是 PermissionError 而不是
+        # FileExistsError。它存在就按「有人在持锁」处理；不存在才是真权限问题。
+        if path.exists():
+            return False
+        raise
+    try:
+        os.write(fd, f"pid={os.getpid()} at={time.strftime('%Y-%m-%d %H:%M:%S')}"
+                 .encode("utf-8"))
+    finally:
+        os.close(fd)
+    return True
+
+
 def _take_lock(path: Path, ttl: int) -> tuple[bool, str]:
     """单实例锁。文件里不写业务状态，只写 pid 与时间，便于人看出来是谁卡的。
 
     TTL 只防「上一位崩了」；**正常跑完要删锁**（`run_once` 的 finally 做）。
+
+    回收过期锁仍有一小段窗口：读到旧 mtime 之后、unlink 之前，别人可能刚好
+    把它删了重建。所以 unlink 前再核一次 mtime（ABA 检测），重建也走
+    `O_EXCL`——真撞上只会有一方成功，另一方拿 `locked`，不会双持。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
+    if _try_create(path):
+        return True, ""
+
+    try:
+        st = path.stat()
+    except OSError:
+        # 刚好被释放，再抢一次；抢不到就认输（让路也是正常）。
+        return (_try_create(path), "")
+
+    age = time.time() - st.st_mtime
+    if age < ttl:
         try:
-            age = time.time() - path.stat().st_mtime
-            if age < ttl:
-                body = path.read_text(encoding="utf-8").strip()
-                return False, f"上一轮还在跑（{age:.0f}s < ttl {ttl}s，锁 {body or '空'}）"
+            body = path.read_text(encoding="utf-8").strip()
         except OSError:
-            pass
-    path.write_text(
-        f"pid={os.getpid()} at={time.strftime('%Y-%m-%d %H:%M:%S')}", encoding="utf-8"
-    )
-    return True, ""
+            body = ""
+        return False, f"上一轮还在跑（{age:.0f}s < ttl {ttl}s，锁 {body or '空'}）"
+
+    # 过期：回收。先核 mtime 没变——变了说明别人已经重建了一把新的，
+    # 这时删掉的会是他的锁，两个人就都以为自己持锁了。
+    try:
+        if path.stat().st_mtime_ns != st.st_mtime_ns:
+            return False, "锁刚被别的进程重建，让路"
+        path.unlink()
+    except OSError:
+        pass
+    if _try_create(path):
+        return True, ""
+    return False, "过期锁被别的进程抢先接管"
 
 
 def _release_lock(path: Path) -> None:

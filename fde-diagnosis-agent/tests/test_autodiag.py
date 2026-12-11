@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import os
+import threading
 import time
 import unittest
 from dataclasses import dataclass, field
@@ -16,7 +18,7 @@ from tempfile import TemporaryDirectory
 from app.autodiag import prompt, runner, sink, source
 from app.autodiag.diagnose import agent_diagnose
 from app.autodiag.probe import EnvReport
-from app.autodiag.contract import TITLE_MAX, DiagOutcome, DiagResult, DiagStatus
+from app.autodiag.contract import HEADLINE_MAX, TITLE_MAX, DiagOutcome, DiagResult, DiagStatus
 from app.autodiag.judge import (
     assert_not_false_green,
     headline_of,
@@ -82,6 +84,27 @@ class HeadlineTest(unittest.TestCase):
 
     def test_truncated_to_limit(self):
         self.assertLessEqual(len(headline_of("啊" * 200)), 60)
+
+    def test_truncation_is_marked_with_ellipsis(self):
+        """切了必须看得出来：没有省略号的标题等于宣称「原话就到这儿」。"""
+        head = headline_of("啊" * 200)
+        self.assertTrue(head.endswith("…"))
+        self.assertLessEqual(len(head), HEADLINE_MAX)
+
+    def test_cuts_on_pause_mark_when_available(self):
+        long = "根因是标定漂移，" + "其余十一台同样问题，" * 8
+        head = headline_of(long)
+        self.assertTrue(head.startswith("根因是标定漂移"))
+        self.assertTrue(head.endswith("…"))
+        self.assertNotIn("，…", head)  # 不会把停顿符留在省略号前
+
+    def test_pause_too_early_falls_back_to_hard_cut(self):
+        """停顿在前半段就硬切：那已经不像原来那句话，等于换了个标题。"""
+        long = "对，" + "啊" * 200
+        head = headline_of(long)
+        self.assertNotEqual(head, "对…")
+        self.assertTrue(head.endswith("…"))
+        self.assertLessEqual(len(head), HEADLINE_MAX)
 
 
 class NoFalseGreenTest(unittest.TestCase):
@@ -150,6 +173,26 @@ class PickSqlTest(unittest.TestCase):
         conn = FakeConn(rows=[None])
         source.pick(conn)
         self.assertIn("g.kind = 'check_red'", conn.calls[0][0])
+
+    def test_orders_by_first_seen_not_last_seen(self):
+        """`last_seen` 每轮被巡检刷成 now，按它排序最老的红永远排第一。
+
+        真库实测：station_contract 与 alarm_ack 两条的 last_seen 完全相同
+        （都是 18:30:06 那次巡检刷的），`last_seen DESC` 等于没有排序；
+        按 last_seen 排还会让刚被刷新过的老红一直插队，队尾那条永远轮不到。
+        """
+        conn = FakeConn(rows=[None])
+        source.pick(conn)
+        sql = " ".join(conn.calls[0][0].split())
+        self.assertIn("ORDER BY g.first_seen ASC", sql)
+        self.assertNotIn("last_seen DESC", sql)
+
+    def test_select_carries_first_seen(self):
+        """排序键不在 SELECT 里，事后排查看不出它凭什么排在这儿。"""
+        conn = FakeConn(rows=[None])
+        source.pick(conn)
+        head = " ".join(conn.calls[0][0].split()).split("FROM")[0]
+        self.assertIn("g.first_seen", head)
 
 
 class SinkTest(unittest.TestCase):
@@ -317,6 +360,43 @@ class RunnerTest(unittest.TestCase):
         self.lock.write_text("pid=1 at=x", encoding="utf-8")
         rep = runner.run_once("postgresql://x", lock_path=self.lock)
         self.assertEqual((rep.status, rep.exit_code), ("locked", 0))
+
+    # ---- 锁本身：O_EXCL 建锁、过期回收、不许双持（C-2） ----
+
+    def test_take_lock_writes_pid(self):
+        ok, why = runner._take_lock(self.lock, 300)
+        self.assertTrue(ok, why)
+        self.assertIn(f"pid={os.getpid()}", self.lock.read_text(encoding="utf-8"))
+
+    def test_concurrent_take_lock_only_one_wins(self):
+        """`exists()` + `write_text()` 两步时这里会是两个 True——定时与手动同秒撞车，
+        两轮在同一份影子库上跑，台账看起来「两轮都正常」。"""
+        results: list[tuple[bool, str]] = []
+
+        def grab():
+            results.append(runner._take_lock(self.lock, 300))
+
+        threads = [threading.Thread(target=grab) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(results), 2)
+        self.assertEqual(sum(1 for ok, _ in results if ok), 1, f"双持锁：{results}")
+
+    def test_stale_lock_is_reclaimed(self):
+        self.lock.write_text("pid=999 at=很久以前", encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(self.lock, (old, old))
+        ok, why = runner._take_lock(self.lock, 300)
+        self.assertTrue(ok, why)
+        self.assertIn(f"pid={os.getpid()}", self.lock.read_text(encoding="utf-8"))
+
+    def test_fresh_lock_is_not_reclaimed(self):
+        self.lock.write_text("pid=999 at=刚刚", encoding="utf-8")
+        ok, why = runner._take_lock(self.lock, 300)
+        self.assertFalse(ok)
+        self.assertIn("上一轮还在跑", why)
 
     def test_ok_writes_one_and_commits(self):
         event = {"dedup_key": "c1:red", "check_id": "c1", "title": "CX-101 红",

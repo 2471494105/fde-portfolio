@@ -30,8 +30,23 @@ from app.autodiag.contract import KEY_PREFIX, SELF_CHECK_ID  # noqa: F401
 #
 # 为什么排除 check_id = 自己：autodiag 自己写的事件 kind 借的是 check_red，
 # 不过滤就会「诊断诊断事件」，第二轮开始自噬。
+#
+# 为什么按 first_seen 升序，不按 last_seen
+# ----------------------------------------
+# 原先排 `last_seen DESC`，理由是「最新红的那条最可能还在现场」。这条理由
+# 只对**刚出现**的红成立，对**长期红着**的不成立：`raise_alerts` 每次巡检都会
+# 把还红着的 `last_seen` 刷成 now，于是那条最老的红在排序里永远是最新的——
+# 它一直排第一，诊断完被 `NOT EXISTS` 排除，下一轮又轮到次新的；
+# 只要新红持续进来（`MAX_PER_RUN=1`），队尾那条**永远轮不到**。
+# 这不是丢了，是一直排不上，而台账看起来「每轮都在干活」。
+#
+# `first_seen` 是事件第一次出现的时间，巡检不刷新它，所以升序就是
+# 「最老的先处理」。代价是新红要排队——但排队是可见的延迟，饿死是不可见的。
+# 而且诊断前还有 `_run_locked` 的 `is_alive` 复核：真去诊断一条已经修好的红，
+# 会走 `stale` 分支、结论不落库，不会造出假结论。
 PICK_SQL = """
-SELECT g.dedup_key, g.check_id, g.severity, g.title, g.detail, g.last_seen
+SELECT g.dedup_key, g.check_id, g.severity, g.title, g.detail,
+       g.last_seen, g.first_seen
   FROM gov_alert g
  WHERE g.kind = 'check_red'
    AND g.state <> 'closed'
@@ -41,7 +56,7 @@ SELECT g.dedup_key, g.check_id, g.severity, g.title, g.detail, g.last_seen
          WHERE a.dedup_key = %(prefix)s || g.dedup_key
            AND a.state <> 'closed'
    )
- ORDER BY g.last_seen DESC
+ ORDER BY g.first_seen ASC
  LIMIT 1
 """
 

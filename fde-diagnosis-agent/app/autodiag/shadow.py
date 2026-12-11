@@ -126,7 +126,18 @@ def read_meta(conn) -> dict:
 
 
 def age_hours(meta: dict, now: datetime | None = None) -> float | None:
-    """距上次同步多少小时。没有 `synced_at` 或解析不了返回 None（不知道就是不知道）。"""
+    """距上次同步多少小时。不知道就返回 None（不知道就是不知道）。
+
+    三种「不知道」分开：没有 `synced_at`、解析不了、**解析得出但没带时区**。
+    第三种以前是当 UTC 算的，那是个会静默出错的假设：同步侧若写的是
+    `datetime.now()`（本地时间），年龄会差 8 小时——影子库该报过期时
+    显示 16 小时前、该是 1 小时时显示 9 小时前，而且**不报错**。
+    一个探针算出错的数，比一个探针说「我不知道」坏得多。
+
+    依据：PostgreSQL 的 `timestamptz` 存 UTC 瞬间、`timestamp` 存无时区墙上
+    时间，两者混用是官方文档反复警告的坑；Python 的 naive `datetime` 同理，
+    它不带偏移，任何「它大概是哪个时区」的判断都是猜。
+    """
     raw = str(meta.get("synced_at") or "").strip()
     if not raw:
         return None
@@ -135,7 +146,7 @@ def age_hours(meta: dict, now: datetime | None = None) -> float | None:
     except ValueError:
         return None
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        return None
     now = now or datetime.now(timezone.utc)
     return max(0.0, (now - when).total_seconds() / 3600.0)
 
@@ -174,6 +185,13 @@ def check(main_dsn: str, shadow_conn, now: datetime | None = None, *,
                             age_h=age, stale=age is None or age >= SHADOW_MAX_AGE_H,
                             diff=diffs)
     if age is None:
-        return ShadowReport(ok=False, why=f"影子库没有同步记录（缺 {META_TABLE}.synced_at）",
-                            age_h=None)
+        raw = str(meta.get("synced_at") or "").strip()
+        if raw:
+            # 有记录但没时区。这和「没有记录」是两件事：前者是同步脚本要改，
+            # 后者是影子库根本没建过。混成一句会让人去重建影子库，白跑一遍。
+            why = (f"影子库同步时间没带时区（{META_TABLE}.synced_at={raw!r}）："
+                   "不知道时区就不猜年龄，同步脚本要写成带偏移的 ISO 串")
+        else:
+            why = f"影子库没有同步记录（缺 {META_TABLE}.synced_at）"
+        return ShadowReport(ok=False, why=why, age_h=None)
     return ShadowReport(ok=True, age_h=age, stale=age >= SHADOW_MAX_AGE_H)

@@ -22,6 +22,12 @@
 单行，硬给 `locate` 只会造出一批假主键。所以用 `MUST_HAVE` 白名单**逐批迁移**：
 进了名单就必须一直合规（红），没进名单的打印成黄（不阻断）。
 
+黄名单**必须带理由**，理由登记在 `NOT_APPLICABLE`。早先这里只说一句
+「表级判据或还没迁移」，把六种不同理由压成一种，会让下一个读的人照着
+「没迁移」去补 `locate`——而那五条补了就是造假。理由码只用于分组打印，
+逐条解释在登记表里；没登记的名字打 `[?]` 组，仍算黄（不判红），
+免得把「闸还没给理由」伪装成「判据违约」。
+
 退出码：0 绿（或只有黄）/ 1 红。
 
 两条取数路径
@@ -58,6 +64,56 @@ MUST_HAVE = ("defect_fields", "alarm_ack", "ref_integrity", "station_contract")
 # 判据 + 扫描 1 条，50 条约等于最近五六轮，足以覆盖全部在跑的 check_id。
 # 失效条件：判据数量增长到 50 条以上时，要改成「每个 check_id 各取最近 1 条」。
 DEFAULT_LIMIT = 50
+
+# 不进 MUST_HAVE 的判据：名字 → (理由码, 逐条理由)。
+#
+# 为什么要这张表，不继续用一句「表级判据或还没迁移」
+# ----------------------------------------------------
+# 那句话把六种**完全不同**的理由压成一种。下一个读的人看到「还没迁移」，
+# 会以为工作只是没排期，于是去补 `locate`——而这里每一条补了都是造假主键：
+# `source_schema` 漂的是列、`freshness` 判的是表级阈值、`status_policy` 判的是
+# 配置里的字面量、`alert_sweep` 判的是事件流自身。**闸说的理由不对，
+# 比闸不说话更坏**：它会给一个错误的行动方向。
+#
+# 理由码只用来分组打印，真正的解释在每条的第二元组里——分类是给人扫的，
+# 逐条理由才是给人判的。
+NOT_APPLICABLE = {
+    "source_schema": ("column_level", "ids 是 `{判据}#{client}/{table}`，漂的是列不是行"),
+    "source_values": ("column_level", "判的是列的值域（量纲 / 枚举 / 日期格式），一列没有单行身份"),
+    "freshness": ("table_level", "判的是表级新鲜度阈值，红的时候整张表都不新鲜"),
+    "status_policy": ("config_literal", "判的是配置里的状态词字面量，配置没有行"),
+    "alert_sweep": ("self_audit", "判的是事件流自身（推送 / 去重），不是业务行"),
+    "autodiag": ("self_audit", "判的是诊断这件事自身，没有可指的业务行"),
+    "autodiag_patrol": ("self_audit", "判的是定期回归自身，没有可指的业务行"),
+    "data_contract": ("sample_path", "ids 是 `assert:` / `quarantine:`；后者走隔离行样本，前者结构上不可能行级"),
+}
+
+# 理由码 → 打印用的一行说明。改理由码必须同时改这里，单测钉着。
+REASON_LABEL = {
+    "column_level": "列级判据（判的是一列，不是一行）",
+    "table_level": "表级判据（判的是整张表）",
+    "config_literal": "配置字面量（没有行）",
+    "self_audit": "判事件流 / 自检自身（不是业务行）",
+    "sample_path": "另走隔离行样本定位（assert 侧结构上不可能行级）",
+}
+
+
+def group_yellow(names: list[str]) -> tuple[dict[str, list[str]], list[str]]:
+    """把黄名单按理由码分组，返回 (分组, 未登记)。
+
+    未登记的名字**仍算黄、不判红**——判红会把「闸还没给理由」这件事
+    伪装成「判据违约」，而这两件事的处置完全不同（一个改文档、一个改判据）。
+    它单独打一组 `[?]`，让缺口自己露出来，而不是拿一句旧话盖住。
+    """
+    groups: dict[str, list[str]] = {}
+    unknown: list[str] = []
+    for name in names:
+        hit = NOT_APPLICABLE.get(name)
+        if hit is None:
+            unknown.append(name)
+            continue
+        groups.setdefault(hit[0], []).append(name)
+    return groups, unknown
 
 
 def audit(rows: list[dict], must_have: tuple[str, ...] = MUST_HAVE,
@@ -130,16 +186,27 @@ def main(argv: list[str] | None = None) -> int:
     head = f"fixture {args.fixture}（{len(rows)} 行）" if args.fixture else f"台账最近 {len(rows)} 条"
     print(f"{head}，必须声明 locate 的：{', '.join(MUST_HAVE)}")
     if yellow:
-        print(f"[黄] 未声明 locate（表级判据或还没迁移）：{', '.join(yellow)}")
+        groups, unknown = group_yellow(yellow)
+        # 按 REASON_LABEL 的顺序打，不按 dict 插入顺序——后者会随
+        # NOT_APPLICABLE 的编辑顺序漂，两次运行的输出不可 diff。
+        for code in REASON_LABEL:
+            if code in groups:
+                print(f"[黄·{code}] {REASON_LABEL[code]}：{', '.join(groups[code])}")
+        if unknown:
+            print(f"[?] 未登记理由（闸还不知道它为什么不该迁；这不是判据违约）："
+                  f"{', '.join(unknown)}")
     # 第三类：不靠 `locate` 但**已经能落到设备**的。`data_contract` 的 `ids` 是
     # `assert:X` / `quarantine:Y`（断言名与原因名，一个原因可能 N 行），永远给不出
     # 单行主键；它走 `details.quarantine_samples`——由写侧 `check_schema --json`
     # 把隔离行搬过来（隔离区在另一个库、主键还是复合的，读侧回查不通）。
     # 所以它留在黄名单里是对的（确实没有 locate），但**不是欠账**，别去"修"它。
     by_sample = sorted({str(r.get("check_id") or "") for r in rows
-                        if (r.get("details") or {}).get("quarantine_samples")})
+                        if (r.get("details") or {}).get("quarantine_samples")} - set(NOT_APPLICABLE))
     if by_sample:
-        print(f"[i] 另走隔离行样本定位（不期待 locate，不算欠账）：{', '.join(by_sample)}")
+        # 已登记在 NOT_APPLICABLE 的不再重复说一遍——上面 `[黄·sample_path]`
+        # 那行信息量更大（它还说清了 assert 侧为什么不可能行级）。
+        # 这里只剩「闸看到它带了样本、但没人给它登记理由」的那种，是要补文档的信号。
+        print(f"[i] 另走隔离行样本定位，但还没登记理由：{', '.join(by_sample)}")
     for msg in red:
         print(f"[fail] {msg}")
     if red:

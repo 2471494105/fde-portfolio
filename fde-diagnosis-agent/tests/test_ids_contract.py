@@ -56,6 +56,44 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(yellow, [])
 
 
+class YellowReasonTest(unittest.TestCase):
+    """黄名单必须带理由：说不清为什么不该迁，就不许当成「没排期」。
+
+    这一组测的不是闸判得对不对，是**闸说的话对不对**。上一版打印
+    「表级判据或还没迁移」，六种理由压成一句，读的人会照着它去补 `locate`。
+    """
+
+    def test_every_not_applicable_has_a_reason(self):
+        for name, hit in gate.NOT_APPLICABLE.items():
+            self.assertEqual(len(hit), 2, f"{name} 必须是 (理由码, 理由)")
+            code, why = hit
+            self.assertTrue(code, f"{name} 的理由码为空")
+            self.assertTrue(why and why.strip(), f"{name} 的理由为空")
+
+    def test_every_reason_code_has_a_label(self):
+        """没有 label 的理由码会在打印时被整组丢掉——静默，且看起来像「没有黄」。"""
+        for code, _ in gate.NOT_APPLICABLE.values():
+            self.assertIn(code, gate.REASON_LABEL, f"理由码 {code} 没有打印标签")
+
+    def test_must_have_and_not_applicable_do_not_overlap(self):
+        """同一条既「必须迁」又「不该迁」= 两个真相，闸会先判红、登记表又说别改。"""
+        self.assertEqual(set(gate.MUST_HAVE) & set(gate.NOT_APPLICABLE), set())
+
+    def test_group_yellow_splits_by_code(self):
+        groups, unknown = gate.group_yellow(["source_schema", "freshness", "某个新判据"])
+        self.assertEqual(groups["column_level"], ["source_schema"])
+        self.assertEqual(groups["table_level"], ["freshness"])
+        self.assertEqual(unknown, ["某个新判据"])
+
+    def test_unregistered_yellow_is_still_yellow_not_red(self):
+        """「闸还没给理由」不等于「判据违约」：后者改判据，前者改文档。"""
+        red, yellow = gate.audit([row(1, "某个新判据", {"ids": []})])
+        self.assertEqual(red, [])
+        self.assertEqual(yellow, ["某个新判据"])
+        _, unknown = gate.group_yellow(yellow)
+        self.assertEqual(unknown, ["某个新判据"])
+
+
 class FixtureTest(unittest.TestCase):
     """变异表走 `--fixture`，夹具本身不能腐坏。
 

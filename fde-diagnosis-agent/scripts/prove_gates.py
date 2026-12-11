@@ -145,6 +145,30 @@ def mut_lock_out_of_range(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/requirements.lock.txt"]
 
 
+def mut_egress_unregistered_meta(root: Path) -> list[str]:
+    """往入库报告的 meta 里塞一个 `operator_phone`——F-16 的坏法本身。
+
+    为什么不改白名单而去改报告：改白名单只能证明"表少了会红"，那是判据 5（死名单）
+    的地盘；F-16 要防的是**产物多长了一个字段**。所以变异必须长在产物那一侧。
+
+    为什么挑这份：`report_20261204_2241_544e74b.json` 是入库报告里最新的一份
+    （`.gitignore` 里有 `!` 放行），CI 上一定在。变异体只在入库文件上生效，
+    副本跑 prove_gates 才有意义——拿一份只在作者本机存在的报告当变异靶，
+    CI 上会变成"控制组就红"，那不是证明。
+
+    值故意写成真手机号：这样它会同时撞上判据 3。锚仍取 `operator_phone`，
+    因为键名是这道闸独有的信号，命中"手机号"三个字的路径太多，锚不稳定。
+    """
+    p = root / "fde-diagnosis-agent" / "eval" / "report_20261204_2241_544e74b.json"
+    _mutate_text(
+        p,
+        r'("meta"\s*:\s*\{)',
+        lambda m: m.group(1) + '\n  "operator_phone": "13812345678",',
+        "meta 里加未登记键 operator_phone",
+    )
+    return ["fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json"]
+
+
 def mut_topology_dead_key(root: Path) -> list[str]:
     """把 ROUTE_PLAN 里那条已经删掉的 finalize 死键加回去。
 
@@ -479,6 +503,16 @@ TABLE = [
         "why": "锁里 openai 推到声明上界之外：静默漂移必须当场被叫住",
     },
     {
+        # 纯标准库 + 读 json，不连库，副本上跑判据 1-3（--with-db 那条留本机）。
+        # 变异组往入库报告的 meta 塞 operator_phone，红必须出现在那个键名上。
+        "name": "egress_fields",
+        "gate": "fde-diagnosis-agent/scripts/check_egress_fields.py",
+        "args": [],
+        "touch": "mut_egress_unregistered_meta",
+        "stdout": "operator_phone",
+        "why": "出口 meta 里多一个未登记字段：客户数据进产物是这道闸唯一防的东西",
+    },
+    {
         "name": "dual_rulers",
         "gate": "fde-diagnosis-agent/scripts/check_eval.py",
         "args": ["--only", "dual_rulers"],
@@ -749,6 +783,7 @@ _MUTATORS = {
     "mut_readme_unit_tests": mut_readme_unit_tests,
     "mut_coverage_short_reason": mut_coverage_short_reason,
     "mut_lock_out_of_range": mut_lock_out_of_range,
+    "mut_egress_unregistered_meta": mut_egress_unregistered_meta,
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,
     "mut_criteria_expect_stat": mut_criteria_expect_stat,

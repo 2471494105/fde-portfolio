@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1740 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1767 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1740 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1767 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -424,6 +424,22 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_lock.py
+
+      # 出口字段白名单（2026-12-12，F-16）。原判据是「PII 不过闸」，复查时去测：
+      # 客户库 40 张表里没有一张人员表，339 份报告里没有一条真手机号/邮箱/身份证。
+      # 也就是这条"没发生"而不是"发生过"。但它会怎么坏很清楚——模型把工单备注里的
+      # 电话复述进 claims[].text，或有人在 meta 里加个 operator_phone 方便排查。
+      # 所以闸不做全文扫描：第一版这么做时假红三份，因为某份 meta.code_hash 的前
+      # 11 位恰好是合法号段，纯十六进制串被当成了号码。改做结构白名单——报告能长
+      # 什么样写在 egress_allowlist.json 里，长出表外就红。
+      # 只判 1-3 条（顶层键 / meta 键 / 值里的证件号形状）。第 4 条查 gov_alert.detail
+      # 要 fde_client，本机跑；CI 上只有入库的 8 份报告，所以第 5 条（死名单）也不开，
+      # 开了必红。反证：往入库报告 meta 塞 operator_phone → 退 1，红在那个键名上。
+      - name: 出口字段白名单
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_egress_fields.py
 
   # 闸覆盖（2026-12-03 补）：批 B/C/D 把 20 多节并进四个聚合入口，但入口一次
   # 都没进过 CI —— CI 里跑的还是那几个散装薄壳。于是"CI 连续十几轮全绿"与

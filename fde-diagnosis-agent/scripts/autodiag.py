@@ -55,6 +55,8 @@ def main(argv: list[str]) -> int:
                     help="回归模式一轮跑几条（默认 PATROL_LIMIT）")
     ap.add_argument("--prompts", default="",
                     help="题面文件，默认 eval/autodiag_prompts.json")
+    ap.add_argument("--shadow", action="store_true",
+                    help="回归模式读影子库（FDE_SHADOW_DSN），先核结构一致与同步时间")
     a = ap.parse_args(argv)
 
     _load_dotenv(ROOT / ".env")
@@ -63,6 +65,8 @@ def main(argv: list[str]) -> int:
 
     if a.limit is not None and not a.from_prompts:
         ap.error("--limit 只对 --from-prompts 有意义；事件模式一轮固定 1 条")
+    if a.shadow and not a.from_prompts:
+        ap.error("--shadow 只对 --from-prompts 有意义；事件诊断必须读真库")
 
     rep = run_once(
         a.dsn or None,
@@ -70,9 +74,15 @@ def main(argv: list[str]) -> int:
         from_prompts=a.from_prompts,
         limit=a.limit if a.limit is not None else PATROL_LIMIT,
         prompts_path=a.prompts or None,
+        shadow_mode=a.shadow,
     )
 
-    print(f"自动诊断 · {rep.status}" + ("（回归模式）" if a.from_prompts else ""))
+    print(f"自动诊断 · {rep.status}"
+          + ("（回归模式" + ("·影子库）" if a.shadow else "）") if a.from_prompts else ""))
+    sh = rep.extra.get("shadow")
+    if sh:
+        print(f"  影子库：{sh.get('banner') or '未记录同步时间'}"
+              + ("  ← 过期，数字不代表现在" if sh.get("stale") else ""))
     for it in rep.extra.get("patrol_items", []):
         mark = "ok " if it["usable"] else "红 "
         print(f"  {mark}{it['id']:>3} · {it['status']:<12} {it['elapsed_s']:>5.1f}s · {it['headline']}")

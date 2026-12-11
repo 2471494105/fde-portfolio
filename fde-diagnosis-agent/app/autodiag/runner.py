@@ -39,10 +39,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.autodiag import ledger, patrol, probe, prompt, sample, sink, source
+from app.autodiag import ledger, patrol, probe, prompt, sample, shadow, sink, source
 from app.autodiag.contract import (
     HEADLINE_MAX,
     SELF_CHECK_ID,
+    TITLE_MAX,
     DiagOutcome,
     DiagResult,
     DiagStatus,
@@ -162,7 +163,7 @@ def run_once(dsn: str | None = None, *, dry_run: bool = False,
              lock_path: Path | None = None,
              record=None, env_probe=None,
              from_prompts: bool = False, limit: int = PATROL_LIMIT,
-             prompts_path=None) -> RunReport:
+             prompts_path=None, shadow_mode: bool = False) -> RunReport:
     """跑一轮。
 
     `diagnose` / `record` / `env_probe` 可注入，测试用它替换真模型、真台账、真探测；
@@ -172,10 +173,19 @@ def run_once(dsn: str | None = None, *, dry_run: bool = False,
     - 默认（事件模式）：挑一条挂着的红事件，做根因诊断，结论写回那条事件旁边。
     - `from_prompts=True`（回归模式）：按时间槽取 `limit` 条固定题面各跑一遍，
       汇总成**一条**「定期回归」事件，不在事件流里堆行。
+
+    `shadow_mode=True` 让回归模式改读影子库（DOC-153）：数据冻住，红才只剩
+    「模型没答出」这一种成因。事件模式**不许**开——生产巡检必须读真库。
     """
     now = now or datetime.now(timezone.utc)
     path = lock_path or _LOCK_PATH
     t0 = time.perf_counter()
+
+    # 用法错误在拿锁之前挡掉：影子库是为了让回归的「读」稳定；事件模式读的就是现场，
+    # 隔离它没有意义，还会让中控台那条「事件→诊断→写回」链路指向一份没人看的数据。
+    if shadow_mode and not from_prompts:
+        return RunReport(status="refused", exit_code=ExitCode.BUG, verdict="bug",
+                         note="--shadow 只对 --from-prompts 有意义；事件模式必须读真库")
 
     got_lock = False
     if not dry_run:
@@ -187,7 +197,7 @@ def run_once(dsn: str | None = None, *, dry_run: bool = False,
         if from_prompts:
             rep = _run_patrol_locked(dsn, dry_run=dry_run, diagnose=diagnose, now=now,
                                      env_probe=env_probe, limit=limit,
-                                     prompts_path=prompts_path)
+                                     prompts_path=prompts_path, shadow_mode=shadow_mode)
         else:
             rep = _run_locked(dsn, dry_run=dry_run, diagnose=diagnose, now=now,
                               env_probe=env_probe)
@@ -305,7 +315,8 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
 
 
 def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
-                       env_probe, limit: int, prompts_path) -> RunReport:
+                       env_probe, limit: int, prompts_path,
+                       shadow_mode: bool = False) -> RunReport:
     """定期回归：固定题面各跑一遍，汇总成**一条**状态灯事件。
 
     这一步**不判对错**——判据层不在这里（DOC-152：autodiag 是叶子）。
@@ -314,8 +325,23 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
 
     全绿也写事件：不写的话，中控台永远停在最后一次红，读的人以为还红着——
     那是「撤掉自动关单」之后最容易掉进的镜像坑。
+
+    `shadow_mode=True` 读影子库，并在开跑前核两件事（DOC-153）：
+    影子库与主库**结构一致**（不一致就拒跑，不把「表不存在」记成模型答错）、
+    **同步时间**（过期不拒跑，但要写进事件标题，别拿旧数据说现在）。
     """
-    env_dsn = _dsn(dsn)
+    base_dsn = _dsn(dsn)
+    stale = ""
+
+    if shadow_mode:
+        shadow_dsn = shadow.shadow_dsn()
+        if not shadow_dsn:
+            return _refuse(
+                f"没配 {shadow.SHADOW_ENV}：影子库连接串必须显式写全串，"
+                "不回退到主库（静默回退等于隔离没有）", {})
+        env_dsn = shadow_dsn
+    else:
+        env_dsn = base_dsn
 
     env = (env_probe or probe.probe)(env_dsn)
     if not env.ok:
@@ -337,6 +363,13 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
 
     try:
         t0 = time.perf_counter()
+        # 影子库的两条探针（DOC-153）。放在连库之后、开跑之前：
+        # 结构不同构就拒跑——「表不存在」绝不能被记成模型答错。
+        if shadow_mode:
+            sh = shadow.check(base_dsn, conn, now)
+            if not sh.ok:
+                return _refuse(sh.why, {"shadow": sh.diff[:5]})
+            stale = sh.banner
         items = []
         for p in batch:
             o = agent_diagnose(p["input"], invoke=diagnose)
@@ -361,7 +394,8 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
         result = DiagResult(
             target_dedup_key=patrol.PATROL_KEY,
             target_check_id=patrol.CHECK_ID,
-            target_title=f"定期回归 {n} 条题面",
+            target_title=(f"定期回归 {n} 条题面" + (f" · {stale}" if stale else "")
+                          )[:TITLE_MAX],
             outcome=outcome,
         )
 
@@ -380,7 +414,10 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
             result=result, alert_id=alert_id, is_new=is_new,
             note=(f"定期回归 {n} 条：{len(bad)} 条没给出结论"
                   if bad else f"定期回归 {n} 条：全部给出结论"),
-            extra={"patrol_bad": len(bad), "patrol_items": items},
+            extra={"patrol_bad": len(bad), "patrol_items": items,
+                   "shadow": ({"age_h": None if sh.age_h is None else round(sh.age_h, 2),
+                               "stale": sh.stale, "banner": stale}
+                              if shadow_mode else None)},
         )
     except Exception as exc:  # noqa: BLE001
         try:

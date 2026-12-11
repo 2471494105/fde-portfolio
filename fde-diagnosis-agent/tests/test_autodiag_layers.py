@@ -25,10 +25,11 @@ ALLOWED = {
     "ledger": {"contract"},
     "probe": set(),
     "patrol": set(),
+    "shadow": set(),
     "diagnose": {"contract", "judge"},
     "runner": {
         "contract", "judge", "prompt", "diagnose",
-        "source", "sample", "sink", "ledger", "probe", "patrol",
+        "source", "sample", "sink", "ledger", "probe", "patrol", "shadow",
     },
     "__init__": {"contract", "runner"},
 }
@@ -38,7 +39,7 @@ ALLOWED = {
 # `app.patrol` / `scripts/patrol.py` 才是巡检（禁止）。判定见 `test_no_reverse_dependency`。
 FORBIDDEN_PREFIXES = ("app.evalgate", "evalgate", "app.patrol")
 
-IO_MODULES = {"source", "sample", "sink", "ledger", "probe", "patrol"}
+IO_MODULES = {"source", "sample", "sink", "ledger", "probe", "patrol", "shadow"}
 
 
 def _imports(path):

@@ -4,10 +4,14 @@
 （4824 alarm_ack → CX-106、4825 defect_fields → CX-103）。
 """
 
+import json
 import unittest
 from importlib import import_module
+from pathlib import Path
 
 gate = import_module("scripts.check_ids_contract")
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def row(run_id, check_id, details):
@@ -50,6 +54,41 @@ class AuditTest(unittest.TestCase):
         red, yellow = gate.audit([row(1, "source_schema", {})], strict=True)
         self.assertEqual(len(red), 1)
         self.assertEqual(yellow, [])
+
+
+class FixtureTest(unittest.TestCase):
+    """变异表走 `--fixture`，夹具本身不能腐坏。
+
+    它坏掉的症状很隐蔽：变异表仍然「控制组红」，但那是因为夹具写得不对，
+    不是因为闸抓到了东西——两条路都会红，证的东西完全不同。
+    """
+
+    def test_fixture_is_compliant(self):
+        p = ROOT / "eval" / "ids_contract_fixture.json"
+        rows = json.loads(p.read_text(encoding="utf-8"))
+        red, yellow = gate.audit(rows)
+        self.assertEqual((red, yellow), ([], []), "夹具必须全部合规，否则变异表证不了任何事")
+
+    def test_fixture_covers_every_must_have(self):
+        """夹具少一条 MUST_HAVE，那条判据就在闸的盲区里，而闸还是绿的。"""
+        p = ROOT / "eval" / "ids_contract_fixture.json"
+        rows = json.loads(p.read_text(encoding="utf-8"))
+        self.assertEqual({r["check_id"] for r in rows}, set(gate.MUST_HAVE))
+
+    def test_fixture_gives_only_locate(self):
+        """夹具不许顺手带上旧的 `table` / `ids`：带上了，变异改了 locate 也可能绿，
+        那样证的就是「旧字段还在」，不是「闸看得见 locate」。"""
+        p = ROOT / "eval" / "ids_contract_fixture.json"
+        rows = json.loads(p.read_text(encoding="utf-8"))
+        for r in rows:
+            self.assertEqual(set(r["details"]), {"locate"}, f"{r['check_id']} 的 details 只该有 locate")
+
+    def test_fixture_is_newest_first(self):
+        """`audit()` 靠「第一次见到就是最新」判，夹具顺序必须遵守，否则测的是别人。"""
+        p = ROOT / "eval" / "ids_contract_fixture.json"
+        rows = json.loads(p.read_text(encoding="utf-8"))
+        ids = [r["run_id"] for r in rows]
+        self.assertEqual(ids, sorted(ids, reverse=True))
 
 
 if __name__ == "__main__":

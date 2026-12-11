@@ -23,11 +23,20 @@
 进了名单就必须一直合规（红），没进名单的打印成黄（不阻断）。
 
 退出码：0 绿（或只有黄）/ 1 红。
+
+两条取数路径
+------------
+默认连库（`--dsn`，读真台账）。另有一条 `--fixture`：从 JSON 读同样形状的行，
+不连库。加它不是因为库不好用，是因为 **CI 机器的 `fde_client` 里没有
+`gov_check_run`**（那张表只在本地建过），变异表在 CI 上跑只能红成「控制组
+就红了」——那不是闸坏，是副本没有这个前提。走 fixture 之后，变异表证明的是
+「闸看见不合契约的行会红」，与它有没有库无关。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -93,19 +102,29 @@ def fetch(dsn: str, limit: int) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="台账 details 的行级定位契约（K-9）")
     ap.add_argument("--dsn", default=runlog.CLIENT_DSN, help="读哪份台账（默认 fde_client）")
+    ap.add_argument("--fixture", default="",
+                    help="从 JSON 读台账行，不连库（变异表与 CI 走这条路径）")
     ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"看最近几条（默认 {DEFAULT_LIMIT}）")
     ap.add_argument("--strict", action="store_true",
                     help="未声明也判红——等全部判据迁完之后再开，现在开会一直红")
     args = ap.parse_args(argv)
 
-    try:
-        rows = fetch(args.dsn, args.limit)
-    except Exception as exc:  # 连不上就是没测成，不是绿
-        print(f"[!] 读不到台账：{type(exc).__name__}: {exc}", file=sys.stderr)
-        return 2
+    if args.fixture:
+        try:
+            rows = json.loads(Path(args.fixture).read_text(encoding="utf-8"))
+        except Exception as exc:  # fixture 坏了也是没测成，不是绿
+            print(f"[!] 读不到 fixture {args.fixture}：{type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+    else:
+        try:
+            rows = fetch(args.dsn, args.limit)
+        except Exception as exc:  # 连不上就是没测成，不是绿
+            print(f"[!] 读不到台账：{type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
 
     red, yellow = audit(rows, strict=args.strict)
-    print(f"台账最近 {len(rows)} 条，必须声明 locate 的：{', '.join(MUST_HAVE)}")
+    head = f"fixture {args.fixture}（{len(rows)} 行）" if args.fixture else f"台账最近 {len(rows)} 条"
+    print(f"{head}，必须声明 locate 的：{', '.join(MUST_HAVE)}")
     if yellow:
         print(f"[黄] 未声明 locate（表级判据或还没迁移）：{', '.join(yellow)}")
     for msg in red:

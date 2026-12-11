@@ -374,20 +374,21 @@ def mut_summary_drops_injection(root: Path) -> list[str]:
 
 
 def mut_ids_contract_blind(root: Path) -> list[str]:
-    """把读侧的 `locate_candidates` 蒙住：闸必须当场叫「该有 locate 却没有」。
+    """把夹具里第一条的 `locate` 拼成 `locat`：闸必须当场叫「该有 locate 却没有」。
 
-    为什么改读侧而不是改台账：台账在真库里，副本跑闸读的还是那份真库，
-    副本改不动它。改读侧等于把闸的眼睛蒙上——它若还绿，说明它本来就没在看
-    `locate`，只是照着台账的形状绿。
+    为什么不再改 `sample.locate_candidates`：那样要连库，而 CI 机器的 `fde_client`
+    里没有 `gov_check_run`（表只在本地建过），控制组会红成「副本没有前提」。
+    夹具里两条行**只给 `locate`、不给旧的 `table` / `ids`**，所以这条变异同时
+    证明一件事：闸认的是 `locate` 本身，不是「旧字段碰巧还在」。
     """
-    p = root / "fde-diagnosis-agent" / "app" / "autodiag" / "sample.py"
+    p = root / "fde-diagnosis-agent" / "eval" / "ids_contract_fixture.json"
     _mutate_text(
         p,
-        r'    located = details\.get\("locate"\)',
-        lambda m: '    return [], "变异：假装台账没有定位", ""\n' + m.group(0),
-        "locate_candidates 开头插一条 return",
+        r'"locate": \[\s*\{\s*"table": "public\.defect_logs"',
+        '"locat": [{"table": "public.defect_logs"',
+        "夹具里 defect_fields 的 locate 拼成 locat",
     )
-    return ["fde-diagnosis-agent/app/autodiag/sample.py"]
+    return ["fde-diagnosis-agent/eval/ids_contract_fixture.json"]
 
 
 def _mutate_broken(root: Path) -> list[str]:
@@ -600,16 +601,17 @@ TABLE = [
     },
     {
         # 2026-12-11 K-9：行级定位契约闸。
-        # 它判的是真库里的台账（副本没有库，但库不随副本走——闸判的本来就是
-        # 「现在还在写的台账长什么样」，所以这不是「副本缺环境」）。
-        # 变异从**读侧**下手：台账改不动，就把 locate_candidates 蒙住。
+        # 走 `--fixture` 而不是连库：CI 机器的 `fde_client` 里没有 `gov_check_run`
+        # （那张表只在本地建过），连库的控制组会红成「副本没有这个前提」，而那不是
+        # 闸坏。夹具里两条行只给 `locate`、不给旧的 `table` / `ids`，所以变异改的是
+        # 「闸能不能看见 locate 不合契约」，不是「旧字段碰巧还在不在」。
         # stdout 认「该有 locate 却没有」而不是「红」——后者太泛，任何异常都能凑。
         "name": "ids_contract",
         "gate": "fde-diagnosis-agent/scripts/check_ids_contract.py",
-        "args": [],
+        "args": ["--fixture", "fde-diagnosis-agent/eval/ids_contract_fixture.json"],
         "touch": "mut_ids_contract_blind",
         "stdout": "该有 locate 却没有",
-        "why": "蒙住读侧的 locate：闸必须叫出「该有 locate 却没有」，否则它只是照着台账的形状绿",
+        "why": "夹具里 locate 拼成 locat：闸必须叫出「该有 locate 却没有」，否则它只是照着旧字段的形状绿",
     },
 ]
 

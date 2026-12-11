@@ -1,0 +1,20 @@
+[
+  {
+    "run_id": 900002,
+    "check_id": "defect_fields",
+    "details": {
+      "locate": [
+        {"table": "public.defect_logs", "pk": "3"}
+      ]
+    }
+  },
+  {
+    "run_id": 900001,
+    "check_id": "alarm_ack",
+    "details": {
+      "locate": [
+        {"table": "public.biz_alarm", "pk": "2"}
+      ]
+    }
+  }
+]

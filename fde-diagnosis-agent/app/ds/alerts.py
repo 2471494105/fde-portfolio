@@ -397,27 +397,63 @@ def silent_events(
     return {"events": out, "closes": closes}
 
 
-def overdue_events(orders: list[dict], today: date, *, owners: dict[str, str] | None = None) -> list[dict]:
-    """整改单逾期：单子到期但没关，是「有人接了活但没干完」，与数据红分开。"""
+def overdue_events(
+    orders: list[dict],
+    today: date,
+    *,
+    owners: dict[str, str] | None = None,
+    previous: Iterable[str] = (),
+) -> dict:
+    """整改单逾期：单子到期但没关，是「有人接了活但没干完」，与数据红分开。
+
+    **返回 `{"events", "closes"}`**（2026-12-11）。原先它只 `return out`，没有任何
+    关闭路径，于是单子一旦结案，那条红就永远挂在页面上——`RM-20261126-01/02`
+    现在都逾期 8 天是对的，但结案那天就会变成下一具僵尸（与 `#12` 同一种坏法）。
+
+    四种关闭理由分开写，因为它们不是同一件事，写混了就等于不说：
+      - 结案（`state` 是 `closed`/`done`）：活干完了
+      - 到期日在未来：还在干，只是当下不逾期
+      - 到期日没填：判不了逾期，先关，不要挂一条自己都说不清的红
+      - 从台账消失：`orders` 里根本没有它，只能拿「上一轮开着的集合」减去
+        「这一轮该开的集合」算出来。少了这一支，删单就等于让红永久失联。
+
+    `previous` 由调用方从 `gov_alert` 读（`kind='order_overdue'` 且未关的那些）。
+    为了保持纯函数，这里不自己去查库。
+    """
     owners = owners or {}
-    out = []
+    out: list[dict] = []
+    closes: list[dict] = []
+    still_open: set[str] = set()
+    closed_here: set[str] = set()
     for o in orders:
+        rm_no = o.get("rm_no")
+        key = f"{rm_no}:overdue"
         if (o.get("state") or "") in ("closed", "done"):
+            closes.append({"dedup_key": key, "reason": f"整改单 {rm_no} 已结案"})
+            closed_here.add(key)
             continue
         due = o.get("due_on")
         if isinstance(due, str):
             due = date.fromisoformat(due)
-        if not due or due >= today:
+        if not due:
+            closes.append({"dedup_key": key, "reason": f"整改单 {rm_no} 没有到期日，判不了是否逾期"})
+            closed_here.add(key)
             continue
+        if due >= today:
+            closes.append({"dedup_key": key,
+                           "reason": f"整改单 {rm_no} 到期日 {due.isoformat()} 还没到，当前不逾期"})
+            closed_here.add(key)
+            continue
+        still_open.add(key)
         out.append(
             {
-                "dedup_key": f"{o.get('rm_no')}:overdue",
+                "dedup_key": key,
                 "check_id": "remediation",
                 "kind": "order_overdue",
                 "severity": "red",
-                "title": f"整改单 {o.get('rm_no')} 逾期 {(today - due).days} 天未关",
+                "title": f"整改单 {rm_no} 逾期 {(today - due).days} 天未关",
                 "detail": {
-                    "rm_no": o.get("rm_no"),
+                    "rm_no": rm_no,
                     "due_on": due.isoformat(),
                     "violation_count": o.get("violation_count"),
                     "table": o.get("table_name"),
@@ -428,7 +464,12 @@ def overdue_events(orders: list[dict], today: date, *, owners: dict[str, str] | 
                 "notify": True,
             }
         )
-    return out
+    for key in previous:
+        if key in still_open or key in closed_here:
+            continue
+        closes.append({"dedup_key": key,
+                       "reason": "整改单已从台账消失（gov_remediation_order 里没有这一行）"})
+    return {"events": out, "closes": closes}
 
 
 def summarize(rows: list[dict]) -> dict:

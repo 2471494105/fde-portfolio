@@ -714,7 +714,7 @@ class Overdue(unittest.TestCase):
         ev = al.overdue_events(
             [{"rm_no": "RM-1", "state": "open", "due_on": date(2026, 12, 3), "violation_count": 362}],
             self.today,
-        )[0]
+        )["events"][0]
         self.assertEqual(ev["severity"], "red")
         self.assertIn("逾期 7 天", ev["title"])
         self.assertEqual(ev["dedup_key"], "RM-1:overdue")
@@ -724,7 +724,67 @@ class Overdue(unittest.TestCase):
             {"rm_no": "RM-1", "state": "open", "due_on": date(2026, 12, 20)},
             {"rm_no": "RM-2", "state": "closed", "due_on": date(2026, 11, 1)},
         ]
-        self.assertEqual(al.overdue_events(rows, self.today), [])
+        out = al.overdue_events(rows, self.today)
+        self.assertEqual(out["events"], [])
+        # 不产事件**不等于什么都不说**：这两张单如果曾经开着，这一轮要关掉。
+        self.assertEqual(sorted(c["dedup_key"] for c in out["closes"]),
+                         ["RM-1:overdue", "RM-2:overdue"])
+
+    def test_close_reason_distinguishes_why(self):
+        """三种理由不能写成同一句——「结案」和「改期」是两件事。"""
+        rows = [
+            {"rm_no": "RM-1", "state": "done", "due_on": date(2026, 11, 1)},
+            {"rm_no": "RM-2", "state": "open", "due_on": date(2026, 12, 20)},
+            {"rm_no": "RM-3", "state": "open", "due_on": None},
+        ]
+        reasons = {c["dedup_key"]: c["reason"]
+                   for c in al.overdue_events(rows, self.today)["closes"]}
+        self.assertIn("已结案", reasons["RM-1:overdue"])
+        self.assertIn("还没到", reasons["RM-2:overdue"])
+        self.assertIn("没有到期日", reasons["RM-3:overdue"])
+
+    def test_vanished_order_is_closed_from_previous(self):
+        """单子被删掉时 `orders` 里看不到它，只能拿上一轮开着的集合减出来。"""
+        out = al.overdue_events([], self.today, previous=["RM-9:overdue"])
+        self.assertEqual(out["events"], [])
+        self.assertEqual([c["dedup_key"] for c in out["closes"]], ["RM-9:overdue"])
+        self.assertIn("消失", out["closes"][0]["reason"])
+
+    def test_vanished_but_still_overdue_is_not_closed(self):
+        """还在逾期的那张不许因为「在 previous 里」被顺手关掉。"""
+        rows = [{"rm_no": "RM-9", "state": "open", "due_on": date(2026, 12, 1)}]
+        out = al.overdue_events(rows, self.today, previous=["RM-9:overdue"])
+        self.assertEqual([e["dedup_key"] for e in out["events"]], ["RM-9:overdue"])
+        self.assertEqual(out["closes"], [])
+
+    def test_plan_passes_open_order_keys_through(self):
+        """`plan()` 必须把库里开着的逾期事件喂进去，否则「消失」那一支永远空转。"""
+        ra = load_raise_alerts("raise_alerts_plan_order")
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=TZ)
+        _events, closes, _summary = ra.plan([], [], now,
+                                            open_order_keys=["RM-9:overdue"])
+        self.assertIn("RM-9:overdue", [c["dedup_key"] for c in closes])
+
+
+class SummaryCountsDeduped(unittest.TestCase):
+    """顶部那行数字必须与真正写进库的条数一致。"""
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=TZ)
+
+    def test_self_error_counted_once(self):
+        """`:self_error` 会被红通道和 error 扫描各产一次——汇总不许把它说成两条。
+
+        它同时钉住 `plan()` 的返回：`events` 已去重，`summary` 用的必须是同一份。
+        """
+        ra = load_raise_alerts("raise_alerts_summary_dedup")
+        rows = [{"check_id": "station_contract", "run_id": 1, "ran_at": self.now,
+                 "status": "error", "red_count": 0, "details": {}}]
+        events, _closes, summary = ra.plan(rows, [], self.now)
+        keys = [e["dedup_key"] for e in events]
+        self.assertEqual(keys.count("station_contract:self_error"), 1, "去重失效")
+        self.assertEqual(summary["open"], len(events),
+                         "汇总用了去重前的那份，数字会比实际写库的条数多")
+        self.assertEqual(summary["red"] + summary["amber"], summary["open"])
 
 
 class Summarize(unittest.TestCase):

@@ -30,6 +30,7 @@ import traceback
 import urllib.request
 from datetime import date, datetime, time as dtime, timezone
 from pathlib import Path
+from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -141,6 +142,22 @@ def load_orders(dsn: str) -> list[dict]:
         return [dict(r) for r in cur.fetchall()]
 
 
+def load_open_order_keys(dsn: str) -> list[str]:
+    """当前开着的逾期事件 dedup_key。
+
+    逾期事件的关闭需要「上一轮开着什么」，而这不能从 `gov_remediation_order`
+    推出来：单子被删掉之后，`orders` 里根本没有它，看起来就像「一直没开过」。
+    只有库里的 `gov_alert` 记得它曾经开着。
+    """
+    import psycopg
+
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT dedup_key FROM gov_alert"
+                    " WHERE kind = 'order_overdue' AND state <> 'closed'"
+                    " ORDER BY dedup_key")
+        return [r[0] for r in cur.fetchall()]
+
+
 def as_run(row: dict) -> dict:
     d = row.get("details") or {}
     return {
@@ -154,8 +171,13 @@ def as_run(row: dict) -> dict:
     }
 
 
-def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict], list[dict], dict]:
-    """纯函数部分全在 app/ds/alerts.py；这里只负责把库里的形状喂进去。"""
+def plan(rows: list[dict], orders: list[dict], now: datetime,
+         open_order_keys: Iterable[str] = ()) -> tuple[list[dict], list[dict], dict]:
+    """纯函数部分全在 app/ds/alerts.py；这里只负责把库里的形状喂进去。
+
+    `open_order_keys` 是库里当前开着的逾期事件（见 `load_open_order_keys`）；
+    不给就是空集，行为与旧版一致（只产不关）。
+    """
     by_check: dict[str, list[dict]] = {}
     for r in rows:
         by_check.setdefault(r["check_id"], []).append(r)
@@ -234,7 +256,9 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
                               on_demand=ON_DEMAND_CHECK_IDS)
     events.extend(silent["events"])
     closes.extend(silent["closes"])
-    events.extend(al.overdue_events(orders, now.date()))
+    over = al.overdue_events(orders, now.date(), previous=open_order_keys)
+    events.extend(over["events"])
+    closes.extend(over["closes"])
 
     # 同一个 dedup_key 一次只能出一条，去重放在最后一道
     seen: dict[str, dict] = {}
@@ -242,7 +266,11 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
         if e["dedup_key"] in seen:
             continue
         seen[e["dedup_key"]] = e
-    return list(seen.values()), closes, al.summarize([{"state": "open", **e} for e in events])
+    # 汇总必须用去重后的那份：`events` 里同一条可能来两遍（`:self_error` 会被
+    # 红通道和下面的 error 扫描各产一次，注释里就写了「靠 seen 去重」），
+    # 用它统计会把「事件 6 条」说成 7 条，而真正写进库的只有 6 条。
+    final = list(seen.values())
+    return final, closes, al.summarize([{"state": "open", **e} for e in final])
 
 
 def needs_redelivery(old_dl: dict | None) -> bool:
@@ -606,7 +634,8 @@ def main(argv: list[str]) -> int:
         return 2
 
     rows = load_rows(dsn)
-    events, closes, summary = plan(rows, load_orders(dsn), now)
+    events, closes, summary = plan(rows, load_orders(dsn), now,
+                                   open_order_keys=load_open_order_keys(dsn))
     print(f"判据运行 {len(rows)} 条 · 事件 {len(events)} 条（红 {summary['red']} / 黄 {summary['amber']}）· 待关 {len(closes)} 条")
     if quiet_spec:
         print(f"静默窗口 {quiet_spec} · 现在{'在' if deferred else '不在'}窗口内（门口 {now.strftime('%H:%M')}）")

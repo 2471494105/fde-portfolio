@@ -8,138 +8,289 @@
 <title>视觉检测设备故障诊断 Agent</title>
 <style>
   :root{
-    --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#ebebee;
-    --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
-    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:4px; --r-md:6px; --r-lg:8px;
-    --warn:#9a5a08; --warn-soft:#fbf1df;
-    --ok:#2f6b4f; --ok-soft:#eef5f0;
-    --err:#a32b2b;
+    /* 刻度沿用五页统一的那套（51a9134「五个页面收敛成一套浅色刻度」）：
+       底 #f5f6f8 / 卡 #fff / zinc 文字 / 主按钮近黑 / accent 深绿。
+       这次只加两样东西：阴影分层与更细的字号梯度，颜色一个没换。 */
+    --bg:#f5f6f8; --panel:#fff; --panel-2:#f6f7f9; --line:#e6e8ec; --line-2:#eef0f3;
+    --ink:#111827; --ink-2:#4b5563; --ink-3:#6b7280;
+    --brand:#18181b; --brand-hover:#27272a;
+    --accent:#1c4b45; --accent-soft:#eef4f2; --accent-line:#d3e2dd;
+    --brand-soft:#f0f0f2; --brand-line:#d4d4d8;
+    --r-sm:5px; --r-md:8px; --r-lg:12px;
+    --warn:#9a5a08; --warn-soft:#fbf1df; --warn-line:#eadbb9;
+    --ok:#2f6b4f; --ok-soft:#eef6f1; --ok-line:#cfe4d7;
+    --err:#a32b2b; --err-soft:#faeceb;
+    /* 分层靠阴影，不靠加深边框：边框一深，卡片就像表格 */
+    --sh-sm:0 1px 2px rgba(17,24,39,.05);
+    --sh-md:0 1px 2px rgba(17,24,39,.04), 0 10px 28px -16px rgba(17,24,39,.22);
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
   *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
   body{margin:0;background:var(--bg);color:var(--ink);
-       font:14.5px/1.6 -apple-system,"Microsoft YaHei",system-ui,sans-serif;
+       font:14.5px/1.62 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
        -webkit-font-smoothing:antialiased}
-  /* 顶边深绿与治理台同一条记号：五个页面在同一位置出现同一件事 */
-  header{background:var(--panel);color:var(--ink);padding:16px 26px 14px;
-         border-top:3px solid var(--brand);border-bottom:1px solid var(--line)}
-  header h1{margin:0;font-size:19px;font-weight:700;letter-spacing:-.2px}
-  header p{margin:4px 0 0;font-size:12px;color:var(--ink-3)}
-  main{max-width:1080px;margin:20px auto;padding:0 18px 60px}
+  ::selection{background:#d6e7e1;color:#0b1f1a}
+  /* 键盘可达（WCAG 2.4.7）：全站一份 focus-visible，别在每个控件上重写一遍。
+     与中控台 console.html:20-24 同一句，五个页面在同一处做同一件事。 */
+  a:focus-visible,button:focus-visible,textarea:focus-visible,
+  [tabindex]:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  :focus:not(:focus-visible){outline:none}
+
+  /* 顶栏：品牌方块 + 标题，右侧一个「在哪个端口」的状态点。
+     顶边那道 3px 深色与中控台/自检页同一位置同一件事——换页不断片。 */
+  header{background:var(--panel);padding:13px 26px 12px;
+         border-top:3px solid var(--brand);border-bottom:1px solid var(--line);
+         display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+         box-shadow:0 1px 0 rgba(17,24,39,.02)}
+  header .brand{min-width:0;flex:1}
+  header h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-.15px;
+            display:flex;align-items:center;gap:9px}
+  /* 品牌记号：一个 18px 的深绿方块。纯 CSS，不引图标字体（断网也要画得出来） */
+  header h1::before{content:"";width:18px;height:18px;border-radius:5px;flex:none;
+         background:linear-gradient(160deg,#265f57,#173f3a);
+         box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+  header p{margin:4px 0 0;font-size:11.5px;color:var(--ink-3);letter-spacing:.01em}
+  header .hstat{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-3);
+         background:var(--panel-2);border:1px solid var(--line);border-radius:999px;
+         padding:5px 11px 5px 9px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  header .hstat .sdot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+  /* 两种"点不该是绿的"：读不到服务（灰），或 auth_mode=off 的放行模式（黄）。
+     放行模式不是故障，是有人临时调过鉴权，值得看见但不该报红。 */
+  header .hstat.down{color:var(--ink-3)}
+  header .hstat.down .sdot{background:var(--ink-3)}
+  header .hstat.warn{color:var(--warn);background:var(--warn-soft);border-color:var(--warn-line)}
+  header .hstat.warn .sdot{background:var(--warn)}
+
+  /* 1180px 以上收成两栏工作台：左边「提问 + 历史」，右边「实时 + 结论 + 轨迹」。
+     窄屏（投屏/笔记本半屏）保持单列不变——演示时一列反而看得清。
+     只调 main 的 grid 与 .panel 的 margin，不包 DOM，JS 里的 section 引用一个不动。 */
+  main{max-width:1180px;margin:20px auto;padding:0 22px 72px}
   .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
-         padding:16px 18px;margin-bottom:14px}
-  .panel h2{font-size:12.5px;margin:0 0 11px;color:var(--ink-3);
-            font-weight:700;letter-spacing:.02em}
-  textarea{width:100%;min-height:84px;resize:vertical;padding:10px 12px;
+         padding:16px 18px 18px;margin-bottom:14px;box-shadow:var(--sh-sm)}
+  @media (min-width:1180px){
+    main{display:grid;grid-template-columns:338px minmax(0,1fr);gap:16px 18px;align-items:start}
+    main > section.panel{margin-bottom:0}
+    /* 用 id 定位而不用 nth-child：空态卡是插进来的第 6 个 section，
+       nth-child 一旦插队就全体错位，而且错位只体现在"某个卡片跑到左栏"。 */
+    #askPanel{grid-column:1;grid-row:1}
+    #runsPanel{grid-column:1;grid-row:2}
+    #emptyPanel{grid-column:2;grid-row:1}
+    #livePanel{grid-column:2;grid-row:1}
+    #resultPanel{grid-column:2;grid-row:2}
+    #tracePanel{grid-column:2;grid-row:3}
+  }
+  /* 空态：两栏时右栏不能是一片空白。这里只说三件事（怎么问、看什么、核对什么），
+     开始诊断就收起来——它讲的是"还没开始"，不是常驻说明。 */
+  .empty .empty-lead{font-size:13px;color:var(--ink-2);margin:0 0 16px;line-height:1.7}
+  .empty .steps{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+  .empty .steps li{font-size:12.5px;color:var(--ink-2);line-height:1.7}
+  .empty .steps b{display:inline-block;width:20px;height:20px;line-height:19px;
+        text-align:center;border-radius:6px;background:var(--accent-soft);color:var(--accent);
+        font-size:11px;font-weight:700;margin-right:9px;border:1px solid var(--accent-line);
+        vertical-align:1px}
+  .empty .empty-foot{font-size:11.5px;color:var(--ink-3);margin:16px 0 0;padding-top:13px;
+        border-top:1px solid var(--line-2);line-height:1.7}
+  /* 卡片标题栏：小号大写感 + 一枚 3px 色标，右侧 hint 推到最右。
+     标题从「正文级」降到「标签级」，卡片里的内容才成为主体。 */
+  .panel h2{display:flex;align-items:center;gap:8px;font-size:11px;margin:0 0 13px;
+            color:var(--ink-3);font-weight:700;letter-spacing:.08em;line-height:1.4}
+  .panel h2::before{content:"";width:3px;height:11px;border-radius:2px;
+                    background:var(--accent);opacity:.6;flex:none}
+  .panel h2 > .hint{margin-left:auto;font-weight:400;font-size:11px;letter-spacing:0;
+                    color:var(--ink-3);text-align:right}
+
+  /* 输入区：白底 + 3px 焦点环。灰底输入框在白卡片里像禁用了。 */
+  textarea{width:100%;min-height:96px;resize:vertical;padding:11px 13px;
            border:1px solid var(--line);border-radius:var(--r-md);font:inherit;
-           background:var(--panel-2);color:var(--ink)}
-  textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 2px rgba(24,24,27,.1)}
-  .row{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;align-items:center}
+           background:var(--panel);color:var(--ink);line-height:1.6;
+           transition:border-color .12s,box-shadow .12s}
+  textarea::placeholder{color:#9ca3af}
+  textarea:hover{border-color:#d7dae0}
+  textarea:focus{outline:none;border-color:var(--accent);
+                 box-shadow:0 0 0 3px var(--accent-soft)}
+  .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px;align-items:center}
   .ex{font-size:12px;color:var(--ink-2);background:var(--panel);border:1px solid var(--line);
-      border-radius:var(--r-md);padding:3px 9px;cursor:pointer;
-      transition:border-color .12s,color .12s,background .12s}
-  .ex:hover{border-color:var(--brand-line);color:var(--accent);background:var(--brand-soft)}
+      border-radius:999px;padding:4px 11px;cursor:pointer;line-height:1.45;
+      transition:border-color .12s,color .12s,background .12s,transform .12s}
+  .ex:hover{border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft);
+            transform:translateY(-1px)}
   .spacer{flex:1}
-  button{background:var(--brand);color:#fff;border:1px solid var(--brand);border-radius:var(--r-md);
-         height:36px;padding:0 16px;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer;
-         transition:filter .12s}
-  button:hover{filter:brightness(1.12)}
-  button:disabled{opacity:.5;cursor:default;filter:none}
-  button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-  .ghost{background:var(--panel);color:var(--ink-2);border:1px solid var(--line-2);
-         height:36px;padding:0 13px;font-size:13px;font-weight:400}
-  .ghost:hover{background:var(--panel-2);color:var(--ink);filter:none;border-color:var(--ink-3)}
-  .meta{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink-3);
-        border-bottom:1px solid var(--line);padding-bottom:9px;margin-bottom:13px}
-  .meta b{color:var(--ink);font-weight:700;font-family:var(--mono)}
+  button{background:linear-gradient(180deg,var(--brand-hover),var(--brand));
+         color:#fff;border:1px solid #0f0f11;border-radius:var(--r-md);
+         height:36px;padding:0 17px;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer;
+         box-shadow:inset 0 1px 0 rgba(255,255,255,.12),var(--sh-sm);
+         transition:filter .12s,transform .06s}
+  button:hover{filter:brightness(1.1)}
+  button:active{transform:translateY(.5px)}
+  button:disabled{opacity:.45;cursor:default;filter:none;transform:none;box-shadow:none}
+  .ghost{background:var(--panel);color:var(--ink-2);border:1px solid var(--line);
+         height:36px;padding:0 13px;font-size:12.5px;font-weight:500;box-shadow:none}
+  .ghost:hover{background:var(--panel-2);color:var(--ink);filter:none;border-color:var(--brand-line)}
+
+  /* 结论上方的数据条：每格一个指标，mono 数字，格间一道线。
+     一串「第 3 轮 · 识别意图 · 本轮新查 4 次 · …」平铺读起来是句子，
+     切成格子之后才是可扫的数字。 */
+  .meta{display:flex;gap:0;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);
+        background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-md);
+        margin:0 0 14px;overflow:hidden}
+  .meta > span{padding:7px 12px;border-right:1px solid var(--line);white-space:nowrap;
+               display:inline-flex;align-items:baseline;gap:5px}
+  .meta > span:last-child{border-right:0}
+  .meta b{color:var(--ink);font-weight:700;font-size:12.5px;font-variant-numeric:tabular-nums;
+          letter-spacing:0}
   .bad{color:var(--err)}
-  .warnbox{background:var(--warn-soft);border:1px solid #e8d3ab;border-left:3px solid var(--warn);
-           color:#7d4a06;border-radius:var(--r-lg);padding:9px 12px;margin:11px 0;font-size:13px}
-  #conclusion h3{font-size:14px;margin:16px 0 7px;color:var(--accent);font-weight:700}
-  #conclusion table{border-collapse:collapse;width:100%;margin:9px 0;font-size:12.5px}
-  #conclusion td,#conclusion th{border:1px solid var(--line);padding:6px 9px;vertical-align:top}
-  #conclusion th{background:var(--panel-2);font-weight:600}
-  #conclusion li{margin:3px 0}
-  /* 引用标记是证据指针，不是正文。之前用 vertical-align:super 抬高，一条结论里
-     挂十几个标签就把行距撑得忽大忽小，整段读不成句；改成与正文同基线、压小字号、
-     去掉边框，它才退回到"可核对"的位置而不抢正文。 */
-  #conclusion sup.cite{font-size:9.5px;color:var(--accent);background:var(--brand-soft);
-        border-radius:var(--r-sm);padding:0 2px;margin-left:1px;vertical-align:baseline;
-        white-space:nowrap;font-family:var(--mono);letter-spacing:-.2px}
+  .warnbox{background:var(--warn-soft);border:1px solid var(--warn-line);
+           border-left:3px solid var(--warn);color:#7d4a06;border-radius:var(--r-md);
+           padding:10px 13px;margin:0 0 14px;font-size:12.5px;line-height:1.65}
+
+  /* 结论正文 */
+  #conclusion{font-size:14px;line-height:1.78;color:var(--ink)}
+  #conclusion p{margin:0 0 10px}
+  /* 首段就是总起的那句结论（后端生成时第一条固定是"哪里坏了"的判断）。
+     此前它和后面 20 条证据平铺同级，读者要在列表里找结论。
+     给它一道左色条与浅底：结论先行，证据在后，版面本身讲这件事。 */
+  #conclusion > p:first-of-type{font-size:14.5px;font-weight:650;color:var(--ink);
+        background:linear-gradient(90deg,var(--accent-soft),rgba(238,244,242,0) 78%);
+        border-left:3px solid var(--accent);border-radius:0 var(--r-sm) var(--r-sm) 0;
+        padding:9px 13px;margin:0 0 14px;line-height:1.72}
+  #conclusion h3{font-size:13px;margin:18px 0 8px;color:var(--ink);font-weight:700;
+                 padding-left:9px;border-left:3px solid var(--accent);line-height:1.5}
+  #conclusion h3:first-child{margin-top:0}
+  #conclusion table{border-collapse:collapse;width:100%;margin:10px 0 14px;font-size:12.5px}
+  #conclusion td,#conclusion th{border:1px solid var(--line);padding:7px 10px;vertical-align:top}
+  #conclusion th{background:var(--panel-2);font-weight:600;color:var(--ink-2);
+                 font-size:11.5px;text-align:left;white-space:nowrap}
+  #conclusion tbody tr:nth-child(even){background:#fcfcfd}
+  #conclusion li{margin:4px 0}
+  #conclusion ul{margin:6px 0 12px;padding-left:20px}
+  /* 引用标记是证据指针，不是正文。压成小 pill 退到"可核对"的位置，不抢正文 */
+  #conclusion sup.cite{font-size:9.5px;color:var(--accent);background:var(--accent-soft);
+        border:1px solid var(--accent-line);border-radius:4px;padding:0 3px;margin-left:2px;
+        vertical-align:baseline;white-space:nowrap;font-family:var(--mono);
+        letter-spacing:-.2px;line-height:1}
+  /* 后端已经把引用点翻译成 `[查设备状态]` 这种中文标签（final_cn），原来是当正文平铺的
+     ——一条结论里挂十几个，读者只会当噪音划过去。做成 chip 之后它退回"证据指针"的位置：
+     仍在句子里、仍可核对，但一眼能分出哪是结论哪是出处。
+     不改成等宽字体：里面是中文，等宽在中文上只会显得字距散。 */
+  #conclusion .ev{display:inline-block;font-size:10.5px;line-height:1.6;color:var(--accent);
+        background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:4px;
+        padding:0 4px;margin-left:3px;vertical-align:1px;white-space:nowrap;letter-spacing:0}
+
+  /* 轨迹：靠留白分隔不画线（一次诊断十几到几十行，每行一道线就像几十个表格行）。
+     这次只加一枚状态点——与中控台 bfa7da7「状态标签统一成点+文字」同一语言。 */
   .tl{font-size:13px}
-  /* 轨迹行靠留白分隔，不画线：一次诊断十几到几十行，每行一道线会让它读起来
-     像几十个表格行。同质列表（步骤日志、GitHub Actions 的 step）都不画线。 */
   .tl-row{display:grid;grid-template-columns:58px 118px 1fr;gap:10px;padding:7px 0}
   .tl-t{color:var(--ink-3);text-align:right;font-variant-numeric:tabular-nums;
-        font-family:var(--mono);font-size:11.5px;padding-top:2px}
-  .tl-k{font-weight:600;font-size:12.5px}
-  .tl-k.tool{color:var(--accent)} .tl-k.plan{color:#5b4a9e}
-  .tl-k.verify{color:var(--ok)} .tl-k.err{color:var(--err)}
-  .tl-v{font-size:12.5px;color:var(--ink-2);word-break:break-word;line-height:1.7}
-  .val{font-family:var(--mono);font-size:12px;color:var(--ink)}
-  .arg-k{color:var(--ink-3);font-size:12px}
-  details.raw{margin-top:4px}
-  details.raw summary{cursor:pointer;color:var(--ink-3);font-size:11.5px;user-select:none}
-  details.raw pre{margin:5px 0 0;padding:8px 10px;background:var(--panel-2);
-                  border:1px solid var(--line);border-radius:var(--r-sm);font-size:11px;
-                  white-space:pre-wrap;word-break:break-all;max-height:200px;
-                  overflow:auto;color:var(--ink-2)}
-  .badge{display:inline-block;margin-left:6px;padding:0 5px;border-radius:var(--r-sm);
-         background:var(--panel-2);border:1px solid var(--line);color:var(--ink-3);
-         font-size:10.5px;font-weight:400;vertical-align:middle}
-  /* 上轮的行只把步骤名压灰，不再整行 opacity:.5——那会把正文对比度从 7.3:1
-     压到 3:1 左右，低于 AA。而且旁边已经有「上轮」徽标，整行变淡是同一件事
-     的第二次编码。 */
+        font-family:var(--mono);font-size:11px;padding-top:3px}
+  .tl-k{font-weight:600;font-size:12.5px;display:flex;align-items:baseline;gap:6px;
+        word-break:break-word}
+  .tl-k::before{content:"";width:5px;height:5px;border-radius:50%;flex:none;
+                background:var(--brand-line);transform:translateY(-1px)}
+  .tl-k.tool{color:var(--accent)} .tl-k.tool::before{background:var(--accent)}
+  .tl-k.plan{color:#5b4a9e}  .tl-k.plan::before{background:#8b7cc8}
+  .tl-k.verify{color:var(--ok)} .tl-k.verify::before{background:#4f9c74}
+  .tl-k.err{color:var(--err)}   .tl-k.err::before{background:#c25757}
+  .tl-v{font-size:12.5px;color:var(--ink-2);word-break:break-word;line-height:1.72}
   .tl-row.stale .tl-k{color:var(--ink-3)}
-  /* 返回值的字段表：左边中文标签，右边值。现场看的是这一块，不是 JSON */
-  .kv{display:grid;grid-template-columns:100px 1fr;gap:2px 10px;margin:2px 0 4px}
-  .kv-k{color:var(--ink-3);font-size:12px}
-  .kv-v{color:var(--ink);font-size:12.5px;word-break:break-word}
-  .kv-list{margin-top:5px}
-  .kv-list b{color:var(--ink-2);font-weight:600;font-size:12px}
-  .kv-li{color:var(--ink-2);font-size:12px;margin:1px 0;line-height:1.6}
+  .tl-row.stale .tl-k::before{background:var(--brand-line)}
+  .val{font-family:var(--mono);font-size:12px;color:var(--ink);
+       background:var(--panel-2);border-radius:4px;padding:0 4px;font-synthesis:none}
+  .arg-k{color:var(--ink-3);font-size:11.5px}
+  details.raw{margin-top:6px}
+  details.raw summary{cursor:pointer;color:var(--ink-3);font-size:11px;user-select:none;
+                      list-style:none;display:inline-flex;align-items:center;gap:4px}
+  details.raw summary::-webkit-details-marker{display:none}
+  details.raw summary::before{content:"▸";font-size:9px;transition:transform .12s}
+  details.raw[open] summary::before{transform:rotate(90deg)}
+  details.raw summary:hover{color:var(--accent)}
+  details.raw pre{margin:6px 0 2px;padding:9px 11px;background:#fbfbfc;
+                  border:1px solid var(--line-2);border-radius:var(--r-sm);font-size:11px;
+                  white-space:pre-wrap;word-break:break-all;max-height:220px;
+                  overflow:auto;color:var(--ink-2);font-family:var(--mono);line-height:1.6}
+  .badge{display:inline-block;margin-left:2px;padding:0 5px;border-radius:4px;
+         background:var(--panel-2);border:1px solid var(--line);color:var(--ink-3);
+         font-size:10px;font-weight:400;vertical-align:middle;line-height:1.5}
 
-  /* 历史运行：只有「真跑了一遍」（4 次以上工具）才留一道左色条。
-     原本 1 次 / 2-3 次 / 4+ 三档都染色，但同一件事行内文字已经写了「N 次工具」，
-     三档颜色还得查图例才懂——那是同一信息的两次编码，砍掉弱的那个。 */
-  .run-row{display:grid;grid-template-columns:150px 58px 1fr;gap:10px;
-           padding:7px 0 7px 9px;border-bottom:1px solid var(--line-2);
-           border-left:2px solid transparent;font-size:12.5px;cursor:pointer;
-           align-items:baseline}
+  /* 返回值的字段表：左边中文标签，右边值。现场看的是这一块，不是 JSON */
+  .kv{display:grid;grid-template-columns:96px 1fr;gap:3px 12px;margin:3px 0 5px}
+  .kv-k{color:var(--ink-3);font-size:11.5px}
+  .kv-v{color:var(--ink);font-size:12.5px;word-break:break-word}
+  .kv-list{margin-top:7px}
+  .kv-list b{color:var(--ink-2);font-weight:600;font-size:11.5px}
+  .kv-li{color:var(--ink-2);font-size:12px;margin:2px 0;line-height:1.62}
+
+  /* 历史运行：列头 + 定宽三列 + 左色条。
+     原先三档色带只留「真跑了一遍」一档（4 次以上工具）——行内文字已经写了
+     「N 次工具」，再上三档颜色要查图例才懂，是同一信息的两次编码。 */
+  .runs-head{display:grid;grid-template-columns:132px 62px 1fr;gap:10px;
+             padding:0 0 8px 10px;font-size:10.5px;font-weight:700;
+             color:var(--ink-3);letter-spacing:.07em;border-bottom:1px solid var(--line)}
+  .run-row{display:grid;grid-template-columns:132px 62px 1fr;gap:10px;
+           padding:8px 0 8px 10px;border-bottom:1px solid var(--line-2);
+           border-left:3px solid transparent;font-size:12.5px;cursor:pointer;
+           align-items:baseline;transition:background .1s,border-left-color .1s}
   .run-row:hover{background:var(--panel-2)}
-  /* 键盘可达（WCAG 2.4.7）：行是 div + onclick，原本 Tab 到不了。
+  /* 键盘可达（WCAG 2.4.7）：行是 div + onclick，Tab 到不了原本。
      outline 内缩 2px 是因为行贴边，外扩会被网格列裁掉。 */
-  .run-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;background:var(--panel-2)}
+  .run-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;
+                         background:var(--panel-2)}
   .run-row.deep{border-left-color:var(--accent)}
   .run-row span:first-child{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
-                            letter-spacing:-.2px}
-  .run-row .steps{font-family:var(--mono);color:var(--ink-2);font-variant-numeric:tabular-nums}
-  /* 一句话摘要最多 70 字，窄屏下仍会超出：截断而不是折行。
+        letter-spacing:-.2px;background:var(--panel-2);border:1px solid var(--line-2);
+        border-radius:4px;padding:0 4px;justify-self:start;white-space:nowrap}
+  .run-row .steps{font-family:var(--mono);color:var(--ink-2);font-weight:400;
+                  font-variant-numeric:tabular-nums;font-size:11.5px;
+                  /* 等宽字体没有 700 字重，浏览器合成粗体会把数字压成倾斜状 */
+                  font-synthesis:none}
+  /* 一句话摘要最多 70 字，窄屏下仍会超出：截断而不是折行——
      折行会把行高撑成两倍，整张列表的行距节奏就乱了。 */
   .run-row span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* 历史可能几十条，全部铺开会把左栏拉到与右栏无关的长度（两栏下尤其难看）。
+     限高滚动；打印时取消，存档要整份。 */
+  #runs{max-height:458px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+        scrollbar-color:var(--brand-line) transparent}
 
   .hidden{display:none}
-  .hint{color:var(--ink-3);font-size:12px}
-  .live-now{display:flex;align-items:center;gap:9px;background:var(--brand-soft);
-            border:1px solid var(--brand-line);border-radius:var(--r-lg);padding:9px 13px;
-            margin-bottom:10px;font-size:13px;color:var(--accent)}
-  .live-now.done{background:var(--ok-soft);border-color:#bcd8c8;color:var(--ok)}
+  .hint{color:var(--ink-3);font-size:11.5px}
+
+  /* 实时执行：把「正在哪一步 + 秒表」做成一条进度带。
+     后端只在节点开始/结束时各发一帧，中间十几秒没有任何事件——
+     所以秒表必须本地跑，否则数字停在 0.0 看着像卡死。 */
+  .live-now{display:flex;align-items:center;gap:10px;
+            background:linear-gradient(180deg,#f8fbfa,#f1f7f4);
+            border:1px solid var(--accent-line);border-radius:var(--r-md);
+            padding:10px 14px;margin-bottom:12px;font-size:13px;color:var(--accent)}
+  .live-now.done{background:linear-gradient(180deg,#f7fbf8,#eff6f1);
+                 border-color:var(--ok-line);color:var(--ok)}
   .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);
        animation:pulse 1.15s ease-in-out infinite;flex:none}
   .live-now.done .dot{animation:none;background:var(--ok)}
+  .live-sec{font-variant-numeric:tabular-nums;font-weight:700;font-family:var(--mono);
+            font-size:15px;letter-spacing:-.4px}
   @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.7)}}
-  .live-sec{font-variant-numeric:tabular-nums;font-weight:600;font-family:var(--mono)}
   .tl-row.live{animation:fadein .25s ease-out}
   @keyframes fadein{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+
+  /* 尊重系统的「减少动态效果」：脉冲与淡入都关掉，信息一个不少 */
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+    html{scroll-behavior:auto}
+  }
+
   /* 打印：按钮和示例问句在纸上点不了，收掉；「正在跑」的横幅也不该进存档。
-     轨迹和返回值本来就是要留档的东西，所以折叠的原样展开。 */
+     轨迹和返回值本来就是要留档的东西，所以折叠的原样展开。
+     两栏是屏幕上的事，纸上回到单列。 */
   @media print{
     @page{margin:14mm 12mm}
     body{background:#fff}
-    button,.ex,.live-now{display:none}
+    main{display:block!important;max-width:none}
+    button,.ex,.live-now,header .hstat,.runs-head{display:none}
+    .panel{box-shadow:none;border-color:#ddd;margin-bottom:10px}
     /* 输入区和实时进度都是「现场用的」，纸上看不出任何东西：输入框打不出字，
        进度条跑完就停。存档要的是结论和轨迹。 */
     main > section.panel:first-child,#livePanel{display:none}
+    #runs{max-height:none;overflow:visible}
     /* 只锁小元素；锁整块 .panel 会把长轨迹整块推到下一页，上一页留半张空白。 */
     .tl-row,.run-row,tr{page-break-inside:avoid}
     details.raw::details-content{content-visibility:visible!important;display:block!important}
@@ -152,13 +303,18 @@
 </head>
 <body>
 <header>
-  <h1>视觉检测设备故障诊断 Agent</h1>
-  <p>DeepSeek 主链路 · 8 个工具 · 程序级校验层 · 流式执行 · 每条运行留完整轨迹</p>
+  <div class="brand">
+    <h1>视觉检测设备故障诊断 Agent</h1>
+    <p>DeepSeek 主链路 · 8 个工具 · 程序级校验层 · 流式执行 · 每条运行留完整轨迹</p>
+  </div>
+  <!-- 顶栏右侧只说一件事：这一页在哪个端口、能不能连。
+       不写「模型在线」之类的判断——那要一次真调用才算数，静态文案说不了这个。 -->
+  <div class="hstat" id="hstat"><span class="sdot"></span>检查连接…</div>
 </header>
 
 <main>
-  <section class="panel">
-    <h2>输入现场问题</h2>
+  <section class="panel" id="askPanel">
+    <h2>输入现场问题<span class="hint">Ctrl / ⌘ + ↵ 直接提交</span></h2>
     <textarea id="q" placeholder="例如：3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因"></textarea>
     <div class="row">
       <span class="ex" data-q="3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因">H1 光源衰减</span>
@@ -172,6 +328,18 @@
       <button id="newChat" class="ghost">新会话</button>
       <button id="go">诊断</button>
     </div>
+  </section>
+
+  <!-- 空态：两栏时右栏不能是一片空白。开始诊断时由 diagnose() 收起。 -->
+  <section id="emptyPanel" class="panel empty">
+    <h2>从这里开始</h2>
+    <p class="empty-lead">不用先看文档：左边点一个示例，或直接写你现场听到的那句话。</p>
+    <ol class="steps">
+      <li><b>问</b>设备编号 + 现象 + 时间。缺了会追问，不猜。</li>
+      <li><b>看</b>每查一次工具就落一行，结论里每个数都带引用编号。</li>
+      <li><b>核</b>结论里出现、工具没返回的数，会被程序标成「不可溯源」。</li>
+    </ol>
+    <p class="empty-foot">历史运行点开可回放当次轨迹；同一会话继续问，会自动带上上一轮的证据。</p>
   </section>
 
   <section id="livePanel" class="panel hidden">
@@ -197,8 +365,11 @@
     <div class="tl" id="traceBody"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="runsPanel">
     <h2>历史运行 <span class="hint" id="runsHint"></span></h2>
+    <!-- 列头放在 #runs 外面：loadRuns() 每次重写 #runs 的 innerHTML，
+         列头写进去会被下一次刷新抹掉。 -->
+    <div class="runs-head" id="runsHead"><span>运行 ID</span><span>耗时</span><span>问题摘要</span></div>
     <div id="runs"></div>
   </section>
 </main>
@@ -242,8 +413,12 @@ function inline(s){
   t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   // 引用编号 [1]~[99] 渲染成角标。只认 1-2 位纯数字，避免把 [2026-11-08] 这类日期改坏
   t = t.replace(/\[(\d{1,2})\]/g, '<sup class="cite">$1</sup>');
+  /* 后端把引用点翻成了中文标签（`[查设备状态]` / `[查手册]`），原来当正文平铺。
+     一条结论里挂十几个，读者只会当噪音划过去；做成 chip 才看得出"这是出处"。
+     只认「查」开头、中括号内不含方括号的短标签——不碰普通正文方括号，也不碰 [1] 角标。 */
+  t = t.replace(/\[(查[^\[\]]{1,10})\]/g, '<span class="ev">$1</span>');
   t = t.replace(/\u0001(\d+)\u0002/g, (m, k) =>
-    '<span style="font-family:var(--mono);background:#eeeef0;color:var(--ink);padding:1px 4px;border-radius:var(--r-sm)">'
+    '<span style="font-family:var(--mono);background:var(--panel-2);color:var(--ink);padding:1px 5px;border-radius:5px;border:1px solid var(--line-2)">'
     + codes[k] + '</span>');
   return t;
 }
@@ -395,6 +570,7 @@ async function diagnose(){
   seenDone = false;
   $('resultPanel').classList.add('hidden');
   $('tracePanel').classList.add('hidden');
+  $('emptyPanel').classList.add('hidden');
   resetLive();
 
   try {
@@ -554,8 +730,21 @@ function renderEvents(events){
 }
 
 async function loadRuns(){
-  const r = await fetch('/api/runs');
-  const d = await r.json();
+  let d;
+  try {
+    const r = await fetch('/api/runs');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    d = await r.json();
+  } catch (e) {
+    /* 401/403 时原来是一条空列表：看着像"还没有运行记录"，实际是"没权限看"。
+       这两种意思必须分开说——把没权限显示成没数据，是这个项目一直在堵的那种假绿。 */
+    $('runsHint').textContent = '';
+    $('runsHead').classList.add('hidden');
+    $('runs').innerHTML = '<div class="hint">历史运行读不到：' + esc(String(e.message || e))
+      + '。gateway 模式下这一页要由网关注入身份头再打开。</div>';
+    return;
+  }
+  $('runsHead').classList.remove('hidden');
   $('runsHint').textContent = d.runs.length ? `共 ${d.runs.length} 条，点击查看轨迹` : '';
   if (!d.runs.length){ $('runs').innerHTML = '<div class="hint">还没有运行记录</div>'; return; }
   $('runs').innerHTML = d.runs.map(x => {
@@ -578,11 +767,19 @@ async function loadRuns(){
     };
     el.onclick = async () => {
       const id = el.dataset.id;
-      const rr = await fetch('/api/runs/' + id);
-      const dd = await rr.json();
-      $('resultPanel').classList.add('hidden');
-      renderEvents(dd.events);
-      window.scrollTo({top: $('tracePanel').offsetTop - 20, behavior:'smooth'});
+      try {
+        const rr = await fetch('/api/runs/' + id);
+        if (!rr.ok) throw new Error('HTTP ' + rr.status);
+        const dd = await rr.json();
+        $('resultPanel').classList.add('hidden');
+        $('emptyPanel').classList.add('hidden');
+        renderEvents(dd.events);
+        window.scrollTo({top: $('tracePanel').offsetTop - 20, behavior:'smooth'});
+      } catch (e) {
+        // 读不到就说读不到，不能留一个"点了没反应"的行
+        $('tracePanel').classList.remove('hidden');
+        $('traceBody').innerHTML = '<div class="hint">这条轨迹读不到：' + esc(String(e.message || e)) + '</div>';
+      }
     };
   });
 }
@@ -601,6 +798,27 @@ $('q').addEventListener('keydown', e => {
 const preset = new URLSearchParams(location.hash.slice(1)).get('q');
 if (preset) { $('q').value = preset; diagnose(); }
 
+/* 顶栏那个点必须是被问过的，不是写死的。原来这里印着"就绪 · :8020"，
+   401 打不开历史的时候也照样绿着——把"服务活着"和"这一页能读数据"混成一句话。
+   改成读 /health（免鉴权），并把 auth_mode 直接印出来：
+   auth_mode=off 是本地放行模式（不带身份头也能读写运行记录），默认是 gateway，
+   页面上看到"未鉴权"就该知道有人临时改过它。 */
+async function loadHealth(){
+  const el = $('hstat');
+  try {
+    const r = await fetch('/health');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const off = d.auth_mode === 'off';
+    el.className = 'hstat' + (off ? ' warn' : '');
+    el.innerHTML = '<span class="sdot"></span>已连接 · :8020 · ' + (off ? '未鉴权' : '网关校验');
+  } catch (e) {
+    el.className = 'hstat down';
+    el.innerHTML = '<span class="sdot"></span>未连接 · :8020';
+  }
+}
+
+loadHealth();
 loadRuns();
 </script>
 </body>

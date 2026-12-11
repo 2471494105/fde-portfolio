@@ -170,9 +170,13 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
 
 
 def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> dict:
-    """开/更新事件，关掉已归零的事件。返回本次真正推出去的条数。
+    """开/更新事件，关掉已归零的事件。返回本次真正推出去的条数与级联关掉的条数。
 
     更新也涨 seen_count：它回答的是「这件事存在了几轮」，不是「推了几次」。
+
+    `cascaded` 是「跟着目标一起归档的自动诊断结论」条数。单独计数是因为它
+    和 `closes` 不是一回事：`closes` 是计划要关的，`cascaded` 是库里真有的——
+    多数时候是 0（那条红从没被诊断过），打印出来能看出差别，不必猜。
     """
     import psycopg
     from psycopg.rows import dict_row
@@ -220,13 +224,26 @@ def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> d
             owed = bool((old_dl or {}).get("deferred"))
             if (e.get("notify") and (is_new or new_ids)) or owed:
                 pushed.append({**e, "alert_id": alert_id, "is_new": is_new, "owed": owed})
+        cascaded = 0
+        # 级联（2026-12-11）：被诊断的那条红关了，诊断结论要跟着归档。
+        # 不关的后果不是「结论多留一会儿」，是**重诊断被永久挡住**：
+        # `source.PICK_SQL` 用 NOT EXISTS(autodiag:<key> 未关) 排候选，
+        # 那条红修好再坏也不会再被看第二眼。挑哪些键见 al.cascade_keys。
+        # 关的是**结论**不是问题——问题为什么关，下面第一条的 reason 写在它自己身上。
         for c in closes:
             cur.execute(
                 "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
                 " WHERE dedup_key = %s AND state <> 'closed'",
                 (now, c["reason"], c["dedup_key"]),
             )
-    return {"pushed": pushed}
+        for k in al.cascade_keys(closes):
+            cur.execute(
+                "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                " WHERE dedup_key = %s AND state <> 'closed'",
+                (now, "目标红已关闭，诊断结论随之归档", k),
+            )
+            cascaded += cur.rowcount
+    return {"pushed": pushed, "cascaded": cascaded}
 
 
 def deliver(pushed: list[dict], webhook: str, channel: str, dsn: str,
@@ -471,6 +488,8 @@ def main(argv: list[str]) -> int:
         return 0
 
     res = upsert(dsn, events, closes, now)
+    if res["cascaded"]:
+        print(f"级联归档 {res['cascaded']} 条自动诊断结论（目标红已关闭，见 upsert 注释）")
     errs = deliver(res["pushed"], webhook, channel, dsn, deferred=deferred)
     if record:
         run_id = record_sweep(dsn, t0, events, closes, res["pushed"], errs, channel,

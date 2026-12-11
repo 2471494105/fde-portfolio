@@ -31,6 +31,30 @@ TITLES = {
     "autodiag_patrol": "自动诊断定期回归",
 }
 
+# 自动诊断写的结论事件前缀。**必须与 `app.autodiag.contract.KEY_PREFIX` 逐字相同**：
+# 那个前缀决定 `sink` 往哪写、`source.PICK_SQL` 怎么排除，这个决定级联关闭时关谁。
+# 两边漂了不会报错，只会「关了一条不存在的键」——看起来关过，其实没关。
+# `tests/test_autodiag.py::CascadePrefixTest` 钉住这两个字符串相等。
+AUTODIAG_PREFIX = "autodiag:"
+
+
+def cascade_keys(closes: list[dict], prefix: str = AUTODIAG_PREFIX) -> list[str]:
+    """从「这轮要关的事件」里挑出该跟着归档的自动诊断结论键。
+
+    为什么需要这一层：`source.PICK_SQL` 用 `NOT EXISTS(autodiag:<key> 未关)`
+    排候选，一条红被诊断过一次后，只要那条结论还 open，它就**永远不会再被挑中**。
+    红修好又坏，也没人再看第二眼。所以目标红的关闭必须传导到结论上。
+
+    只对 `:red` 做：`:silent` / `:self_error` 不是诊断对象，没有对应的结论。
+    已经带前缀的跳过，否则 `autodiag:xxx:red` 会再套一层变成 `autodiag:autodiag:…`。
+    """
+    out: list[str] = []
+    for c in closes:
+        k = c.get("dedup_key") or ""
+        if k.endswith(":red") and not k.startswith(prefix):
+            out.append(prefix + k)
+    return out
+
 # 谁会「从台账推红事件」。与 TITLES 分开：TITLES 只解决「客户怎么念这件事」，
 # 而 autodiag_patrol 的事件由 sink 自己写（带 severity 覆盖），再让它走
 # plan_transition 就会一式两份。三件事混在一个字典里，早晚会有人加了个标题

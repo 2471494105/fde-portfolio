@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.autodiag import prompt, runner, sink, source
+from app.ds import alerts as al
 from app.autodiag.diagnose import agent_diagnose
 from app.autodiag.probe import EnvReport
 from app.autodiag.contract import HEADLINE_MAX, TITLE_MAX, DiagOutcome, DiagResult, DiagStatus
@@ -563,6 +564,33 @@ class LedgerAndEnvTest(unittest.TestCase):
         runner.run_once("postgresql://x", dry_run=True, lock_path=self.lock,
                         diagnose=lambda msg: {"final_text": "根因是标定漂移。"})
         self.assertEqual(calls, [])
+
+
+class CascadePrefixTest(unittest.TestCase):
+    """诊断结论必须跟着目标红的关闭一起归档。
+
+    不归档的后果不是「结论多留一会儿」：`source.PICK_SQL` 用
+    `NOT EXISTS(autodiag:<key> 未关)` 排候选，一条红被诊断过一次之后，
+    只要结论还 open，它就永远不会再被挑中——修好又坏也没人再看。
+    """
+
+    def test_prefix_matches_sink(self):
+        """两处前缀漂了不会报错，只会「关了一条不存在的键」。"""
+        from app.autodiag.contract import KEY_PREFIX
+
+        self.assertEqual(al.AUTODIAG_PREFIX, KEY_PREFIX)
+
+    def test_only_red_events_cascade(self):
+        closes = [
+            {"dedup_key": "station_contract:red", "reason": "复跑归零"},
+            {"dedup_key": "station_contract:silent", "reason": "判据在跑"},
+            {"dedup_key": "alarm_ack:self_error", "reason": "跑挂了"},
+        ]
+        self.assertEqual(al.cascade_keys(closes), ["autodiag:station_contract:red"])
+
+    def test_does_not_double_prefix(self):
+        closes = [{"dedup_key": "autodiag:station_contract:red", "reason": "x"}]
+        self.assertEqual(al.cascade_keys(closes), [])
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@
 """
 
 import json
+import math
 from datetime import date, datetime
 from pathlib import Path
 
@@ -37,7 +38,14 @@ def _conv_int(v):
 
 
 def _conv_real(v):
-    return float(str(v).replace(",", "").strip())
+    x = float(str(v).replace(",", "").strip())
+    # `float("nan")` / `float("inf")` 都不抛异常，会一路写进库。库里出现 NaN 之后
+    # 所有读它的区间判据都变得没意义（见 field_checks 与 value_domain 里同一条说明）。
+    # 在入口就拒掉，错误消息沿用 _conv_bool 的写法，让调用方拿到的是
+    # "这一列转不了"而不是几周后一个 nan。
+    if not math.isfinite(x):
+        raise ValueError(f"不是有限数：{v!r}")
+    return x
 
 
 def _conv_bool(v):

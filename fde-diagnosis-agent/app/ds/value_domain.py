@@ -22,6 +22,7 @@ S1 看的是「列还在不在」，看不见这些：
 from __future__ import annotations
 
 import csv
+import math
 from datetime import date, datetime
 from pathlib import Path
 
@@ -87,10 +88,19 @@ def observe_values_db(dsn: str, schema: str, table: str,
 
 
 def _num(v):
+    """取数。NaN / ±Inf 一律当"取不到"，返回 None。
+
+    `float("nan")` 不抛异常，所以 try/except 挡不住它。放它进 nums 的后果不是
+    "算错一行"，是**整列统计被污染**：median / mean / max 遇到一个 nan 全变 nan，
+    于是"这一列的最小最大值"这类判据要么报 nan、要么被下游当 0 处理——
+    两种都不会有人发现，因为它们看起来像"这一列没有数据"（F-17）。
+    归到 unparsed 才对：这个单元格确实没有一个可用的数。
+    """
     try:
-        return float(str(v).strip())
+        x = float(str(v).strip())
     except (TypeError, ValueError):
         return None
+    return x if math.isfinite(x) else None
 
 
 def _finding(col, check, severity, message, samples=None) -> dict:

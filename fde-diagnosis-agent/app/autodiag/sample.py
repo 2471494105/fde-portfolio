@@ -193,6 +193,40 @@ def locate_candidates(
     return [(table, str(x).strip()) for x in ids if str(x).strip()], "", ""
 
 
+def _pick_device(conn, groups: list[tuple[str, list[dict]]]) -> tuple[tuple[str, str] | None, str]:
+    """从若干组行里挑一台**真的存在**的设备。`groups` 是 [(依据说明前缀, 行列表)]。
+
+    三条不变量：
+      1. 只按形状收候选的是 `_devices_in`，存不存在只由 `_known_devices` 判——两件事不合并；
+      2. **先问主数据再选**，不是「先选一个再说」；
+      3. 主数据读不出来就拒给（`device_master_unreadable`），绝不退回按形状算数。
+
+    返回 `(hit, "")` 表示这组行里一台形状合法的都没有——交由调用方判别原因。
+    """
+    shaped: list[tuple[str, list[tuple[str, str]], int]] = []
+    for label, rows in groups:
+        pairs = _devices_in(rows)
+        if pairs:
+            shaped.append((label, pairs, len(rows)))
+    if not shaped:
+        return None, ""
+
+    try:
+        known = _known_devices(conn, sorted({v for _, pairs, _ in shaped for _, v in pairs}))
+    except Exception as exc:
+        return None, f"{REASON_MASTER_UNREADABLE}: {type(exc).__name__}: {exc}"
+
+    # 顺序即优先级：调用方给的组序 + 组内行序，合法的优先命中。
+    for label, pairs, _ in shaped:
+        for col, val in pairs:
+            if val in known:
+                return (val, f"{label}（如 {col}={val}）"), REASON_OK
+    label, pairs, _ = shaped[0]
+    col, val = pairs[0]
+    return None, (f"{REASON_DEVICE_NOT_MASTER}: {val}（来自 {label} 的 {col}）不在 "
+                  f"{_DEVICE_MASTER_TABLE}——这行本身的引用就是断的")
+
+
 def locate(conn, event: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
     """从事件对应的巡检台账里定位一台设备，并说明**为什么落不到**。
 
@@ -201,6 +235,15 @@ def locate(conn, event: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
     「没声明行级定位」「声明了但格式不合规」「查不到这几行」「行里没设备列」
     「行里有设备号但主数据没这台」「主数据没读出来」是六件不同的事，
     处理方式也不同（第一个可能是正常态，后四个一定是缺陷）。
+
+    两个来源，优先级明确：
+      ① 判据自己声明的行级定位（`details.locate`，K-9）——回查这些表，拿原行；
+      ② 写侧搬来的隔离行（`details.quarantine_samples`，K-12）——不再回查。
+    ②存在的理由：`data_contract` 的 `ids` 是 `assert:X` / `quarantine:Y`，一个原因
+    可能对应 N 行、没有单行身份；而隔离区在 `fde_sandbox`（本 conn 是 `fde_client`），
+    主键又是 `(src_table, row_id)` 复合的，回查这条路根本走不通。所以由产出它的
+    `check_schema --json` 把行搬过来。**搬过来的行仍是脏行**，设备号照样过
+    `_known_devices`——否则就是换个门把 K-10 放回来。
     """
     run_id = (event.get("detail") or {}).get("run_id")
     if not run_id:
@@ -212,45 +255,40 @@ def locate(conn, event: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
     details = (hit["details"] if isinstance(hit, dict) else (hit[0] if hit else None)) or {}
 
     cands, undeclared, broken = locate_candidates(details)
-    if not cands:
-        if broken:
-            return None, f"{REASON_BAD_CONTRACT}: {broken}"
-        return None, f"{REASON_NO_ROWS}: {undeclared or '台账没有定位信息'}"
 
-    by_table: dict[str, list[str]] = {}
-    for t, pk in cands:
-        by_table.setdefault(t, []).append(pk)
+    # ① 判据声明的行
+    if cands:
+        by_table: dict[str, list[str]] = {}
+        for t, pk in cands:
+            by_table.setdefault(t, []).append(pk)
+        groups: list[tuple[str, list[dict]]] = []
+        for t in sorted(by_table):
+            schema, _, name = t.partition(".")
+            rows = _sample_rows(conn, schema, name, by_table[t])
+            if rows:
+                groups.append((f"{t} 的 {len(rows)} 行违规记录之一", rows))
+        if groups:
+            hit_dev, reason = _pick_device(conn, groups)
+            return (hit_dev, reason) if (hit_dev or reason) else (None, REASON_NO_DEVICE_COL)
+        return None, f"{REASON_NO_MATCH}: 查过 {len(by_table)} 张表都没命中"
 
-    saw_row = False
-    shaped: list[tuple[str, list[tuple[str, str]], int]] = []
-    for t in sorted(by_table):
-        schema, _, name = t.partition(".")
-        rows = _sample_rows(conn, schema, name, by_table[t])
-        if rows:
-            saw_row = True
-        got = _devices_in(rows)
-        if got:
-            shaped.append((t, got, len(rows)))
+    if broken:
+        return None, f"{REASON_BAD_CONTRACT}: {broken}"
 
-    if shaped:
-        # 形状过的都拿去问主数据：**先问再选**，不是「先选一个再说」。
-        # 顺序保留 by_table 的字母序，同一张表内保留行序——合法的优先命中。
-        try:
-            known = _known_devices(conn, sorted({v for _, pairs, _ in shaped for _, v in pairs}))
-        except Exception as exc:
-            return None, f"{REASON_MASTER_UNREADABLE}: {type(exc).__name__}: {exc}"
-        for t, pairs, n in shaped:
-            for col, val in pairs:
-                if val in known:
-                    return (val, f"{t} 的 {n} 行违规记录之一（如 {col}={val}）"), REASON_OK
-        t, pairs, _ = shaped[0]
-        col, val = pairs[0]
-        return None, (f"{REASON_DEVICE_NOT_MASTER}: {val}（来自 {t}.{col}）不在 "
-                      f"{_DEVICE_MASTER_TABLE}——这行本身的引用就是断的")
+    # ② 写侧搬来的隔离行
+    samples = details.get("quarantine_samples") or {}
+    groups = []
+    if isinstance(samples, dict):
+        for reason_key in sorted(samples):
+            for s in samples[reason_key] or []:
+                if isinstance(s, dict) and isinstance(s.get("payload"), dict):
+                    groups.append((f"隔离区 {s.get('src_table')}#{s.get('row_id')}"
+                                   f"（{reason_key}）", [s["payload"]]))
+    if groups:
+        hit_dev, reason = _pick_device(conn, groups)
+        return (hit_dev, reason) if (hit_dev or reason) else (None, REASON_NO_DEVICE_COL)
 
-    if saw_row:
-        return None, REASON_NO_DEVICE_COL
-    return None, f"{REASON_NO_MATCH}: 查过 {len(by_table)} 张表都没命中"
+    return None, f"{REASON_NO_ROWS}: {undeclared or '台账没有定位信息，也没有隔离行样本'}"
 
 
 def device_of(conn, event: dict[str, Any]) -> tuple[str, str] | None:

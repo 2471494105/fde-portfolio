@@ -507,18 +507,55 @@ def quarantine_rows(dsn: str, table: str = "stg_quarantine"):
     和 quarantine_report 的分工：那个按理由聚合、给终端读；这个要身份，因为
     「这一行是不是登记过的那一行」只能按身份判，按条数判就等于「有 1 条所以放行」。
 
+    2026-12-11 多取一列 `payload`：隔离行的**原样内容**只有这里有。自动诊断要
+    落到一台设备，而它不能自己来查——隔离区在 `fde_sandbox`，诊断的 conn 指向
+    `fde_client`；主键又是 `(src_table, row_id)` 复合的，读侧 `_pk_of` 只认单列。
+    所以这条行必须由产出方搬过去（`--json` 的 `quarantine.samples`），读侧不跨库。
+    多取一列不改变任何判定：`judge_quarantine` 只按 `src_table`/`row_id` 比身份，
+    终端也只打印这两列。
+
     表不存在 / 连不上 → None。调用方必须把「没有这张表」和「表是空的」分开说。
     """
     try:
         with psycopg.connect(dsn, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    f"SELECT src_table, row_id, reason, seen_at "
+                    f"SELECT src_table, row_id, reason, payload, seen_at "
                     f"FROM {table} ORDER BY seen_at DESC"
                 )
                 return cur.fetchall()
     except Exception:
         return None
+
+
+def quarantine_samples(rows, per_reason: int = 1) -> dict:
+    """按 reason 各带 `per_reason` 条**原始行**出去，给读侧定位设备用。
+
+    只搬行，不解析：设备号在哪一列、是不是形状合法、在不在主数据——全是
+    `app/autodiag/sample.py` 的事。这里顺手抽一次就是两份真相，改一处漏一处。
+    """
+    out: dict[str, list[dict]] = {}
+    for r in rows or []:
+        reason = str(r.get("reason") or "")
+        if not reason:
+            continue
+        bucket = out.setdefault(reason, [])
+        if len(bucket) >= per_reason:
+            continue
+        payload = r.get("payload")
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                payload = None
+        if not isinstance(payload, dict):
+            continue
+        bucket.append({
+            "src_table": r.get("src_table"),
+            "row_id": r.get("row_id"),
+            "payload": payload,
+        })
+    return {k: v for k, v in out.items() if v}
 
 
 # 隔离区允许存在的行必须来自注册表 eval/quarantine_fixtures.json。规则逐条都有理由：
@@ -740,6 +777,9 @@ def main_data_contract(argv=None) -> int:
     q = None
     q_judge = None
     q_fail = False
+    # 提前绑定：`q` 非 None 但为空（表在、没行）时不会走下面那句赋值，
+    # 而落盘那段要用 `rows`。原来它靠「只在 else 分支里用」活着，加 samples 就破了。
+    rows: list = []
     if only:
         # 只验某一条断言时不查隔离区：否则「隔离区有 1 条造出来的脏行」
         # 会让 B12 的结果根本看不到，退出码也不是 B12 的结论。
@@ -799,6 +839,9 @@ def main_data_contract(argv=None) -> int:
                 q_detail["unregistered"] = len(q_judge["unregistered"])
                 q_detail["expired"] = len(q_judge["expired"])
                 q_detail["strict_mode"] = q_judge["strict"]
+            # 谁产出谁搬行（K-9 的范式，换成隔离区这个载体）：读侧要定位到设备，
+            # 但它既不该跨库、也拿不到复合主键。写侧手上就有行，搬一条 per reason。
+            q_detail["samples"] = quarantine_samples(rows)
         payload = {
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "db": dsn.rsplit("/", 1)[-1],

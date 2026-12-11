@@ -88,6 +88,11 @@ def from_contract(payload: dict) -> dict:
             "assert_fails": fails,
             "quarantine_rows": q_rows,
             "quarantine_reasons": reasons,
+            # 隔离行的原样内容，由 `check_schema --json` 搬过来（每 reason 一条）。
+            # 这是 `data_contract` 唯一能让诊断落到设备的入口：`ids` 里的
+            # `assert:X` / `quarantine:Y` 是断言名与原因名，都不是行，给不出主键。
+            # 只搬不改：设备号怎么读、算不算真设备，仍由 `app/autodiag/sample.py` 判。
+            "quarantine_samples": q.get("samples") or {},
             "assert_total": payload.get("total"),
             "checked_at": payload.get("checked_at"),
         },

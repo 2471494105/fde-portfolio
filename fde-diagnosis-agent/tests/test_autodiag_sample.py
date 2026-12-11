@@ -229,5 +229,64 @@ class LocateTest(unittest.TestCase):
         self.assertEqual(conn.master_calls, 1, "两张表也只该问主数据一次")
 
 
+    # ---- K-12：写侧搬来的隔离行（data_contract 的唯一入口） -------------
+
+    def test_quarantine_sample_yields_a_real_device(self):
+        """`data_contract` 没有 `locate`，只带隔离行；设备号要从 payload 里读出来。"""
+        conn = FakeConn(
+            details={"quarantine_samples": {"ts_in_future": [{
+                "src_table": "defect_logs", "row_id": 4,
+                "payload": {"id": 4, "device_id": "CX-101"}}]}},
+            master=["CX-101"],
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertEqual(reason, sample.REASON_OK)
+        self.assertEqual(hit[0], "CX-101")
+        self.assertIn("隔离区", hit[1], "依据说明要看得出这台是隔离行给的，不是回查行来的")
+        self.assertIn("defect_logs#4", hit[1])
+        # 只问了一次主数据，没有回查任何行表（payload 自带，不跨库）
+        self.assertEqual(conn.master_calls, 1)
+
+    def test_quarantine_sample_device_still_must_exist(self):
+        """隔离行本身是脏行。它的 device_id 一样要过主数据，否则 K-10 换个门又进来。"""
+        conn = FakeConn(
+            details={"quarantine_samples": {"ts_in_future": [{
+                "src_table": "defect_logs", "row_id": 4,
+                "payload": {"id": 4, "device_id": "CX-999"}}]}},
+            master=[],
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertIsNone(hit)
+        self.assertTrue(reason.startswith(sample.REASON_DEVICE_NOT_MASTER))
+        self.assertIn("CX-999", reason)
+
+    def test_quarantine_sample_without_device_col(self):
+        conn = FakeConn(
+            details={"quarantine_samples": {"ts_in_future": [{
+                "src_table": "defect_logs", "row_id": 4,
+                "payload": {"id": 4, "batch": "B20261101"}}]}},
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertIsNone(hit)
+        self.assertEqual(reason, sample.REASON_NO_DEVICE_COL)
+
+    def test_declared_locate_beats_quarantine_sample(self):
+        """两个来源都在时，判据自己声明的行优先——它是行级定位，比隔离样例更准。"""
+        conn = FakeConn(
+            details={
+                "locate": [{"table": "public.biz_alarm", "pk": 3}],
+                "quarantine_samples": {"ts_in_future": [{
+                    "src_table": "defect_logs", "row_id": 4,
+                    "payload": {"id": 4, "device_id": "CX-101"}}]},
+            },
+            rows=[{"alarm_id": 3, "equip_no": "CX-106"}],
+            master=["CX-101", "CX-106"],
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertEqual(reason, sample.REASON_OK)
+        self.assertEqual(hit[0], "CX-106")
+        self.assertIn("public.biz_alarm", hit[1])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -131,6 +131,15 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{head}，必须声明 locate 的：{', '.join(MUST_HAVE)}")
     if yellow:
         print(f"[黄] 未声明 locate（表级判据或还没迁移）：{', '.join(yellow)}")
+    # 第三类：不靠 `locate` 但**已经能落到设备**的。`data_contract` 的 `ids` 是
+    # `assert:X` / `quarantine:Y`（断言名与原因名，一个原因可能 N 行），永远给不出
+    # 单行主键；它走 `details.quarantine_samples`——由写侧 `check_schema --json`
+    # 把隔离行搬过来（隔离区在另一个库、主键还是复合的，读侧回查不通）。
+    # 所以它留在黄名单里是对的（确实没有 locate），但**不是欠账**，别去"修"它。
+    by_sample = sorted({str(r.get("check_id") or "") for r in rows
+                        if (r.get("details") or {}).get("quarantine_samples")})
+    if by_sample:
+        print(f"[i] 另走隔离行样本定位（不期待 locate，不算欠账）：{', '.join(by_sample)}")
     for msg in red:
         print(f"[fail] {msg}")
     if red:

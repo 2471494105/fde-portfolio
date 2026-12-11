@@ -1277,6 +1277,25 @@ CLIENT_DSN_ref_integrity = os.getenv(
     "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
 )
 
+# 为什么业务区不建外键，只在这里比对
+# ------------------------------------
+# 全库 4 条外键全在治理区与主数据区（md_device→md_line、md_device→md_station、
+# md_station→md_line、gov.approval→gov.change_request），`biz_*` 一条都没有。
+# 这是分工，不是漏做：
+#   - 主数据是「本来就该齐」的，缺一条属于配置错误，写不进去才是对的；
+#   - 业务数据天生会先到（设备刚上线还没建档）、会重放（ETL 重跑），
+#     外键会把合法流量挡在门外。
+# 约束管「能不能写」，判据管「写进去了对不对」——这一层要的是后者。
+#
+# 现成方案不是没有：PG 的 ADD CONSTRAINT ... NOT VALID → 清存量 → VALIDATE
+# 就是官方给大表加约束的标准路径，Rails / Django 都封装了。不用它是因为
+# 它会把 `defect_equip#9001` 这类演示反例直接挡在门外——那条反例是资产，
+# 挡住它，这条判据就永远绿，等于把「看得见的断点」换成「看不见的通过」。
+# 详见 docs/20261211_154 的 A-6。
+#
+# 若将来真要加：先 NOT VALID，再决定 #9001 是清掉还是转成隔离区样本
+# （K-12 那条路），最后 VALIDATE。顺序不能反，先 VALIDATE 会在存量孤儿上失败。
+#
 # (引用名, 子表, 子表列, 主表, 主表列, 定位键列)
 REFS = [
     ("defect_equip", "biz_defect_record", "equip_no", "md_device", "equip_no", "rec_id"),

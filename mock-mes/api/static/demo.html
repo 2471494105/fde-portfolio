@@ -8,10 +8,18 @@
 <title>答辩控制台 · 演示脚手架</title>
 <style>
   :root{
-    --bg:#fafafa; --panel:#fff; --panel-2:#f4f4f5; --line:#e4e4e7; --line-2:#d4d4d8;
+    --bg:#f5f6f8; --panel:#fff; --panel-2:#f4f4f5; --line:#e6e8ec; --line-2:#d4d4d8;
     --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
-    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8; --r-sm:4px; --r-md:6px; --r-lg:8px;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8;
+    /* 圆角三档与诊断作业台对齐（5/8/12）。原来 4/6/8，四个页面各写一遍，
+       改一档要改四处；从这一版起这五个页面的内圆角都按这一组走。 */
+    --r-sm:5px; --r-md:8px; --r-lg:12px;
     --ok:#2f6b4f; --warn:#9a5a08; --danger:#a32b2b;
+    /* 两级阴影：卡片从 --bg 的灰底上浮起来。边框同时调到 --line #e6e8ec，
+       深边框配阴影会让卡片像被描了两遍。--sh-md 留给浮层/弹层，
+       平铺的卡片只吃 --sh-sm，不然一屏几十张卡会一起发灰。 */
+    --sh-sm:0 1px 2px rgba(17,24,39,.05);
+    --sh-md:0 1px 2px rgba(17,24,39,.04), 0 10px 28px -16px rgba(17,24,39,.22);
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
   }
   *{box-sizing:border-box}
@@ -41,8 +49,9 @@
   /* 三盏灯：左色条表状态，数字承担读数 */
   .lights{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
   .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
-    padding:13px 16px 13px 18px;position:relative}
-  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink-3)}
+    padding:13px 16px 13px 18px;position:relative;box-shadow:var(--sh-sm)}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ink-3);
+    border-top-left-radius:inherit;border-bottom-left-radius:inherit}
   .kpi.red::before{background:var(--danger)}
   .kpi.green::before{background:var(--ok)}
   .kpi .label{font-size:11.5px;color:var(--ink-3);letter-spacing:.02em}
@@ -55,7 +64,7 @@
   /* 四个动作：编号表顺序，按钮颜色表语义 */
   .acts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:14px}
   .act{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
-    padding:13px 16px 14px;display:flex;flex-direction:column}
+    padding:13px 16px 14px;display:flex;flex-direction:column;box-shadow:var(--sh-sm)}
   .act h2{margin:0 0 5px;font-size:13.5px;font-weight:700}
   .act h2 small{color:var(--ink-3);font-weight:400;font:11px var(--mono);margin-left:2px}
   .act p{margin:0 0 8px;font-size:12px;color:var(--ink-2);min-height:32px;line-height:1.55}
@@ -80,7 +89,8 @@
   button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
   .runbar{margin-top:14px;background:var(--panel);border:1px solid var(--line);
-    border-radius:var(--r-lg);padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:12px}
+    border-radius:var(--r-lg);padding:10px 16px;display:flex;gap:10px;align-items:center;
+    font-size:12px;box-shadow:var(--sh-sm)}
   .runbar .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
   .runbar.busy .dot{background:var(--warn);animation:pulse 1s infinite}
   .runbar.bad .dot{background:var(--danger)}
@@ -93,6 +103,12 @@
   pre .ok{color:var(--ok)} pre .no{color:var(--danger)} pre .dim{color:var(--ink-3)}
   .foot{margin-top:10px;font-size:11px;color:var(--ink-3);line-height:1.65}
   .foot code{background:var(--panel-2);color:var(--ink-2)}
+  /* 运行时那颗点在无限脉冲（pulse 1s infinite）。对前庭敏感的人是持续干扰，
+     WCAG 2.3.3 要求这类自动动画可关。关掉之后仍靠琥珀色与「运行中」文字表达状态。 */
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;
+                         transition-duration:.001ms!important}
+  }
   /* 打印：这页是点按钮给人看的，纸上只剩按钮空壳。收掉按钮，留下四张动作卡的
      标题、说明和「会写台账 / 不改业务数据」这些约束——那才是值得存档的部分。 */
   @media print{

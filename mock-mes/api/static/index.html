@@ -9,7 +9,7 @@
 <style>
   :root{
     --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
-    --line:#e4e4e7; --line-2:#ebebee;
+    --line:#e4e4e7; --line-2:#eef0f3;
     --bg:#fff; --bg-side:#f4f4f5; --bg-head:#f4f4f5;
     --brand:#18181b; --accent:#1c4b45; --brand-2:#1c4b45; --brand-soft:#f0f0f2;
     --red:#a32b2b; --red-bg:#faeceb; --red-line:#e2b3b0;
@@ -17,7 +17,10 @@
     --green:#2f6b4f; --green-bg:#eef5f0;
     --gray:#52525b; --gray-bg:#f0f0f2;
     --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
-    --row:34px; --r-sm:4px; --r-md:6px; --r-lg:8px;
+    /* 圆角三档与另四页、诊断作业台对齐（5/8/12）。这一页是铺满的表格，不吃阴影：
+       灰底 + 阴影是给"浮起来的卡片"用的，表格直接压在页面上，加阴影只会显脏。
+       底也保持白——九列表格里白底最干净，边框与行线已经承担了分层。 */
+    --row:34px; --r-sm:5px; --r-md:8px; --r-lg:12px;
   }
   *{box-sizing:border-box}
   /* 键盘可达：鼠标点击不出焦点环，键盘才出（WCAG 2.4.7 Focus Visible）。

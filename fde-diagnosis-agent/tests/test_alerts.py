@@ -197,6 +197,69 @@ class NoShift(unittest.TestCase):
         self.assertEqual(ev["detail"]["schedule_mode"], "unmanned")
 
 
+class SilentEdgeCases(unittest.TestCase):
+    """静默检测自己的边界。这些分支平时不出现，一旦出现就是「它再也不叫了」。
+
+    F-26 的教训：静默告警的失效方式不是「报错」，是「安静地少报一条」。
+    所以每条边界都要有一条会红的测试，而不是等它哪天真的发生。
+    """
+
+    now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
+
+    def test_future_timestamp_is_not_mistaken_for_fresh(self):
+        """记录时间在未来：不许当成「刚跑过」。
+
+        `hours < threshold` 对负数是成立的，照原样写会让这条判据的静默告警永久闭嘴。
+        跨库时区错在这个项目里真发生过（`time_alignment` 就是为它立的判据），
+        所以这不是防御性编程，是同一个坑的另一个入口。
+        """
+        last = {"freshness": {"ran_at": self.now + timedelta(hours=3)}}
+        ev = al.silent_events(last, self.now, expected=["freshness"],
+                              scheduled={"freshness"})
+        self.assertEqual(len(ev), 1, "未来时间戳被当成刚跑过——静默告警永久失效")
+        self.assertIn("时钟或时区不对", ev[0]["title"])
+        self.assertEqual(ev[0]["detail"]["clockskew_hours"], 3.0)
+        # 负的小时数留在 hours 里会被读成「提前跑了」，必须单列
+        self.assertEqual(ev[0]["detail"]["hours"], -3.0)
+
+    def test_zero_hours_is_fresh_and_threshold_is_inclusive_of_lateness(self):
+        """0 小时不报，正好到阈值要报：边界写成 `<=` 会让「刚好 24 小时」漏一次。"""
+        fresh = al.silent_events({"freshness": {"ran_at": self.now}}, self.now,
+                                 expected=["freshness"], scheduled={"freshness"})
+        self.assertEqual(fresh, [])
+        edge = al.silent_events({"freshness": {"ran_at": self.now - timedelta(hours=24)}},
+                                self.now, expected=["freshness"], scheduled={"freshness"})
+        self.assertEqual(len(edge), 1)
+
+    def test_schedule_mode_always_matches_title_branch(self):
+        """三态的 detail 与标题必须同时切：分叉了，页面和落档说的就不是一件事。"""
+        cases = [
+            ("freshness", {"freshness"}, set(), "scheduled", "小时没复跑"),
+            ("autodiag", {"freshness"}, {"autodiag"}, "on_demand", "按需触发"),
+            ("time_alignment", {"freshness"}, set(), "unmanned", "不在巡检清单里"),
+        ]
+        for check_id, sched, demand, want_mode, want_title in cases:
+            with self.subTest(check_id=check_id):
+                ev = al.silent_events(
+                    {check_id: {"ran_at": self.now - timedelta(hours=30)}},
+                    self.now, expected=[check_id], scheduled=sched, on_demand=demand)[0]
+                self.assertEqual(ev["detail"]["schedule_mode"], want_mode)
+                self.assertIn(want_title, ev["title"])
+
+    def test_empty_expected_does_not_crash(self):
+        """台账为空时一条都不报——但那是调用方的事，这里只保证不崩、不编事件。"""
+        self.assertEqual(al.silent_events({}, self.now, expected=[]), [])
+
+    def test_never_ran_still_needs_a_schedule_answer(self):
+        """从没跑过 + 给了清单：说「从没跑过」，但仍要带 schedule_mode。"""
+        ev = al.silent_events({}, self.now, expected=["data_health"],
+                              scheduled={"freshness"})[0]
+        self.assertIn("不在巡检清单里", ev["title"],
+                      "没有班次时「从没跑过」会让人以为等一等就会跑")
+        self.assertEqual(ev["detail"]["schedule_mode"], "unmanned")
+        self.assertIsNone(ev["detail"]["hours"])
+
+
 class Downgrade(unittest.TestCase):
     """red → warn 也算一次变化：要通知，但只通知一次。"""
 

@@ -305,6 +305,15 @@ def silent_events(
     sched: set[str] | None = None if scheduled is None else set(scheduled)
     demand: set[str] = set(on_demand or ())
     out: list[dict] = []
+
+    def _mode_of(check_id: str) -> str | None:
+        """三态：scheduled / on_demand / unmanned；None = 调用方没给清单，不是「没班次」。"""
+        if sched is None:
+            return None
+        if check_id in demand:
+            return "on_demand"
+        return "scheduled" if check_id in sched else "unmanned"
+
     for check_id in expected:
         last = last_runs.get(check_id)
         if last is None:
@@ -314,21 +323,35 @@ def silent_events(
             if isinstance(ran_at, str):
                 ran_at = datetime.fromisoformat(ran_at.replace(" ", "T", 1))
             hours = (now - ran_at).total_seconds() / 3600.0 if ran_at else None
-        if hours is not None and hours < threshold_hours:
+        # 只把「0 ≤ hours < 阈值」当刚跑过。负数（记录时间在未来）不能一并跳过：
+        # `hours < threshold` 对负数是成立的，于是时钟漂移或跨库时区错会让这条判据
+        # 的静默告警**永久闭嘴**——正是「停了没人知道」那一坑换了个入口。
+        # 这不是假想分支：`time_alignment` 这条判据本身就是为「两边记的不是同一时刻」立的。
+        # 失效条件：`now` 改成按库时间取（不再用进程时钟）时，这条可以降级成断言。
+        if hours is not None and 0 <= hours < threshold_hours:
             continue
         base = TITLES.get(check_id, check_id)
-        if sched is not None and check_id in demand:
+        mode = _mode_of(check_id)
+        if hours is not None and hours < 0:
+            title = f"{base}：上次运行记录在未来（早了 {-hours:.0f} 小时），时钟或时区不对"
+        elif mode == "on_demand":
             title = f"{base}：按需触发，没有定时任务"
-            mode = "on_demand"
-        elif sched is not None and check_id not in sched:
+        elif mode == "unmanned":
             title = f"{base}：不在巡检清单里，没有任务会跑它"
-            mode = "unmanned"
         elif hours is None:
             title = f"{base}：从没跑过"
-            mode = None if sched is None else "scheduled"
         else:
             title = f"{base}：{hours:.0f} 小时没复跑"
-            mode = None if sched is None else "scheduled"
+        detail = {"hours": None if hours is None else round(hours, 1), "threshold": threshold_hours,
+                  # 有没有班次：None 表示调用方没给清单，不是「没有」
+                  "scheduled": None if sched is None else check_id in sched,
+                  # 三选一：scheduled / on_demand / unmanned；None = 不知道
+                  "schedule_mode": mode}
+        if hours is not None and hours < 0:
+            # 负数留在 hours 里会让人误读成「提前跑了」；单列一项说清是时钟问题
+            detail["clockskew_hours"] = round(-hours, 1)
+        # 静默不是数据问题，类别固定归「判据没人复跑」，别混进数据类
+        detail.update(issue_fields("alert_sweep"))
         out.append(
             {
                 "dedup_key": f"{check_id}:silent",
@@ -336,13 +359,7 @@ def silent_events(
                 "kind": "check_silent",
                 "severity": "amber",
                 "title": title,
-                "detail": {"hours": None if hours is None else round(hours, 1), "threshold": threshold_hours,
-                           # 有没有班次：None 表示调用方没给清单，不是「没有」
-                           "scheduled": None if sched is None else check_id in sched,
-                           # 三选一：scheduled / on_demand / unmanned；None = 不知道
-                           "schedule_mode": mode,
-                           # 静默不是数据问题，类别固定归「判据没人复跑」，别混进数据类
-                           **issue_fields("alert_sweep")},
+                "detail": detail,
                 "owner": owners.get(check_id) or "待指派",
                 "notify": True,
             }

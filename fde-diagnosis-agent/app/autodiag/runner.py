@@ -620,6 +620,11 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                 # 只会让每行变胖，而台账该记结论，不是考题。
                 item["crit"] = {k: p[k] for k in patrol.CRITERIA_KEYS}
             item["passed"] = patrol_passed(item, p["expect_intent"])
+            # 逐条记归因。轮级 verdict 只能给一个词，而「这一轮 2 条红，
+            # 其中 1 条是工单系统没起」这种事实必须留在台账里：2026-12-11 全池
+            # 真跑的 W3（env）+ I7（model）两红，`_patrol_verdict` 按"全红才 env"
+            # 降级成 model，env 那条证据在轮级字段里就消失了。
+            item["env_like"] = _env_like(item)
             item.pop("crit", None)
             items.append(item)
 
@@ -642,9 +647,15 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
         # 事件的标题要把归因带出去。`note` 和 `details.verdict` 只有翻台账的人看得到，
         # 中控台上看到的就是这一行标题——标题只说「1 条未达预期」，人就得自己去猜
         # 是模型不行还是工单系统没起。归因做了不传到最后一眼，等于没做。
+        #
+        # 两条路都要说：全红是工具侧才叫 env；否则也要报「其中 N 条」——
+        # 不然混着一条模型的错，工具侧那几条的证据就一起被抹掉了。
+        n_env = sum(1 for i in bad if i.get("env_like"))
         title = f"定期回归 {n} 条题面" + (f" · {stale}" if stale else "")
         if env_only:
             title += " · 写调用报错，查工单系统"
+        elif n_env:
+            title += f" · 其中 {n_env} 条写调用报错"
         result = DiagResult(
             target_dedup_key=patrol.PATROL_KEY,
             target_check_id=patrol.CHECK_ID,
@@ -673,7 +684,7 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                    + ("（写调用报错，先查工单系统是否在跑）" if env_only else ""))
                   if bad else f"定期回归 {n} 条：全部达到预期"),
             extra={"patrol_bad": len(bad), "patrol_items": items,
-                   "patrol_bad_env_like": sum(1 for i in bad if _env_like(i)),
+                   "patrol_bad_env_like": n_env,
                    # 池子大小与被排除数一起记：不然「这轮只跑了 17 条里的 3 条」
                    # 和「题面池本来就只有 3 条」在台账里长得一样。
                    "patrol_pool": {"total": len(pool), "usable": len(usable)},

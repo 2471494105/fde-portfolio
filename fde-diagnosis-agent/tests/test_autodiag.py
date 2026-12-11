@@ -254,6 +254,44 @@ class ClarifyMarkersTest(unittest.TestCase):
         self.assertFalse(looks_like_clarification("根因是标定漂移"))
         self.assertFalse(looks_like_clarification(""))
 
+    # ---- 2026-12-11 全池真跑：I7 的实况（原文照抄） -----------------------
+    _I7 = ("需要两个信息才能开始：\n\n"
+           "1. 设备编号（形如 CX-101）\n"
+           "2. 你想做什么——排查异常、看数据，还是查手册里的规则条款")
+
+    def test_i7_wording_is_clarification(self):
+        """「需要两个信息才能开始：」一句标准的追问，v1 词表一个词都不认。
+
+        全池真跑里它被判成「模型没下结论」→ clarify 题红。这是把规则起作用
+        记成模型不行，正是本项目反复在堵的那类错。
+        """
+        self.assertTrue(looks_like_clarification(self._I7[:120]))
+
+    def test_i7_full_text_lands_on_insufficient(self):
+        """to_outcome 要判的是**前一段**，不是 headline。
+
+        I7 的 headline 在冒号处切断（「需要两个信息才能开始：」），
+        追问信号「设备编号」在冒号之后——只看 headline 等于让标点决定是不是追问。
+        """
+        o = to_outcome({"final_text": self._I7}, 1.0)
+        self.assertIs(o.status, DiagStatus.INSUFFICIENT)
+        self.assertIn("反问", o.headline)
+
+    def test_long_conclusion_with_early_clarify_word_is_not_clarification(self):
+        """反向：结论里出现「才能判断」时，只要命中结论词，仍按结论算。"""
+        o = to_outcome({"final_text": "根因是标定漂移，要重算才能判断阈值是否偏严。"}, 1.0)
+        self.assertIs(o.status, DiagStatus.OK)
+
+    def test_clarify_word_after_colon_still_counts(self):
+        """这一条钉的是「扫前一段」而不是「扩词表」——钉词表的测试救不了它。
+
+        headline 只在 `_PAUSE_MARKS`（，,、：: 空格）处切断，冒号后接列表正是
+        模型追问的典型形态（I7/I1/I4 都是）。这里一个词表新词都不用：
+        「还缺」本来就在表里，只是落在冒号之后。只判 headline 的实现会判成 OK。
+        """
+        o = to_outcome({"final_text": "需要先确认两件事：\n\n还缺设备编号和发生时间。"}, 1.0)
+        self.assertIs(o.status, DiagStatus.INSUFFICIENT)
+
 
 class DiagnoseTriStateTest(unittest.TestCase):
     def test_exception_becomes_error(self):
@@ -1061,6 +1099,55 @@ class ToolCallsTest(unittest.TestCase):
                          "判据字段不该进台账")
         # model 的红不许带 env 的提示：那会把人往工单系统上引，而该修的是提示词。
         self.assertNotIn("写调用报错", rep.result.target_title)
+
+    def test_run_patrol_reports_env_count_when_mixed(self):
+        """一条 env、一条 model：轮级 verdict 只能是 model，但标题要报「其中 N 条」。
+
+        这是 2026-12-11 全池真跑的形态：W3（工单系统没起）+ I7（追问措辞没被认出）。
+        降级成 model 是对的（确实有模型的错），但工具侧那条的证据不能就此消失——
+        否则值班人只看到「2 条未达预期」，去改提示词，而其中一条其实是 8010 没起。
+        """
+        from unittest import mock
+
+        act = {"id": "W3", "type": "建单", "input": "a",
+               "source": "eval_case", "kind": "eval_case",
+               "expect_intent": patrol.INTENT_ACTION}
+        clar = {"id": "I7", "type": "信息不全", "input": "b",
+                "source": "eval_case", "kind": "eval_case",
+                "expect_intent": patrol.INTENT_CLARIFY}
+
+        def _diag(msg):
+            if msg == "a":
+                return {"evidence": [{"tool": "work_order",
+                                      "args": {"action": "create"},
+                                      "result": '{"error": "QMS 不可达"}'}],
+                        "final_text": ""}
+            # 不带任何追问标记 → 判 OK → clarify 题红（模型类归因）
+            return {"final_text": "帮你做了个统计"}
+
+        class _Conn:
+            def commit(self): pass
+            def rollback(self): pass
+            def close(self): pass
+
+        with mock.patch.object(runner, "_conn", lambda dsn: _Conn()), \
+                mock.patch.object(patrol, "load", lambda path: [act, clar]), \
+                mock.patch.object(patrol, "selectable", lambda pool: [act, clar]), \
+                mock.patch.object(patrol, "take", lambda usable, limit, now: [act, clar]), \
+                mock.patch.object(sink, "write", lambda *a, **k: (None, False)):
+            rep = runner._run_patrol_locked(
+                None, dry_run=True, diagnose=_diag,
+                now=datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc),
+                env_probe=lambda dsn: EnvReport(ok=True, failed=[], detail={}),
+                limit=2, prompts_path=None,
+            )
+
+        self.assertEqual(rep.verdict, "model", rep.note)
+        self.assertIn("其中 1 条写调用报错", rep.result.target_title,
+                      rep.result.target_title)
+        flags = {i["id"]: i["env_like"] for i in rep.extra["patrol_items"]}
+        self.assertEqual(flags, {"W3": True, "I7": False})
+        self.assertEqual(rep.extra["patrol_bad_env_like"], 1)
 
 
 class PatrolCiteTest(unittest.TestCase):

@@ -182,13 +182,29 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
         events.extend(out["events"])
         closes.extend(out["closes"])
 
-    last = {cid: as_run(rs[0]) for cid, rs in by_check.items()
-            if rs and not al.is_external(cid)}
-    # 只对「已经跑过的判据」查静默：从没跑过的判据属于上线问题，不该混进数据问题里。
-    # 但「跑过」不等于「有人在跑它」：time_alignment / data_health 都不在巡检清单里，
-    # 它们出现在 last 里只因为有人手动跑过一次。传 scheduled 让它说真话——
-    # 在清单里是「迟到了」，不在清单里是「没有班次」，后者等多久都不会绿。
-    events.extend(al.silent_events(last, now, expected=list(last.keys()) or [],
+    # `last` 只喂静默判定，所以**不按 `is_external` 过滤**：那个过滤是给 `:red`
+    # 事件用的（外部自检的结果不进客户库事件流），跟「它多久没跑」是两件事。
+    # 剔了会有个很难看的假事件：source_values 明明刚跑过，因为被剔出 last，
+    # 题面里找不到它的 ran_at，于是被报成「从没跑过」。
+    last = {cid: as_run(rs[0]) for cid, rs in by_check.items() if rs}
+    # 静默的题面 = 「清单里该跑的全部」∪「台账里跑过的」。
+    #
+    # 用清单当权威、历史只作补充。只用历史的话，一个**从没写过台账**的判据
+    # （新加的、库重建后的第一轮、check_id 拼错了的）永远进不了题面：
+    # 它停一辈子也不会有人知道，而这正是 F-26 那一类坏法换个入口。
+    #
+    # 这里**故意不剔 `is_external`**，与上面 `last` 的过滤不一致，是有意的：
+    # external 说的是「这条判据的结果算不算客户库的数据」，而静默问的是
+    # 「有没有人在跑它」。`source_values` 跑的是源端样本、结果不进客户事件流，
+    # 但它仍然是巡检的一步，停了照样得报——只是报成「没人复跑」这一类
+    # （`silent_events` 的 issue_fields 固定归 alert_sweep），不混进数据类。
+    #
+    # `on_demand` 单独一个集合、不进题面：autodiag 本来就没有班次，
+    # "它这小时没跑"不是异常。塞进来会每轮提醒一件正常的事，真静默反而被淹掉。
+    expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS))
+    # 剩下的两种说法靠 scheduled/on_demand 传下去：在清单里是「迟到了」，
+    # 不在清单里是「没有班次」——后者等多久都不会绿（time_alignment 挂在页面上 163 小时那次）。
+    events.extend(al.silent_events(last, now, expected=expected,
                                    scheduled=SCHEDULED_CHECK_IDS,
                                    on_demand=ON_DEMAND_CHECK_IDS))
     events.extend(al.overdue_events(orders, now.date()))

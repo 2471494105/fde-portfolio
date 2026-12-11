@@ -337,6 +337,77 @@ class LedgerReadContract(unittest.TestCase):
                          "本轮就是红的，不该去关红事件——关了说明顺序读反")
 
 
+class PlanSilentUniverse(unittest.TestCase):
+    """静默的题面是「清单 ∪ 历史」，不是「历史」。
+
+    只用历史时，一个**从没写过台账**的判据永远进不了题面：它停一辈子也没人知道。
+    这与 F-26 是同一类——坏法不是报错，是安静地少报一条。
+    """
+
+    now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
+
+    @staticmethod
+    def _ra():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "raise_alerts_universe", ROOT / "scripts" / "raise_alerts.py")
+        ra = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ra)
+        return ra
+
+    def _keys(self, rows=()):
+        events, _, _ = self._ra().plan(list(rows), [], self.now)
+        return {e["dedup_key"] for e in events}
+
+    def _one(self, rows, key):
+        events, _, _ = self._ra().plan(list(rows), [], self.now)
+        hit = [e for e in events if e["dedup_key"] == key]
+        self.assertEqual(len(hit), 1, f"{key} 应该正好一条，实际 {len(hit)}")
+        return hit[0]
+
+    def test_empty_ledger_still_reports_every_scheduled_check(self):
+        """台账空了（库重建 / 表被删）不能变成「全绿」：该跑的一个都不能消失。"""
+        keys = self._keys()
+        for cid in ("freshness", "station_contract", "alert_sweep"):
+            with self.subTest(check_id=cid):
+                self.assertIn(f"{cid}:silent", keys)
+
+    def test_never_run_check_says_never_ran(self):
+        one = self._one([], "freshness:silent")
+        self.assertIn("从没跑过", one["title"])
+        self.assertEqual(one["detail"]["schedule_mode"], "scheduled")
+        self.assertIsNone(one["detail"]["hours"])
+
+    def test_on_demand_checks_are_not_in_the_universe(self):
+        keys = self._keys()
+        for cid in ("autodiag", "autodiag_patrol"):
+            with self.subTest(check_id=cid):
+                self.assertNotIn(f"{cid}:silent", keys,
+                                 "按需触发本来就没班次，每轮都报会把真静默淹掉")
+
+    def test_external_check_reports_silence_but_not_freshness_faking(self):
+        """source_values 的结果不进客户事件流，但「它多久没跑」照样要说。
+
+        更关键的是反过来那半条：它明明刚跑过，不能因为被剔出 last 而报「从没跑过」。
+        """
+        fresh = {"check_id": "source_values", "run_id": 1, "ran_at": self.now,
+                 "status": "ok", "red_count": 0, "details": {"ids": []}}
+        self.assertNotIn("source_values:silent", self._keys([fresh]),
+                         "刚跑过却说从没跑过——这是假事件，比漏报更伤信任")
+        stale = dict(fresh, ran_at=self.now - timedelta(hours=30), status="fail")
+        one = self._one([stale], "source_values:silent")
+        self.assertIn("30 小时没复跑", one["title"])
+
+    def test_history_only_check_keeps_its_own_wording(self):
+        """清单里没有、台账里跑过的（time_alignment）仍按「没有班次」说，不许说成迟到。"""
+        rows = [{"check_id": "time_alignment", "run_id": 1,
+                 "ran_at": self.now - timedelta(hours=163),
+                 "status": "fail", "red_count": 2, "details": {"ids": ["a", "b"]}}]
+        one = self._one(rows, "time_alignment:silent")
+        self.assertIn("不在巡检清单里", one["title"])
+        self.assertEqual(one["detail"]["schedule_mode"], "unmanned")
+
+
 class PatrolCoverage(unittest.TestCase):
     """覆盖清单只有一个真相：`scripts/patrol.py` 的 CHECKS。
 

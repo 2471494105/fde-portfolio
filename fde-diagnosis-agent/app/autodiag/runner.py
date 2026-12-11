@@ -364,16 +364,22 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
             pass
 
 
-def patrol_passed(item: dict, expect: str) -> bool:
-    """这条题算不算过。`expect` 是题面声明的事实，不是模型的成绩。
+def patrol_passed(item: dict, intent: str) -> bool:
+    """这条题算不算过。`intent` 是权威题面声明的意图，不是模型的成绩。
 
     - `diagnose`：要 usable，也就是模型真给了能用的结论。
     - `clarify`：题面里没有一台具体设备，**只有追问算过**。硬给结论算红——
       猜对了也不记功，回归看的是规则守没守住，不是有没有蒙对。
 
-    纯函数，不读库、不看时间，便于单测钉住两种取值的行为。
+    其余四类意图（lookup/action/knowledge/refuse）本不该进回归池，
+    走这里就是 `selectable()` 漏了，抛出来变 bug，别静默判红。
     """
-    if expect == patrol.EXPECT_CLARIFY:
+    if intent not in patrol.PATROL_INTENTS:
+        raise ValueError(
+            f"意图 {intent!r} 不该进回归池（只收 {patrol.PATROL_INTENTS}）；"
+            "是 patrol.selectable 漏了"
+        )
+    if intent == patrol.INTENT_CLARIFY:
         return item["status"] == DiagStatus.INSUFFICIENT.value
     return bool(item["usable"])
 
@@ -412,13 +418,22 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
         return _refuse("；".join(env.failed), env.detail)
 
     try:
-        batch = patrol.take(patrol.load(prompts_path), limit, now)
+        pool = patrol.load(prompts_path)
     except Exception as exc:  # noqa: BLE001 — 题面读不了是自身问题，不是环境
         return RunReport(status="failed", exit_code=ExitCode.BUG, verdict="bug",
                          note=f"题面读不了：{type(exc).__name__}: {exc}")
-    if not batch:
+    if not pool:
         return RunReport(status="no_candidate", exit_code=ExitCode.OK, verdict="no_work",
                          note="题面池是空的，没有可回归的题")
+    usable = patrol.selectable(pool)
+    if not usable:
+        # 池子非空但一条都进不来 = 过滤条件写错或题面被改坏。
+        # 这种时候说「没活可干」就是把它藏起来，必须报 bug。
+        return RunReport(
+            status="failed", exit_code=ExitCode.BUG, verdict="bug",
+            note=(f"题面池 {len(pool)} 条里没有一条能进回归"
+                  f"（只收 {patrol.PATROL_INTENTS} 且 {patrol.EXCLUDE_TYPE} 以外的题）"))
+    batch = patrol.take(usable, limit, now)
 
     try:
         conn = _conn(env_dsn)
@@ -440,14 +455,14 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
             assert_not_false_green(o)
             item = {
                 "id": p["id"],
-                "expect": p["expect"],
+                "intent": p["expect_intent"],
                 "status": o.status.value,
                 "usable": o.usable,
                 "headline": o.headline[:HEADLINE_MAX],
                 "elapsed_s": round(o.elapsed_s, 1),
                 "error": o.error,
             }
-            item["passed"] = patrol_passed(item, p["expect"])
+            item["passed"] = patrol_passed(item, p["expect_intent"])
             items.append(item)
 
         # 红 = 没达题面声明的预期。不是「没给出结论」——追问在 clarify 题上是通过。
@@ -483,6 +498,9 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
             note=(f"定期回归 {n} 条：{len(bad)} 条未达预期"
                   if bad else f"定期回归 {n} 条：全部达到预期"),
             extra={"patrol_bad": len(bad), "patrol_items": items,
+                   # 池子大小与被排除数一起记：不然「这轮只跑了 17 条里的 3 条」
+                   # 和「题面池本来就只有 3 条」在台账里长得一样。
+                   "patrol_pool": {"total": len(pool), "usable": len(usable)},
                    "shadow": ({"age_h": None if sh.age_h is None else round(sh.age_h, 2),
                                "stale": sh.stale, "banner": stale}
                               if shadow_mode else None)},

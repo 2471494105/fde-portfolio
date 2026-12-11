@@ -170,5 +170,28 @@ class Summarize(unittest.TestCase):
         self.assertEqual(s, {"open": 2, "red": 1, "amber": 1, "acked": 1})
 
 
+class ManualClose(unittest.TestCase):
+    """人工 `--close` 与巡检复跑归零，必须关掉同一组键。
+
+    巡检那条路径走 `plan_transition` 的 `closes`，人工那条走 `cmd_state`。
+    两条各写一遍就会漏一条，而漏的那条正是「人把红关掉了，诊断结论还 open，
+    重诊断继续被 `NOT EXISTS` 挡着」——F-24 的残余。
+    """
+
+    def test_manual_close_also_archives_conclusion(self):
+        self.assertEqual(
+            al.close_targets("defect_fields:red"),
+            ["defect_fields:red", "autodiag:defect_fields:red"],
+        )
+
+    def test_closing_a_conclusion_does_not_double_prefix(self):
+        self.assertEqual(al.close_targets("autodiag:defect_fields:red"),
+                         ["autodiag:defect_fields:red"])
+
+    def test_silent_is_not_a_diagnosis_target(self):
+        self.assertEqual(al.close_targets("defect_fields:silent"),
+                         ["defect_fields:silent"])
+
+
 if __name__ == "__main__":
     unittest.main()

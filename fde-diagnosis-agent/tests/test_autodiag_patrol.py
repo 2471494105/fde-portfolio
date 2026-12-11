@@ -19,13 +19,14 @@ from tests.test_autodiag import FakeConn
 OK_TEXT = "根因是标定漂移，光源已到末期，先换灯再复标。"
 
 
-def _prompts_file(tmp: Path, n: int = 3, expect: str = "diagnose") -> Path:
-    """造一份题面夹具。`expect` 是必填项——不填 `load()` 会拒读（那是有意的）。"""
+def _prompts_file(tmp: Path, n: int = 3, intent: str = "diagnose") -> Path:
+    """造一份题面夹具。`expect_intent` 是必填项——不填 `load()` 会拒读（那是有意的）。"""
     p = tmp / "p.json"
     p.write_text(json.dumps({
         "n": n,
         "prompts": [{"id": f"X{i}", "input": f"问题 {i}", "source": "eval_case",
-                     "kind": "eval_case", "expect": expect} for i in range(n)],
+                     "kind": "eval_case", "type": "硬件", "expect_intent": intent}
+                    for i in range(n)],
     }, ensure_ascii=False), encoding="utf-8")
     return p
 
@@ -134,8 +135,10 @@ class PatrolRunTest(unittest.TestCase):
         """
         p = self.dir / "mixed.json"
         p.write_text(json.dumps({"n": 2, "prompts": [
-            {"id": "I1", "input": "线体误判率突然飙升", "expect": "clarify"},
-            {"id": "I2", "input": "CX-101 有点问题，你查一下", "expect": "diagnose"},
+            {"id": "I1", "input": "线体误判率突然飙升", "expect_intent": "clarify",
+             "type": "信息不全"},
+            {"id": "I2", "input": "CX-101 有点问题，你查一下", "expect_intent": "diagnose",
+             "type": "信息不全"},
         ]}, ensure_ascii=False), encoding="utf-8")
         rep, conn, _ = self._run([None, {"alert_id": 9}],
                                  lambda msg: {"final_text": "还缺一个设备编号，请补充"},

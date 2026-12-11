@@ -83,11 +83,17 @@ def main(argv: list[str]) -> int:
     if sh:
         print(f"  影子库：{sh.get('banner') or '未记录同步时间'}"
               + ("  ← 过期，数字不代表现在" if sh.get("stale") else ""))
+    pool = rep.extra.get("patrol_pool")
+    if pool:
+        # 「这轮跑了 3 条」不等于「池子里只有 3 条」。排除数打出来，
+        # 免得看的人以为回归已经覆盖了全部题面。
+        print(f"  题面：池 {pool['total']} 条 · 回归可用 {pool['usable']} 条"
+              f"（其余是查库/建单/问知识/多轮题，诊断入口答不了，见 patrol 模块头）")
     for it in rep.extra.get("patrol_items", []):
-        # 过不过看 passed（题面声明的 expect），不看 usable：
+        # 过不过看 passed（题面声明的 expect_intent），不看 usable：
         # 「信息不全」的题追问是通过，标成红会让人去修模型，而模型是对的。
         mark = "ok " if it.get("passed", it["usable"]) else "红 "
-        tag = {"clarify": " 追问", "diagnose": ""}.get(it.get("expect", ""), "")
+        tag = " 追问" if it.get("intent") == "clarify" else ""
         print(f"  {mark}{it['id']:>3} · {it['status']:<12} {it['elapsed_s']:>5.1f}s{tag} · {it['headline']}")
         if it["error"]:
             last = it["error"].splitlines()[-1] if it["error"].splitlines() else it["error"]

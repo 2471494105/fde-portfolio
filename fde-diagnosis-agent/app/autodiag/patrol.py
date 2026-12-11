@@ -17,15 +17,22 @@
 `eval/autodiag_prompts.json`——`trajectories.py` 的逐字副本，由
 `tests/test_autodiag_prompts.py` 守漂移。这里只读，不改、不补、不猜。
 
-每条题面都要自报 `expect`（该给结论还是该追问）
-------------------------------------------------
+每条题面都带权威的 `expect_intent`，回归只跑其中一部分
+----------------------------------------------------
 最初回归模式只问「模型有没有给出结论」，于是「信息不全」的题——模型按规则
 追问「还缺一个设备编号」——被判成没结论，`verdict` 记成 `model`。
 这和「把环境没起记成模型退化」是同一类错：**把规则起作用记成模型不行**。
 
-`expect` 由题面作者按题面事实声明（有没有点名一台设备），不是猜模型会怎么答。
-缺字段或取值不在白名单就抛，不默认成 `diagnose`——静默默认等于把一条考核项
-变成了免检项，且没人会发现。
+`expect_intent` 不是我发明的，是权威 `trajectories.py` 已有的六类标注
+（`diagnose` / `clarify` / `lookup` / `action` / `knowledge` / `refuse`）。
+副本逐条照抄，`tests/test_autodiag_prompts.py` 比对——副本自己判就等于
+第二份定义，两条口径迟早分叉。
+
+**回归池不等于 27 条全跑**：诊断入口（`agent_diagnose`）只能答单轮诊断题。
+`lookup` 要查库、`action` 要建单、`knowledge` 是问知识、`refuse` 是要求它
+瞎猜，`多轮`依赖上文——拿诊断入口跑这些，红了是入口用错，不是模型退化。
+所以 `selectable()` 只放 `diagnose|clarify` 且非多轮的题进来，其余**明确排除**
+（不是悄悄少跑：`runner` 会把池子大小与被排除数记进台账）。
 """
 
 from __future__ import annotations
@@ -53,25 +60,45 @@ PATROL_KEY = "patrol"
 # 否则同一小时内反复跑的是同一批。
 SLOT_SECONDS = 3600
 
-# 期望答案形态。只有两种取值，因为「这条题该不该追问」是个二选一的事实判断，
-# 不是评分维度；也不设「都行」——都行等于没标。
-EXPECT_DIAGNOSE = "diagnose"
-EXPECT_CLARIFY = "clarify"
-EXPECTED = (EXPECT_DIAGNOSE, EXPECT_CLARIFY)
+# 权威 `trajectories.py` 的六类意图，原样搬来当校验白名单。
+# 不在这里删减：副本要能容纳全部题面，**选哪些跑**是 `selectable()` 的事。
+INTENT_DIAGNOSE = "diagnose"
+INTENT_CLARIFY = "clarify"
+INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "action", "knowledge", "refuse")
+
+# 诊断入口能判的两类：该给结论的、该追问的。
+# 其余四类（查库/建单/问知识/要求瞎猜）用诊断入口跑出来的红不是模型的错。
+PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY)
+
+# 多轮题单跑缺上文：M2「误判率怎么这么高」没有上文就只能追问，
+# 而我们刚把「追问」在 diagnose 题上判成红——那会把入口缺上文记成模型退化。
+EXCLUDE_TYPE = "多轮"
 
 
 def load(path: str | Path | None = None) -> list[dict]:
     """读题面池。读不了就抛——让 `runner` 记成 bug，不装作"没有题可跑"。
 
-    `expect` 一并校验：缺字段或不在 `EXPECTED` 里就抛，**不默认成 diagnose**。
+    `expect_intent` 一并校验：缺字段或不在权威六类里就抛，**不默认成 diagnose**。
     """
     p = Path(path) if path else DEFAULT_PROMPTS
     doc = json.loads(p.read_text(encoding="utf-8"))
     prompts = list(doc.get("prompts") or [])
-    bad = [str(x.get("id", "?")) for x in prompts if x.get("expect") not in EXPECTED]
+    bad = [str(x.get("id", "?")) for x in prompts if x.get("expect_intent") not in INTENTS]
     if bad:
-        raise ValueError(f"题面缺 expect 或取值不在 {EXPECTED}：{bad}")
+        raise ValueError(f"题面缺 expect_intent 或取值不在 {INTENTS}：{bad}")
     return prompts
+
+
+def selectable(prompts: list[dict]) -> list[dict]:
+    """挑出诊断入口真能答的题。
+
+    两个条件缺一不可：意图是 `diagnose`/`clarify`，且不是多轮题。
+    没被挑中的不是"不重要"，是**换了入口才该跑**——理由写进模块头，
+    排除数量由 `runner` 记进台账，不靠这行代码让人自己推。
+    """
+    return [p for p in prompts
+            if p.get("expect_intent") in PATROL_INTENTS
+            and p.get("type") != EXCLUDE_TYPE]
 
 
 def take(prompts: list[dict], limit: int, now) -> list[dict]:

@@ -594,9 +594,9 @@ class CascadePrefixTest(unittest.TestCase):
 
 
 class PatrolExpectTest(unittest.TestCase):
-    """回归模式按题面声明的 `expect` 判，不按「有没有给出结论」判。
+    """回归模式按权威题面声明的 `expect_intent` 判，不按「有没有给出结论」判。
 
-    起因是首跑把 I4（题面自己标着「信息不全」）判成红、`verdict=model`：
+    起因是首跑把 I4（权威标着 `clarify`）判成红、`verdict=model`：
     模型追问「还缺一个设备编号」是正确行为，被判成「答不出」，
     和当初「把环境没起记成模型退化」是同一类错。
     """
@@ -606,22 +606,29 @@ class PatrolExpectTest(unittest.TestCase):
 
     def test_clarify_passes_on_clarification(self):
         it = self._item(DiagStatus.INSUFFICIENT.value, False)
-        self.assertTrue(runner.patrol_passed(it, patrol.EXPECT_CLARIFY))
+        self.assertTrue(runner.patrol_passed(it, patrol.INTENT_CLARIFY))
 
     def test_clarify_fails_on_conclusion(self):
         """该追问的题硬给了结论——猜对了也不记功，回归看规则有没有守住。"""
         it = self._item(DiagStatus.OK.value, True)
-        self.assertFalse(runner.patrol_passed(it, patrol.EXPECT_CLARIFY))
+        self.assertFalse(runner.patrol_passed(it, patrol.INTENT_CLARIFY))
 
     def test_diagnose_fails_on_clarification(self):
         it = self._item(DiagStatus.INSUFFICIENT.value, False)
-        self.assertFalse(runner.patrol_passed(it, patrol.EXPECT_DIAGNOSE))
+        self.assertFalse(runner.patrol_passed(it, patrol.INTENT_DIAGNOSE))
 
     def test_diagnose_passes_on_usable(self):
         it = self._item(DiagStatus.OK.value, True)
-        self.assertTrue(runner.patrol_passed(it, patrol.EXPECT_DIAGNOSE))
+        self.assertTrue(runner.patrol_passed(it, patrol.INTENT_DIAGNOSE))
 
-    def test_load_refuses_missing_expect(self):
+    def test_non_diagnosis_intent_is_a_bug_not_a_red(self):
+        """lookup/action/knowledge/refuse 流进来是过滤漏了，要炸，不许静默判红。"""
+        it = self._item(DiagStatus.OK.value, True)
+        for bad in ("lookup", "action", "knowledge", "refuse"):
+            with self.assertRaises(ValueError):
+                runner.patrol_passed(it, bad)
+
+    def test_load_refuses_missing_intent(self):
         """缺字段不许静默当 diagnose——那等于把一条考核项变成免检项。"""
         with TemporaryDirectory() as d:
             p = Path(d) / "prompts.json"
@@ -630,20 +637,37 @@ class PatrolExpectTest(unittest.TestCase):
                 patrol.load(p)
             self.assertIn("H1", str(ctx.exception))
 
-    def test_load_refuses_unknown_expect(self):
+    def test_load_refuses_unknown_intent(self):
         with TemporaryDirectory() as d:
             p = Path(d) / "prompts.json"
-            p.write_text('{"prompts": [{"id": "H1", "input": "x", "expect": "maybe"}]}',
+            p.write_text('{"prompts": [{"id": "H1", "input": "x", "expect_intent": "maybe"}]}',
                          encoding="utf-8")
             with self.assertRaises(ValueError):
                 patrol.load(p)
 
-    def test_real_pool_is_declared(self):
-        """真题面池每一条都声明了，且 clarify 只有题面里没有具体设备的那 5 条。"""
+    def test_selectable_drops_non_diagnosis_and_multi_turn(self):
+        pool = [
+            {"id": "D", "expect_intent": "diagnose", "type": "硬件"},
+            {"id": "C", "expect_intent": "clarify", "type": "信息不全"},
+            {"id": "L", "expect_intent": "lookup", "type": "意图"},
+            {"id": "A", "expect_intent": "action", "type": "建单"},
+            {"id": "K", "expect_intent": "knowledge", "type": "陷阱"},
+            {"id": "R", "expect_intent": "refuse", "type": "陷阱"},
+            {"id": "M", "expect_intent": "diagnose", "type": "多轮"},
+        ]
+        self.assertEqual([p["id"] for p in patrol.selectable(pool)], ["D", "C"])
+
+    def test_real_pool_selection(self):
+        """真题面池：clarify 三条由权威给（不是我按题面自判的），可用池 17 条。"""
         prompts = patrol.load()
-        got = {p["id"] for p in prompts if p["expect"] == patrol.EXPECT_CLARIFY}
-        self.assertEqual(got, {"I1", "I4", "I7", "M2", "W4"})
-        self.assertTrue(all(p["expect"] in patrol.EXPECTED for p in prompts))
+        got = {p["id"] for p in prompts if p["expect_intent"] == patrol.INTENT_CLARIFY}
+        self.assertEqual(got, {"I1", "I4", "I7"})
+        self.assertTrue(all(p["expect_intent"] in patrol.INTENTS for p in prompts))
+        usable = patrol.selectable(prompts)
+        self.assertEqual(len(usable), 17)
+        # 被排除的 10 条一条都不能混进来：混进来就是用错入口测出来的红
+        excluded = {p["id"] for p in prompts} - {p["id"] for p in usable}
+        self.assertEqual(excluded, {"W1", "W3", "T1", "T3", "I5", "I6", "I9", "W4", "M1", "M2"})
 
 
 if __name__ == "__main__":

@@ -55,6 +55,17 @@ def cascade_keys(closes: list[dict], prefix: str = AUTODIAG_PREFIX) -> list[str]
             out.append(prefix + k)
     return out
 
+
+def close_targets(key: str) -> list[str]:
+    """人手动关一条事件时，除它自己还要跟着关哪些键。
+
+    与 `cascade_keys` 分开而不是让调用方自己拼：巡检关闭走 `plan_transition`
+    的 `closes` 列表，人工关闭走 `--close`，两条路径各写一遍就会漏一条——
+    而漏的那条正是「人工关掉红、结论还 open、重诊断继续被挡」。
+    这里把两条路径的键集合收到一处，测试也只需钉一次。
+    """
+    return [key] + cascade_keys([{"dedup_key": key}])
+
 # 谁会「从台账推红事件」。与 TITLES 分开：TITLES 只解决「客户怎么念这件事」，
 # 而 autodiag_patrol 的事件由 sink 自己写（带 severity 覆盖），再让它走
 # plan_transition 就会一式两份。三件事混在一个字典里，早晚会有人加了个标题

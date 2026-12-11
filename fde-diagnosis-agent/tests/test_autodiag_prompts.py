@@ -4,7 +4,7 @@
 副本最大的风险是悄悄脱钩：改了一条题面、加了一条用例，副本还停在旧版，
 于是定时诊断每轮问的是一套已经没人维护的问题，而且没有任何信号。
 
-这条测试只做一件事：逐条比对 id、顺序与题面正文。谁改了权威没同步副本，就红。
+这条测试只做一件事：逐条比对 id、顺序、题面正文与意图标注。谁改了权威没同步副本，就红。
 """
 
 import json
@@ -41,6 +41,18 @@ class PromptsSnapshotTest(unittest.TestCase):
             if p["input"] != t["input"]:
                 drift.append(p["id"])
         self.assertEqual(drift, [], f"题面正文与权威不一致：{drift}")
+
+    def test_expect_intent_matches_authority(self):
+        """意图标注是权威的事，副本照抄。
+
+        2026-12-11 就错过一次：副本自己按「题面里有没有设备号」判了一遍，
+        把 M2/W4 判成 clarify，与权威（diagnose / lookup）不一致——两套口径
+        各自成立，谁也发现不了。这条闸让副本不能自己判。
+        """
+        drift = [(p["id"], p.get("expect_intent"), t.get("expect_intent"))
+                 for p, t in zip(self.doc["prompts"], TRAJECTORIES)
+                 if p.get("expect_intent") != t.get("expect_intent")]
+        self.assertEqual(drift, [], f"意图标注与权威不一致：{drift}")
 
     def test_every_prompt_is_labelled(self):
         """每条必须自报来源，防止被当成「门 2 已满足」。"""

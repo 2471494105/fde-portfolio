@@ -393,19 +393,38 @@ def cmd_state(dsn: str, alert_id: int, state: str, by: str | None, reason: str |
         print("[error] 关闭要写原因；且不能写「已修复」，修复由复跑归零证明", file=sys.stderr)
         return 2
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        # 先取 dedup_key：关闭时要靠它算出「这条红的诊断结论是哪个键」。
+        # 不取就只能按 alert_id 关自己，人工关掉红之后结论还 open，
+        # 重诊断继续被 `NOT EXISTS` 挡着——巡检那条路径修了，人工这条没修。
+        cur.execute("SELECT dedup_key FROM gov_alert WHERE alert_id = %s", (alert_id,))
+        row = cur.fetchone()
+        if row is None:
+            print(f"[warn] #{alert_id} 不存在（没有改动）", file=sys.stderr)
+            return 2
+        key = row[0]
+
+        own = 0
         if state == "acked":
             cur.execute(
                 "UPDATE gov_alert SET state = 'acked', acked_by = %s, acked_at = %s"
                 " WHERE alert_id = %s AND state = 'open'",
                 (by, now, alert_id),
             )
+            own = cur.rowcount
         else:
-            cur.execute(
-                "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
-                " WHERE alert_id = %s AND state <> 'closed'",
-                (now, reason, alert_id),
-            )
-        got = cur.rowcount
+            # 自己 + 级联结论。第一条用人的 reason，级联用固定说法——
+            # 「谁为什么关的」只有人说得清；结论那条只是跟着归档。
+            # 只拿第一条的 rowcount 判断「这次到底改了没有」：后面几条是顺手
+            # 归档，它们不存在也不该把这次操作说成失败。
+            for i, k in enumerate(al.close_targets(key)):
+                cur.execute(
+                    "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                    " WHERE dedup_key = %s AND state <> 'closed'",
+                    (now, reason if i == 0 else "目标红已手动关闭，诊断结论随之归档", k),
+                )
+                if i == 0:
+                    own = cur.rowcount
+        got = own
     if not got:
         print(f"[warn] #{alert_id} 不存在或状态已不是预期（没有改动）", file=sys.stderr)
         return 2

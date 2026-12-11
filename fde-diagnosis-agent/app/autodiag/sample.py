@@ -84,6 +84,10 @@ _SAMPLE_LIMIT = 500
 
 # 设备主数据。写死表名而不是从映射里查：设备主数据只有这一张，
 # 依据是 `scripts/check_schema.py` 的 `REFS`（`biz_defect_record.equip_no → md_device.equip_no`）。
+# 2026-12-11 又查了一遍 `pg_constraint`：这条引用在库里**没有外键**——全库只有 4 条 FK
+# （gov.approval→gov.change_request、md_device→md_line、md_device→md_station、
+# md_station→md_line），没有一条从 biz_* 指向 md_device。所以「设备号存在」在库这一层
+# 无人保证，只能读侧问（见 `_known_devices`）。
 # 失效条件：主数据改名/拆表时这里要跟着改，`_DEVICE_COLS` 也要重看一遍。
 _DEVICE_MASTER_TABLE = "md_device"
 
@@ -126,6 +130,19 @@ def _known_devices(conn, values: list[str]) -> set[str]:
     K-10 就是缺这一步：`ref_integrity` 红的是「缺陷记录的 equip_no 指向不存在的
     设备」，那些行里的设备号**按定义就不在 md_device**——只按形状取，诊断就会
     报出一台不存在的机器，然后拿着它去查一圈什么都没有。
+
+    为什么读侧非做不可：那个判据红的时候，数据本身就是脏的，不能假设上游已保证。
+    而且库这层确实没有保证——`fde_client` 全库只有 4 条 FK，没有一条从 `biz_*`
+    指向 `md_device`（2026-12-11 查 `pg_constraint` 实测）。PostgreSQL 手册说
+    「外键使孤儿行 impossible」，那条外键不存在，于是孤儿是合法可能态：只能由
+    `ref_integrity` 检测、由这里校验。**真正的收口不是把读侧写得更聪明**，是给
+    `biz_defect_record.equip_no` 补 `FOREIGN KEY ... NOT VALID`、清完存量再
+    `VALIDATE CONSTRAINT`——DDL 变更，本批未做，记在 docs 缺陷盘点 §9.7。
+
+    失效条件：① `equip_no` 改成小写存储时，`= ANY(%s)` 大小写敏感，这里会把真设备
+    全判成「不在主数据」（表现为 4837 那类行由 ok 变红）；那时要么 SQL 侧改成
+    `upper(equip_no) = ANY(...)`，要么去掉这里的 `upper()`，两边必须同口径；
+    ② 主数据按产线拆表时这条查询只看得到其中一张，要改成按表收集。
     """
     if not values:
         return set()

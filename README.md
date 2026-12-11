@@ -1,5 +1,13 @@
 # 视觉检测设备故障诊断 Agent
 
+> **先看这里** —— 三个入口，按你想要的深度选
+>
+> - **技术清单**：[FDE-diagnosis-agent-technical-guide-20261207.pdf](https://github.com/2471494105/fde-portfolio/releases/download/v1.1.3/FDE-diagnosis-agent-technical-guide-20261207.pdf) —— 58 个技术点分九簇，每条带 `file:line` 与实测数字，30 页。**想知道这项目技术上到底做了什么，先看这份。**
+> - **项目介绍**：[`docs/20261120_项目介绍.pdf`](fde-diagnosis-agent/docs/20261120_项目介绍.pdf) —— 11 页：场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语。
+> - **文档索引**：[`docs/00_文档索引.md`](fde-diagnosis-agent/docs/00_文档索引.md) —— 148 篇里哪篇能信、哪篇只是历史，由 CI 守着三方一致。
+>
+> 想直接跑：见本页《先看一眼》，只装 Python，不连库、不要 key。整包下载：[Release v1.1.3](https://github.com/2471494105/fde-portfolio/releases/tag/v1.1.3)
+
 ![一次真实诊断的轨迹：模型自己决定查什么、查到什么、结论怎么被校验](fde-diagnosis-agent/docs/项目介绍素材/轨迹页.png)
 
 现场工程师说一句「CX-101 误判率有点高，你看怎么回事」，Agent 自己决定查哪些数据、判断根因落在光源、标定还是批次/缺陷类型上，结论里每个带单位的数字都能追到某条工具返回，必要时建一张**待人工确认**的工单草稿。
@@ -182,7 +190,7 @@ powershell -ExecutionPolicy Bypass -File scripts\start.ps1 -Open
 & venv\Scripts\python.exe -m unittest tests.test_guardrails    # 护栏单测，不连库，秒级
 ```
 
-`docs/20261120_项目介绍.pdf` 有 11 页完整拆解：场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语。更深的一版是 Release 页里的 `FDE-diagnosis-agent-technical-guide-20261207.pdf`（30 页，随 v1.1.1 发布），把 58 个技术点按九簇拆开讲，每条带 `file:line` 与实测数字。
+两份 PDF 的入口都在本页最上方：`docs/20261120_项目介绍.pdf`（11 页，场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语）与 `FDE-diagnosis-agent-technical-guide-20261207.pdf`（30 页，58 个技术点按九簇拆开讲，每条带 `file:line` 与实测数字；v1.1.1 首发，v1.1.3 Release 里同样挂着这份）。
 
 ## 已知边界
 

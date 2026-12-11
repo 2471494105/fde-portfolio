@@ -169,6 +169,22 @@ def mut_egress_unregistered_meta(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json"]
 
 
+def mut_baseline_partial(root: Path) -> list[str]:
+    """把基线报告的 `evaluated` 从 27 改成 5——**拿子集冒充全量**。
+
+    这是 F-18 在本项目里的具体坏法，不是假想：`--only=H1` 跑完写出的报告，
+    文件名与手工全量一模一样，只差 `meta.evaluated` 这一个数（`check_readme_numbers`
+    的注释里记着 2026-12-02 两次被它顶掉首页数字）。
+
+    为什么改 `evaluated` 而不是改 `scope`：`scope` 是"声明"，`evaluated` 是"事实"。
+    声明与事实打架时，闸要能自己发现；只改声明（subset）证明的是闸认得那个字符串，
+    改事实证明的是闸真去数了条数。
+    """
+    p = root / "fde-diagnosis-agent" / "eval" / "report_20261204_2241_544e74b.json"
+    _mutate_text(p, r'("evaluated":\s*)27', lambda m: m.group(1) + "5", "基线只跑 5 条")
+    return ["fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json"]
+
+
 def mut_topology_dead_key(root: Path) -> list[str]:
     """把 ROUTE_PLAN 里那条已经删掉的 finalize 死键加回去。
 
@@ -513,6 +529,16 @@ TABLE = [
         "why": "出口 meta 里多一个未登记字段：客户数据进产物是这道闸唯一防的东西",
     },
     {
+        # 只读 README 与一份 json，不连库。变异组把基线报告的 evaluated 改成 5，
+        # 红必须落在"只跑了"那一句上。
+        "name": "baseline_full",
+        "gate": "fde-diagnosis-agent/scripts/check_baseline_full.py",
+        "args": [],
+        "touch": "mut_baseline_partial",
+        "stdout": "只跑了",
+        "why": "拿只跑 5 条的报告当基线：无部署系统里这就是没有金丝雀的意思",
+    },
+    {
         "name": "dual_rulers",
         "gate": "fde-diagnosis-agent/scripts/check_eval.py",
         "args": ["--only", "dual_rulers"],
@@ -784,6 +810,7 @@ _MUTATORS = {
     "mut_coverage_short_reason": mut_coverage_short_reason,
     "mut_lock_out_of_range": mut_lock_out_of_range,
     "mut_egress_unregistered_meta": mut_egress_unregistered_meta,
+    "mut_baseline_partial": mut_baseline_partial,
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,
     "mut_criteria_expect_stat": mut_criteria_expect_stat,

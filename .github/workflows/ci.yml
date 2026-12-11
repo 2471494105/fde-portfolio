@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1796 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1807 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1796 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1807 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -440,6 +440,20 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_egress_fields.py
+
+      # 基线必须跑全（2026-12-12，F-18）。F-18 原写的是「无金丝雀」，但找一个能放量
+      # 的东西找了半天没找到：这个项目没有部署、没有灰度，DOC-145 自己写着
+      # `I6 金丝雀 = 无部署、无灰度`。所以闸落在它唯一有意义的等价物上——
+      # **README 首页那些数字挂在哪份报告上，那份就必须是跑全的**。
+      # 具体坏法有实例：`--only=H1` 跑完写出的报告，文件名与手工全量一模一样，
+      # 只差 meta.evaluated 一个数，2026-12-02 两次顶掉首页数字（见
+      # check_readme_numbers 的注释）。run_eval 已经把 scope 记对了，缺的是没人查。
+      # 只读 README 与一份 json，不连库。反证：把基线 evaluated 改成 5 → 退 1。
+      - name: 基线必须跑全
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_baseline_full.py
 
   # 闸覆盖（2026-12-03 补）：批 B/C/D 把 20 多节并进四个聚合入口，但入口一次
   # 都没进过 CI —— CI 里跑的还是那几个散装薄壳。于是"CI 连续十几轮全绿"与

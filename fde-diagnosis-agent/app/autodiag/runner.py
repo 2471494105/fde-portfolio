@@ -242,18 +242,20 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
 
         # 先把「判据红了」落到一台具体设备：agent 的诊断入口是单台设备，
         # 没设备号它会降级成追问（`app/graph/nodes.py`），整轮等于没诊断。
-        hit = sample.device_of(conn, event)
+        hit, why_not = sample.locate(conn, event)
         if hit:
             device, why = hit
             outcome = agent_diagnose(prompt.to_prompt(event, device, why),
                                      invoke=diagnose)
         else:
             # 落不到设备就不调模型：省一次调用，也免得它反问出一个假结论。
+            # `why_not` 必须原样带出去（K-9）：no_rows 是能力边界，bad_contract
+            # 与 no_match 是缺陷——两者以前都只写成一个 `no_device`，分不开。
             device, why = "", ""
             outcome = DiagOutcome(
                 status=DiagStatus.INSUFFICIENT,
                 headline="事件里的样本行落不到单台设备，没有诊断对象",
-                error="no_device: gov_check_run.details 里没有能 join 出设备号的样本",
+                error=f"no_device: {why_not}",
             )
         # 假绿闸：非 ok 态的 headline 不许写「无异常」（B-06）。
         # 它抛 ValueError 就让它抛——那是代码 bug，不能写进库。

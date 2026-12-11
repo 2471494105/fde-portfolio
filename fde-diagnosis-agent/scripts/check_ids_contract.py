@@ -1,0 +1,122 @@
+"""契约闸：`gov_check_run.details` 里必须能定位到「哪一行」（K-9）。
+
+为什么要这道闸
+-------------
+`no_device` 曾经是个黑盒：判据红了、台账也落了，但 join 不回设备，日志只写
+「没有能 join 出设备号的样本」。查下去发现八条判据各写各的 `ids` 形状——
+裸主键（`4`）、表名冒号（`alarm:3`）、标识井号（`defect_equip#9001`）、
+压根不给 `table`——而读侧只认「两段式表名 + 裸主键」。**取不到与本来没有
+长得一模一样**，于是缺陷被当成了能力边界。
+
+契约（只写在这一个地方，读写两侧都引它）
+------------------------------------
+    details.locate = [{"table": "public.<表>", "pk": "<该表主键的裸文本>"}, ...]
+
+- `table` 必须两段式（库里业务表都在 `public` 下，见 `sample._TABLE_RE` 的注释）；
+- `pk` 不许带判据前缀——前缀是 `details.ids` 的事，它管「跨运行比集合」。
+  一个键两种语义，就是这个缺陷的来源。
+
+为什么不一刀切要求全部判据
+------------------------
+表级判据（`source_schema` / `data_contract` / `source_values` …）本来就不针对
+单行，硬给 `locate` 只会造出一批假主键。所以用 `MUST_HAVE` 白名单**逐批迁移**：
+进了名单就必须一直合规（红），没进名单的打印成黄（不阻断）。
+
+退出码：0 绿（或只有黄）/ 1 红。
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.autodiag import sample  # noqa: E402
+from app.ds import runlog  # noqa: E402
+
+# 已经声明了行级定位、并且据此真的落到了设备的两条（2026-12-11 实测：
+# defect_fields → CX-103、alarm_ack → CX-106）。往这个名单里加判据 = 承认
+# 「它必须能落到行」，加之前先确认它能给出裸主键，否则闸会立刻红。
+MUST_HAVE = ("defect_fields", "alarm_ack")
+
+# 每次只看最近 50 条：契约要管的是「现在还在写的东西」。依据是巡检一轮 8 道
+# 判据 + 扫描 1 条，50 条约等于最近五六轮，足以覆盖全部在跑的 check_id。
+# 失效条件：判据数量增长到 50 条以上时，要改成「每个 check_id 各取最近 1 条」。
+DEFAULT_LIMIT = 50
+
+
+def audit(rows: list[dict], must_have: tuple[str, ...] = MUST_HAVE,
+          strict: bool = False) -> tuple[list[str], list[str]]:
+    """纯函数：只吃台账行，不连库。返回 (红, 黄)。
+
+    **每道判据只看最近一条**。契约管的是「现在还在写的东西」——历史台账写在
+    契约之前（比如 `alarm_ack` 4817 那次，`table` 还是 `biz_alarm`），拿它判红
+    等于要求回填 4700 多行，而回填本身会改写历史。所以窗口只决定「能覆盖到多少
+    道判据」，不决定「判哪几条」。
+    """
+    red: list[str] = []
+    yellow: list[str] = []
+    seen: set[str] = set()
+    for r in rows:
+        cid = str(r.get("check_id") or "")
+        if cid in seen:  # rows 按 run_id 倒序进来，第一次见到就是最新一条
+            continue
+        seen.add(cid)
+        details = r.get("details") or {}
+        cands, undeclared, broken = sample.locate_candidates(details)
+        if broken:
+            red.append(f"{cid}(run {r.get('run_id')}): {broken}")
+            continue
+        if cands:
+            continue
+        if strict or cid in must_have:
+            red.append(f"{cid}(run {r.get('run_id')}): 该有 locate 却没有（{undeclared or '无定位信息'}）")
+        else:
+            yellow.append(cid)
+    return red, sorted(yellow)
+
+
+def fetch(dsn: str, limit: int) -> list[dict]:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT run_id, check_id, details FROM gov_check_run ORDER BY run_id DESC LIMIT %s",
+            (int(limit),),
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="台账 details 的行级定位契约（K-9）")
+    ap.add_argument("--dsn", default=runlog.CLIENT_DSN, help="读哪份台账（默认 fde_client）")
+    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"看最近几条（默认 {DEFAULT_LIMIT}）")
+    ap.add_argument("--strict", action="store_true",
+                    help="未声明也判红——等全部判据迁完之后再开，现在开会一直红")
+    args = ap.parse_args(argv)
+
+    try:
+        rows = fetch(args.dsn, args.limit)
+    except Exception as exc:  # 连不上就是没测成，不是绿
+        print(f"[!] 读不到台账：{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
+    red, yellow = audit(rows, strict=args.strict)
+    print(f"台账最近 {len(rows)} 条，必须声明 locate 的：{', '.join(MUST_HAVE)}")
+    if yellow:
+        print(f"[黄] 未声明 locate（表级判据或还没迁移）：{', '.join(yellow)}")
+    for msg in red:
+        print(f"[fail] {msg}")
+    if red:
+        print(f"\n红 {len(red)} 条：行级定位不合契约。读写两侧都按这一条来，"
+              f"写侧见 `docs/20261204_26_缺陷盘点` 第九节。")
+        return 1
+    print("一致。进了名单的判据都声明了合规的 locate。")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -61,17 +61,126 @@ def _pk_of(conn, schema: str, table: str) -> str | None:
     return cols[0] if len(cols) == 1 else None
 
 
-def _sample_row(conn, schema: str, table: str, ids: list[str]) -> dict | None:
+# locate() 的 reason 取值。用固定字符串而不是异常：调用方要把它写进事件的
+# error 字段，而 error 是给人看的——「no_match」比一句 traceback 有用。
+# 这四个值合起来回答「为什么没落到设备」，也就是 K-9 之前一直答不出的那件事。
+REASON_OK = "ok"
+REASON_NO_RUN_ID = "no_run_id"
+REASON_NO_ROWS = "no_rows"              # 台账没声明行级定位（这类判据只管到表/列）
+REASON_BAD_CONTRACT = "bad_contract"     # 声明了，但 table 不是两段式 / pk 为空
+REASON_NO_MATCH = "no_match"             # 声明了，表里查不到这些主键
+REASON_NO_DEVICE_COL = "no_device_col"   # 行查到了，但行里没有设备列
+
+# 单次回查的行数上限。依据：实测最大 `ids` 是 station_contract 的 362 条，
+# 500 留约 1.4 倍余量；一次诊断只需要**一台**设备，取不回全部也不影响结论正确性。
+# 失效条件：某判据单次红行数长期超过 500（比如把整表判红），要重估这个数。
+_SAMPLE_LIMIT = 500
+
+
+def _sample_rows(conn, schema: str, table: str, ids: list[str]) -> list[dict]:
+    """按主键取回原始行。取不回来就是空列表——不编、不猜。"""
     pk = _pk_of(conn, schema, table)
     if not pk:
-        return None
+        return []
     q = sql.SQL(
-        "SELECT * FROM {tbl} WHERE {pk}::text = ANY(%s) ORDER BY {pk}::text LIMIT 1"
+        "SELECT * FROM {tbl} WHERE {pk}::text = ANY(%s) ORDER BY {pk}::text LIMIT %s"
     ).format(tbl=sql.Identifier(schema, table), pk=sql.Identifier(pk))
     with conn.cursor() as cur:
-        cur.execute(q, (ids,))
-        row = cur.fetchone()
-    return dict(row) if row else None
+        cur.execute(q, (ids, _SAMPLE_LIMIT))
+        return [dict(r) for r in cur.fetchall()]
+
+
+def _device_in(rows: list[dict]) -> tuple[str, str] | None:
+    """从取回的行里找一个通过形状校验的设备号，返回 (列名, 值)。"""
+    for row in rows:
+        for col in _DEVICE_COLS:
+            val = str(row.get(col) or "").strip().upper()
+            if val and _DEVICE_RE.match(val):
+                return col, val
+    return None
+
+
+def locate_candidates(
+    details: dict[str, Any],
+) -> tuple[list[tuple[str, str]], str, str]:
+    """把台账里的定位信息归一成 [(两段式表名, 裸主键), ...]。
+
+    返回 `(候选, 未声明的原因, 契约违约的原因)`——两个原因分开，是因为它们
+    要分开记：「没声明」可能是表级判据的正常态，「违约」一定是缺陷。
+
+    优先 `details.locate`（契约见 `docs/20261204_26_缺陷盘点` 第九节）。没有就退回
+    历史的 `table` + `ids`——**退回时不剥前缀、不猜**：`ids` 里是 `alarm:3` 这种
+    字符串，剥不剥得出主键是另一回事，猜错会去查一行不相干的数据，然后诊断出
+    一台不存在的设备（这条正是 `_DEVICE_COLS` 注释里防的事）。
+    """
+    located = details.get("locate")
+    if isinstance(located, list) and located:
+        out: list[tuple[str, str]] = []
+        bad: list[str] = []
+        for r in located:
+            if not isinstance(r, dict):
+                bad.append("locate 元素不是对象")
+                continue
+            t = str(r.get("table") or "").strip()
+            pk = r.get("pk")
+            if not _TABLE_RE.match(t):
+                bad.append(f"locate.table 不是两段式：{t!r}")
+            elif pk is None or str(pk).strip() == "":
+                bad.append("locate.pk 为空")
+            else:
+                out.append((t, str(pk).strip()))
+        return out, "", ("；".join(bad[:2]) if bad else "")
+
+    table = str(details.get("table") or "").strip()
+    ids = details.get("ids") or []
+    if not table:
+        return [], "台账没有 table", ""
+    if not _TABLE_RE.match(table):
+        return [], "", f"table 不是两段式：{table!r}"
+    return [(table, str(x).strip()) for x in ids if str(x).strip()], "", ""
+
+
+def locate(conn, event: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
+    """从事件对应的巡检台账里定位一台设备，并说明**为什么落不到**。
+
+    返回 `((device_id, 依据说明) | None, reason)`。reason 是上面那组常量之一，
+    调用方要把它原样写进事件的 error——`no_device` 从此不再是一个黑盒：
+    「没声明行级定位」「声明了但格式不合规」「查不到这几行」「行里没设备列」
+    是四件不同的事，处理方式也不同（第一个可能是正常态，后两个一定是缺陷）。
+    """
+    run_id = (event.get("detail") or {}).get("run_id")
+    if not run_id:
+        return None, REASON_NO_RUN_ID
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT details FROM gov_check_run WHERE run_id = %s", (run_id,))
+        hit = cur.fetchone()
+    details = (hit["details"] if isinstance(hit, dict) else (hit[0] if hit else None)) or {}
+
+    cands, undeclared, broken = locate_candidates(details)
+    if not cands:
+        if broken:
+            return None, f"{REASON_BAD_CONTRACT}: {broken}"
+        return None, f"{REASON_NO_ROWS}: {undeclared or '台账没有定位信息'}"
+
+    by_table: dict[str, list[str]] = {}
+    for t, pk in cands:
+        by_table.setdefault(t, []).append(pk)
+
+    saw_row = False
+    for t in sorted(by_table):
+        schema, _, name = t.partition(".")
+        rows = _sample_rows(conn, schema, name, by_table[t])
+        if rows:
+            saw_row = True
+        got = _device_in(rows)
+        if got:
+            col, val = got
+            return (val, f"{t} 的 {len(rows)} 行违规记录之一（如 {col}={val}）"), REASON_OK
+
+    if saw_row:
+        return None, REASON_NO_DEVICE_COL
+    return None, f"{REASON_NO_MATCH}: 查过 {len(by_table)} 张表都没命中"
 
 
 def device_of(conn, event: dict[str, Any]) -> tuple[str, str] | None:
@@ -80,29 +189,7 @@ def device_of(conn, event: dict[str, Any]) -> tuple[str, str] | None:
     返回 `(device_id, 依据说明)`；取不到返回 None（取不到就是取不到，不编）。
 
     依据说明会写进 prompt 与事件 detail，让"这台是哪来的"可追溯。
+    要区分取不到的原因用 `locate()`。
     """
-    run_id = (event.get("detail") or {}).get("run_id")
-    if not run_id:
-        return None
-
-    with conn.cursor() as cur:
-        cur.execute("SELECT details FROM gov_check_run WHERE run_id = %s", (run_id,))
-        hit = cur.fetchone()
-    details = (hit["details"] if isinstance(hit, dict) else (hit[0] if hit else None)) or {}
-    table = str(details.get("table") or "").strip()
-    ids = details.get("ids") or []
-    if not table or not ids or not _TABLE_RE.match(table):
-        return None
-
-    schema, _, name = table.partition(".")
-    row = _sample_row(conn, schema, name, [str(x) for x in ids])
-    if not row:
-        return None
-
-    for col in _DEVICE_COLS:
-        val = str(row.get(col) or "").strip().upper()
-        if val and _DEVICE_RE.match(val):
-            return val, f"{table} 的 {len(ids)} 行违规记录之一（如 {col}={val}）"
-
-    # 行里没有设备列（例如工位归属问题只有 station）：如实返回取不到。
-    return None
+    hit, _ = locate(conn, event)
+    return hit

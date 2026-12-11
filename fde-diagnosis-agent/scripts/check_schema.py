@@ -1512,6 +1512,8 @@ def main_defect_fields(argv: list[str]) -> int:
             "table": table,
             # 行编号入库：中控台按编号比集合，才能说出「新增 1 行、消失 3 行」
             "ids": summary["red_ids"],
+            # 行级定位（K-9）：`ids` 本来就是这张表的裸主键，可以直接当 pk 用。
+            "locate": [{"table": table, "pk": pk} for pk in summary["red_ids"]],
         }
         try:
             run_id = runlog.record(
@@ -2388,6 +2390,9 @@ def judge_alarm_ack(rows: list[dict]) -> dict:
         "cleared_missing": sorted({r["alarm_id"] for r in cleared_missing}),
         "both_missing": sorted(both),
         "red_ids": [f"alarm:{i}" for i in sorted(red)],
+        # 裸主键另存一份（K-9 契约）：`red_ids` 是给「前后两次比集合」用的稳定标识，
+        # 带 `alarm:` 前缀；join 回表要的是裸 `alarm_id`，两者不许混用。
+        "red_pks": [str(i) for i in sorted(red)],
         "red_rows": len(red),
     }
 
@@ -2741,6 +2746,12 @@ def main_alarm_ack(argv: list[str]) -> int:
             "cleared_missing": res["cleared_missing"],
             "both_missing": res["both_missing"],
             "ids": res["red_ids"],
+            # 行级定位（K-9）：表名补到两段式。依据是库里业务表都在 public 下
+            # （见 `app/autodiag/sample.py` 的 `_TABLE_RE` 注释）；已经带 schema 的原样保留。
+            "locate": [
+                {"table": table if "." in table else f"public.{table}", "pk": pk}
+                for pk in res["red_pks"]
+            ],
         }
         try:
             run_id = runlog.record("alarm_ack", status, res["red_rows"], duration_ms,

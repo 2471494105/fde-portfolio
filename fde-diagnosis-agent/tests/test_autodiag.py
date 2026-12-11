@@ -298,11 +298,13 @@ class RunnerTest(unittest.TestCase):
     def _patch_sample(self, value):
         """替掉「样本行 → 设备」那一步：它要真库，单测里不需要。
 
-        value 是 `(device, evidence)` 或 None。
+        value 是 `(device, evidence)` 或 None。落不到设备时要带一个 reason——
+        `runner` 现在把 reason 原样写进 error（K-9），所以这里也得给一个。
         """
-        orig = runner.sample.device_of
-        runner.sample.device_of = lambda conn, ev: value
-        self.addCleanup(lambda: setattr(runner.sample, "device_of", orig))
+        orig = runner.sample.locate
+        reason = runner.sample.REASON_OK if value else runner.sample.REASON_NO_ROWS
+        runner.sample.locate = lambda conn, ev: (value, reason)
+        self.addCleanup(lambda: setattr(runner.sample, "locate", orig))
 
     def test_no_candidate_exits_zero(self):
         conn = FakeConn(rows=[None])
@@ -394,9 +396,10 @@ class LedgerAndEnvTest(unittest.TestCase):
         runner._conn = lambda dsn: conn
         self.addCleanup(lambda: setattr(runner, "_conn", orig_conn))
         # 设备 join 要真库（gov_check_run.details + 样本行），这里给一台假的。
-        orig_sample = runner.sample.device_of
-        runner.sample.device_of = lambda conn, ev: device
-        self.addCleanup(lambda: setattr(runner.sample, "device_of", orig_sample))
+        orig_sample = runner.sample.locate
+        reason = runner.sample.REASON_OK if device else runner.sample.REASON_NO_ROWS
+        runner.sample.locate = lambda conn, ev: (device, reason)
+        self.addCleanup(lambda: setattr(runner.sample, "locate", orig_sample))
         orig_probe = runner.probe.probe
         runner.probe.probe = lambda dsn: EnvReport(
             ok=env_ok, failed=[] if env_ok else ["数据库连不上"])

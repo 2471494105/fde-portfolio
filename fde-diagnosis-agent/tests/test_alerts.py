@@ -37,6 +37,17 @@ def load_raise_alerts(name="raise_alerts_under_test"):
     return ra
 
 
+def silent_only(*args, **kwargs):
+    """`al.silent_events` 现在返回 `{"events", "closes"}`——`:silent` 的关闭也归它了。
+
+    这一层是纯适配壳，不带判断：只关心「报不报」的用例取事件那一半；
+    关心「关不关」的用例（`SilentCloses`）直接调 `al.silent_events` 拿全量。
+    2026-12-11 之前它返回 list，改成 dict 是因为 `#12 alert_sweep:silent` 挂了 12 天：
+    关闭职责原来散在 `plan()` 的循环里，而那个循环有两处 `continue` 把它跳掉了。
+    """
+    return al.silent_events(*args, **kwargs)["events"]
+
+
 def run(n, ids, status="fail"):
     return {"run_id": n, "ran_at": datetime(2026, 11, 26, 23, 0, tzinfo=TZ),
             "status": status, "red_count": len(ids) if ids is not None else n, "ids": ids}
@@ -121,22 +132,22 @@ class Silence(unittest.TestCase):
 
     def test_recent_run_not_silent(self):
         last = {"defect_fields": {"ran_at": self.now - timedelta(hours=2)}}
-        self.assertEqual(al.silent_events(last, self.now, expected=["defect_fields"]), [])
+        self.assertEqual(silent_only(last, self.now, expected=["defect_fields"]), [])
 
     def test_stale_run_is_amber(self):
         last = {"defect_fields": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["defect_fields"])[0]
+        ev = silent_only(last, self.now, expected=["defect_fields"])[0]
         self.assertEqual(ev["severity"], "amber")
         self.assertEqual(ev["dedup_key"], "defect_fields:silent")
         self.assertIn("30 小时", ev["title"])
 
     def test_never_run_counts_as_silent(self):
-        ev = al.silent_events({}, self.now, expected=["defect_fields"])[0]
+        ev = silent_only({}, self.now, expected=["defect_fields"])[0]
         self.assertIn("从没跑过", ev["title"])
 
     def test_bypass_never_run_checks_by_default(self):
         # 从没跑过的判据由调用方显式给 expected；不给就不编事件
-        self.assertEqual(al.silent_events({}, self.now, expected=[]), [])
+        self.assertEqual(silent_only({}, self.now, expected=[]), [])
 
     def test_patrol_has_title_but_no_red_channel(self):
         """回归判据要有中文名，但**不许**从台账推红事件——它的事件由 sink 自己写。"""
@@ -148,7 +159,7 @@ class Silence(unittest.TestCase):
 
     def test_patrol_silent_uses_chinese_title(self):
         last = {"autodiag_patrol": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["autodiag_patrol"])[0]
+        ev = silent_only(last, self.now, expected=["autodiag_patrol"])[0]
         self.assertEqual(ev["dedup_key"], "autodiag_patrol:silent")
         self.assertIn("自动诊断定期回归", ev["title"])
         self.assertNotIn("autodiag_patrol：", ev["title"], "标题不该露出裸 check_id")
@@ -165,14 +176,14 @@ class NoShift(unittest.TestCase):
 
     def test_in_schedule_says_late(self):
         last = {"freshness": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["freshness"],
+        ev = silent_only(last, self.now, expected=["freshness"],
                               scheduled={"freshness"})[0]
         self.assertIn("30 小时没复跑", ev["title"])
         self.assertTrue(ev["detail"]["scheduled"])
 
     def test_not_in_schedule_says_nobody_will_run_it(self):
         last = {"time_alignment": {"ran_at": self.now - timedelta(hours=163)}}
-        ev = al.silent_events(last, self.now, expected=["time_alignment"],
+        ev = silent_only(last, self.now, expected=["time_alignment"],
                               scheduled={"freshness"})[0]
         self.assertIn("不在巡检清单里", ev["title"])
         self.assertNotIn("163 小时", ev["title"],
@@ -182,14 +193,14 @@ class NoShift(unittest.TestCase):
     def test_unknown_schedule_keeps_old_wording(self):
         # 调用方没给清单时不许说「没有班次」——不知道不等于没有
         last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["time_alignment"])[0]
+        ev = silent_only(last, self.now, expected=["time_alignment"])[0]
         self.assertIn("30 小时没复跑", ev["title"])
         self.assertIsNone(ev["detail"]["scheduled"])
 
     def test_no_shift_still_uses_chinese_title(self):
         # 两种说法都必须有中文名，不许露裸 check_id
         last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["time_alignment"],
+        ev = silent_only(last, self.now, expected=["time_alignment"],
                               scheduled=set())[0]
         self.assertIn("跨库时间对齐", ev["title"])
         self.assertNotIn("time_alignment：", ev["title"])
@@ -197,7 +208,7 @@ class NoShift(unittest.TestCase):
     def test_on_demand_is_not_reported_as_unmanned(self):
         """按需触发 vs 没班次：说反了会让人去查定时器，或者以为它坏了。"""
         last = {"autodiag": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["autodiag"],
+        ev = silent_only(last, self.now, expected=["autodiag"],
                               scheduled={"freshness"},
                               on_demand={"autodiag"})[0]
         self.assertIn("按需触发", ev["title"])
@@ -206,7 +217,7 @@ class NoShift(unittest.TestCase):
 
     def test_unmanned_mode_is_explicit(self):
         last = {"time_alignment": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = al.silent_events(last, self.now, expected=["time_alignment"],
+        ev = silent_only(last, self.now, expected=["time_alignment"],
                               scheduled={"freshness"})[0]
         self.assertEqual(ev["detail"]["schedule_mode"], "unmanned")
 
@@ -228,7 +239,7 @@ class SilentEdgeCases(unittest.TestCase):
         所以这不是防御性编程，是同一个坑的另一个入口。
         """
         last = {"freshness": {"ran_at": self.now + timedelta(hours=3)}}
-        ev = al.silent_events(last, self.now, expected=["freshness"],
+        ev = silent_only(last, self.now, expected=["freshness"],
                               scheduled={"freshness"})
         self.assertEqual(len(ev), 1, "未来时间戳被当成刚跑过——静默告警永久失效")
         self.assertIn("时钟或时区不对", ev[0]["title"])
@@ -238,10 +249,10 @@ class SilentEdgeCases(unittest.TestCase):
 
     def test_zero_hours_is_fresh_and_threshold_is_inclusive_of_lateness(self):
         """0 小时不报，正好到阈值要报：边界写成 `<=` 会让「刚好 24 小时」漏一次。"""
-        fresh = al.silent_events({"freshness": {"ran_at": self.now}}, self.now,
+        fresh = silent_only({"freshness": {"ran_at": self.now}}, self.now,
                                  expected=["freshness"], scheduled={"freshness"})
         self.assertEqual(fresh, [])
-        edge = al.silent_events({"freshness": {"ran_at": self.now - timedelta(hours=24)}},
+        edge = silent_only({"freshness": {"ran_at": self.now - timedelta(hours=24)}},
                                 self.now, expected=["freshness"], scheduled={"freshness"})
         self.assertEqual(len(edge), 1)
 
@@ -254,7 +265,7 @@ class SilentEdgeCases(unittest.TestCase):
         ]
         for check_id, sched, demand, want_mode, want_title in cases:
             with self.subTest(check_id=check_id):
-                ev = al.silent_events(
+                ev = silent_only(
                     {check_id: {"ran_at": self.now - timedelta(hours=30)}},
                     self.now, expected=[check_id], scheduled=sched, on_demand=demand)[0]
                 self.assertEqual(ev["detail"]["schedule_mode"], want_mode)
@@ -262,11 +273,11 @@ class SilentEdgeCases(unittest.TestCase):
 
     def test_empty_expected_does_not_crash(self):
         """台账为空时一条都不报——但那是调用方的事，这里只保证不崩、不编事件。"""
-        self.assertEqual(al.silent_events({}, self.now, expected=[]), [])
+        self.assertEqual(silent_only({}, self.now, expected=[]), [])
 
     def test_never_ran_still_needs_a_schedule_answer(self):
         """从没跑过 + 给了清单：说「从没跑过」，但仍要带 schedule_mode。"""
-        ev = al.silent_events({}, self.now, expected=["data_health"],
+        ev = silent_only({}, self.now, expected=["data_health"],
                               scheduled={"freshness"})[0]
         self.assertIn("不在巡检清单里", ev["title"],
                       "没有班次时「从没跑过」会让人以为等一等就会跑")
@@ -747,6 +758,65 @@ class ManualClose(unittest.TestCase):
     def test_silent_is_not_a_diagnosis_target(self):
         self.assertEqual(al.close_targets("defect_fields:silent"),
                          ["defect_fields:silent"])
+
+
+class SilentCloses(unittest.TestCase):
+    """`:silent` 谁关：2026-12-11 从 `plan_transition` 挪到 `silent_events`。
+
+    挪之前 `#12 alert_sweep:silent` 挂了 12 天——`seen_count` 冻在 1，而那条判据
+    每小时都在跑（台账 25 分钟前刚有一行 `status=ok`）。原因是 `plan()` 为了跳过
+    `alert_sweep` 自指的 `:red` 整条 `continue`，把 `:silent` 的关闭一起跳掉了。
+    **假红和假绿一样：事件与实况脱节。**
+
+    为什么归 `silent_events`：只有它知道「这道判据在跑」——那件事的定义就是
+    `0 <= hours < threshold` 那一行。`plan_transition` 一个判据一个判据地看，
+    看不见别的判据跑没跑。
+    """
+
+    now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
+
+    def _closes(self, last_runs, **kw):
+        return [c["dedup_key"] for c in al.silent_events(last_runs, self.now, **kw)["closes"]]
+
+    def test_a_recent_run_closes_its_silent(self):
+        out = al.silent_events({"defect_fields": {"ran_at": self.now - timedelta(hours=1)}},
+                               self.now, expected=["defect_fields"])
+        self.assertEqual(out["events"], [], "刚跑过不该报静默")
+        self.assertEqual([c["dedup_key"] for c in out["closes"]], ["defect_fields:silent"])
+        self.assertIn("1.0 小时前", out["closes"][0]["reason"],
+                      "理由里要写证据，不能只说「已恢复」")
+
+    def test_alert_sweep_closing_is_not_skipped(self):
+        """#12 的直接闸：哨兵每小时都在跑，它的 `:silent` 必须能被关掉。"""
+        self.assertIn(
+            "alert_sweep:silent",
+            self._closes({"alert_sweep": {"ran_at": self.now - timedelta(minutes=25)}},
+                         expected=["alert_sweep"], scheduled=["alert_sweep"]))
+
+    def test_never_run_produces_no_close(self):
+        """没有本轮记录，就没有「它跑通了」的证据——不许据此关单。"""
+        out = al.silent_events({}, self.now, expected=["defect_fields"])
+        self.assertEqual(out["closes"], [])
+        self.assertEqual(len(out["events"]), 1)
+
+    def test_unmanned_check_is_never_auto_closed(self):
+        """没班次的判据等多久都不会绿；关掉它等于替它撒谎（#15 那条不能这样「变好」）。"""
+        self.assertEqual(self._closes({}, expected=["time_alignment"],
+                                      scheduled=["defect_fields"]), [])
+
+    def test_future_timestamp_does_not_close(self):
+        """记录在未来不是「刚跑过」——它连「跑过」都算不上。"""
+        self.assertEqual(self._closes({"defect_fields": {"ran_at": self.now + timedelta(hours=3)}},
+                                      expected=["defect_fields"]), [])
+
+    def test_plan_closes_alert_sweep_silent_when_it_just_ran(self):
+        """同一条走 `plan()` 的真实路径：两处 `continue` 都不许再吃掉这个关闭。"""
+        ra = load_raise_alerts("raise_alerts_plan_silent")
+        rows = [{"check_id": "alert_sweep", "run_id": 1,
+                 "ran_at": self.now - timedelta(minutes=20),
+                 "status": "ok", "red_count": 0, "details": {}}]
+        _events, closes, _summary = ra.plan(rows, [], self.now)
+        self.assertIn("alert_sweep:silent", [c["dedup_key"] for c in closes])
 
 
 class RedeliveryPolicy(unittest.TestCase):

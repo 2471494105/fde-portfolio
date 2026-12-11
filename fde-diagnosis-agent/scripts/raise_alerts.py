@@ -224,9 +224,16 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
     expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS))
     # 剩下的两种说法靠 scheduled/on_demand 传下去：在清单里是「迟到了」，
     # 不在清单里是「没有班次」——后者等多久都不会绿（time_alignment 挂在页面上 163 小时那次）。
-    events.extend(al.silent_events(last, now, expected=expected,
-                                   scheduled=SCHEDULED_CHECK_IDS,
-                                   on_demand=ON_DEMAND_CHECK_IDS))
+    #
+    # 它同时负责关 `:silent`（2026-12-11）：一场判据在跑，就是「静默不成立」的全部证据。
+    # 这个判断必须留在这里——上面那个按 check_id 循环有两处 `continue`（`alert_sweep`
+    # 自指的 `:red`、外部自检），它们跳过的是整条 `plan_transition`，曾经把
+    # `:silent` 的关闭一起跳掉，`#12 alert_sweep:silent` 因此挂了 12 天。
+    silent = al.silent_events(last, now, expected=expected,
+                              scheduled=SCHEDULED_CHECK_IDS,
+                              on_demand=ON_DEMAND_CHECK_IDS)
+    events.extend(silent["events"])
+    closes.extend(silent["closes"])
     events.extend(al.overdue_events(orders, now.date()))
 
     # 同一个 dedup_key 一次只能出一条，去重放在最后一道

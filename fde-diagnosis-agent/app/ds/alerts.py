@@ -193,6 +193,11 @@ def plan_transition(
 ) -> dict[str, list[dict]]:
     """对比同一道判据的相邻两次运行，产出「要开的事件」和「要关的事件」。
 
+    **它关的只有 `:red` 和 `:self_error`。`:silent` 的关闭不在这里**（2026-12-11 挪走）：
+    这里一个判据一个判据地看，看不见别的判据跑没跑，而「这道判据在跑」正是
+    `silent_events` 里 `0 <= hours < threshold` 那行的定义。职责留在两处的结果是
+    调用方两个 `continue` 把 `:silent` 的关闭一起跳掉了（`#12` 挂了 12 天）。
+
     prev / cur 形状：{"run_id": int, "ran_at": str|datetime, "status": str,
                       "red_count": int, "ids": [..]}
     prev 为 None 表示首次运行：有红就是新事件，但要标 first=true，
@@ -214,7 +219,6 @@ def plan_transition(
     first = prev is None or not comparable
 
     key_red = f"{check_id}:red"
-    key_silent = f"{check_id}:silent"
 
     if cur.get("status") == "error":
         events.append(
@@ -268,11 +272,9 @@ def plan_transition(
             "notify": bool(first or grew or downgraded),
         }
         events.append(event)
-        closes.append({"dedup_key": key_silent, "reason": "判据已恢复运行"})
     else:
         if prev_n > 0:
             closes.append({"dedup_key": key_red, "reason": "复跑归零（0 行违约，未经人工声明）"})
-        closes.append({"dedup_key": key_silent, "reason": "判据在跑"})
 
     # 走到这里说明这一轮**它正常跑完了**（`status='error'` 上面已 return）。
     # 若上一轮崩过，`:self_error` 必须在这里关掉：原先**没有任何地方关它**——
@@ -297,8 +299,17 @@ def silent_events(
     owners: dict[str, str] | None = None,
     scheduled: Iterable[str] | None = None,
     on_demand: Iterable[str] | None = None,
-) -> list[dict]:
+) -> dict:
     """超过阈值没跑的判据：一类单独的事件。没登记过运行记录的判据也算静默。
+
+    **返回 `{"events": [...], "closes": [...]}`，不是事件清单**（2026-12-11 改）。
+    `:silent` 的关闭从 `plan_transition` 挪到这里，因为只有这里知道「这道判据在跑」
+    ——那件事的定义就是下面那行 `0 <= hours < threshold`。`plan_transition` 一个
+    判据一个判据地看，它看不见别的判据跑没跑，于是「谁来关 `:silent`」只能散在
+    调用方的循环里，而那个循环有两处 `continue`（`alert_sweep` 自指的 `:red`、
+    外部自检），两处都把 `:silent` 的关闭一起跳掉了。
+    代价是 `#12 alert_sweep:silent` 挂了 12 天：判据每小时都在跑，页面说它没跑，
+    `seen_count` 冻在 1。**假红与假绿同源——事件和实况脱了节。**
 
     `scheduled` / `on_demand` 来自 `app.ds.coverage`，把静默拆成三句话——
     这是三件不同的事，压成一句就会让人一直等：
@@ -317,6 +328,7 @@ def silent_events(
     sched: set[str] | None = None if scheduled is None else set(scheduled)
     demand: set[str] = set(on_demand or ())
     out: list[dict] = []
+    closes: list[dict] = []
 
     def _mode_of(check_id: str) -> str | None:
         """三态：scheduled / on_demand / unmanned；None = 调用方没给清单，不是「没班次」。"""
@@ -341,6 +353,12 @@ def silent_events(
         # 这不是假想分支：`time_alignment` 这条判据本身就是为「两边记的不是同一时刻」立的。
         # 失效条件：`now` 改成按库时间取（不再用进程时钟）时，这条可以降级成断言。
         if hours is not None and 0 <= hours < threshold_hours:
+            # 这一轮它跑过——「判据在跑」这条事实本身就是关闭证据，不必再等人点。
+            # 挪到这里之前，这句话是 `continue`：既不出事件、也不关旧事件，于是
+            # 一条真红恢复之后没人关，永远挂在页面上。
+            # 与 `time_alignment` 那种「没有班次」分开：那种等多久都不会绿，不关。
+            closes.append({"dedup_key": f"{check_id}:silent",
+                           "reason": f"判据在跑（{hours:.1f} 小时前刚跑过）"})
             continue
         base = TITLES.get(check_id, check_id)
         mode = _mode_of(check_id)
@@ -376,7 +394,7 @@ def silent_events(
                 "notify": True,
             }
         )
-    return out
+    return {"events": out, "closes": closes}
 
 
 def overdue_events(orders: list[dict], today: date, *, owners: dict[str, str] | None = None) -> list[dict]:

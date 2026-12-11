@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app.autodiag import prompt, runner, sink, source
+from app.autodiag import patrol, prompt, runner, sink, source
 from app.ds import alerts as al
 from app.autodiag.diagnose import agent_diagnose
 from app.autodiag.probe import EnvReport
@@ -591,6 +591,59 @@ class CascadePrefixTest(unittest.TestCase):
     def test_does_not_double_prefix(self):
         closes = [{"dedup_key": "autodiag:station_contract:red", "reason": "x"}]
         self.assertEqual(al.cascade_keys(closes), [])
+
+
+class PatrolExpectTest(unittest.TestCase):
+    """回归模式按题面声明的 `expect` 判，不按「有没有给出结论」判。
+
+    起因是首跑把 I4（题面自己标着「信息不全」）判成红、`verdict=model`：
+    模型追问「还缺一个设备编号」是正确行为，被判成「答不出」，
+    和当初「把环境没起记成模型退化」是同一类错。
+    """
+
+    def _item(self, status, usable):
+        return {"id": "X", "status": status, "usable": usable}
+
+    def test_clarify_passes_on_clarification(self):
+        it = self._item(DiagStatus.INSUFFICIENT.value, False)
+        self.assertTrue(runner.patrol_passed(it, patrol.EXPECT_CLARIFY))
+
+    def test_clarify_fails_on_conclusion(self):
+        """该追问的题硬给了结论——猜对了也不记功，回归看规则有没有守住。"""
+        it = self._item(DiagStatus.OK.value, True)
+        self.assertFalse(runner.patrol_passed(it, patrol.EXPECT_CLARIFY))
+
+    def test_diagnose_fails_on_clarification(self):
+        it = self._item(DiagStatus.INSUFFICIENT.value, False)
+        self.assertFalse(runner.patrol_passed(it, patrol.EXPECT_DIAGNOSE))
+
+    def test_diagnose_passes_on_usable(self):
+        it = self._item(DiagStatus.OK.value, True)
+        self.assertTrue(runner.patrol_passed(it, patrol.EXPECT_DIAGNOSE))
+
+    def test_load_refuses_missing_expect(self):
+        """缺字段不许静默当 diagnose——那等于把一条考核项变成免检项。"""
+        with TemporaryDirectory() as d:
+            p = Path(d) / "prompts.json"
+            p.write_text('{"prompts": [{"id": "H1", "input": "x"}]}', encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                patrol.load(p)
+            self.assertIn("H1", str(ctx.exception))
+
+    def test_load_refuses_unknown_expect(self):
+        with TemporaryDirectory() as d:
+            p = Path(d) / "prompts.json"
+            p.write_text('{"prompts": [{"id": "H1", "input": "x", "expect": "maybe"}]}',
+                         encoding="utf-8")
+            with self.assertRaises(ValueError):
+                patrol.load(p)
+
+    def test_real_pool_is_declared(self):
+        """真题面池每一条都声明了，且 clarify 只有题面里没有具体设备的那 5 条。"""
+        prompts = patrol.load()
+        got = {p["id"] for p in prompts if p["expect"] == patrol.EXPECT_CLARIFY}
+        self.assertEqual(got, {"I1", "I4", "I7", "M2", "W4"})
+        self.assertTrue(all(p["expect"] in patrol.EXPECTED for p in prompts))
 
 
 if __name__ == "__main__":

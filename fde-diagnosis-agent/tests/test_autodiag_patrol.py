@@ -19,12 +19,13 @@ from tests.test_autodiag import FakeConn
 OK_TEXT = "根因是标定漂移，光源已到末期，先换灯再复标。"
 
 
-def _prompts_file(tmp: Path, n: int = 3) -> Path:
+def _prompts_file(tmp: Path, n: int = 3, expect: str = "diagnose") -> Path:
+    """造一份题面夹具。`expect` 是必填项——不填 `load()` 会拒读（那是有意的）。"""
     p = tmp / "p.json"
     p.write_text(json.dumps({
         "n": n,
         "prompts": [{"id": f"X{i}", "input": f"问题 {i}", "source": "eval_case",
-                     "kind": "eval_case"} for i in range(n)],
+                     "kind": "eval_case", "expect": expect} for i in range(n)],
     }, ensure_ascii=False), encoding="utf-8")
     return p
 
@@ -124,6 +125,28 @@ class PatrolRunTest(unittest.TestCase):
         self.assertEqual(calls, [], "dry-run 不许记账")
         self.assertEqual(conn.rolled, 1)
         self.assertEqual(conn.committed, 0)
+
+    def test_clarify_prompt_asking_back_is_not_red(self):
+        """端到端：同一次运行里，clarify 题追问算过、diagnose 题追问算红。
+
+        这是 E-1 的回归钉子——纯函数测过了，还得证明 `runner` 真的用的是
+        `passed` 而不是 `usable`（改错了纯函数测试照样绿）。
+        """
+        p = self.dir / "mixed.json"
+        p.write_text(json.dumps({"n": 2, "prompts": [
+            {"id": "I1", "input": "线体误判率突然飙升", "expect": "clarify"},
+            {"id": "I2", "input": "CX-101 有点问题，你查一下", "expect": "diagnose"},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        rep, conn, _ = self._run([None, {"alert_id": 9}],
+                                 lambda msg: {"final_text": "还缺一个设备编号，请补充"},
+                                 prompts=p)
+        items = {i["id"]: i for i in rep.extra["patrol_items"]}
+        self.assertTrue(items["I1"]["passed"], "clarify 题的追问必须算过")
+        self.assertFalse(items["I2"]["passed"], "diagnose 题的追问必须算红")
+        self.assertEqual(rep.red_count, 1)
+        self.assertEqual(rep.exit_code, 1)
+        insert = [c for c in conn.calls if "INSERT INTO gov_alert" in c[0]]
+        self.assertEqual(insert[0][1][3], "red")
 
     def test_empty_pool_is_no_work_not_bug(self):
         empty = self.dir / "empty.json"

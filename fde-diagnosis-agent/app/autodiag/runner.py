@@ -364,6 +364,20 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
             pass
 
 
+def patrol_passed(item: dict, expect: str) -> bool:
+    """这条题算不算过。`expect` 是题面声明的事实，不是模型的成绩。
+
+    - `diagnose`：要 usable，也就是模型真给了能用的结论。
+    - `clarify`：题面里没有一台具体设备，**只有追问算过**。硬给结论算红——
+      猜对了也不记功，回归看的是规则守没守住，不是有没有蒙对。
+
+    纯函数，不读库、不看时间，便于单测钉住两种取值的行为。
+    """
+    if expect == patrol.EXPECT_CLARIFY:
+        return item["status"] == DiagStatus.INSUFFICIENT.value
+    return bool(item["usable"])
+
+
 def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
                        env_probe, limit: int, prompts_path,
                        shadow_mode: bool = False) -> RunReport:
@@ -424,21 +438,25 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
         for p in batch:
             o = agent_diagnose(p["input"], invoke=diagnose)
             assert_not_false_green(o)
-            items.append({
+            item = {
                 "id": p["id"],
+                "expect": p["expect"],
                 "status": o.status.value,
                 "usable": o.usable,
                 "headline": o.headline[:HEADLINE_MAX],
                 "elapsed_s": round(o.elapsed_s, 1),
                 "error": o.error,
-            })
+            }
+            item["passed"] = patrol_passed(item, p["expect"])
+            items.append(item)
 
-        bad = [i for i in items if not i["usable"]]
+        # 红 = 没达题面声明的预期。不是「没给出结论」——追问在 clarify 题上是通过。
+        bad = [i for i in items if not i["passed"]]
         n = len(items)
         outcome = DiagOutcome(
             status=DiagStatus.OK if not bad else DiagStatus.ERROR,
-            headline=(f"{n} 条全部给出结论" if not bad
-                      else f"{n} 条里 {len(bad)} 条没给出结论")[:HEADLINE_MAX],
+            headline=(f"{n} 条全部达到预期" if not bad
+                      else f"{n} 条里 {len(bad)} 条未达预期")[:HEADLINE_MAX],
             elapsed_s=time.perf_counter() - t0,
         )
         result = DiagResult(
@@ -449,8 +467,8 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
             outcome=outcome,
         )
 
-        # 红/黄由「本轮有没有没给出结论的」定，不用 `DiagResult.severity`：
-        # 那套是「单条结论能不能用」，在回归模式下会把全绿也判成红。
+        # 红/黄由「本轮有没有未达预期的」定，不用 `DiagResult.severity`：
+        # 那套是「单条结论能不能用」，在回归模式下会把 clarify 题的追问判成红。
         alert_id, is_new = sink.write(conn, result, now,
                                       severity="red" if bad else "amber")
         if dry_run:
@@ -462,8 +480,8 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
             exit_code=ExitCode.NEEDS_HUMAN if bad else ExitCode.OK,
             verdict="model" if bad else "ok",
             result=result, alert_id=alert_id, is_new=is_new,
-            note=(f"定期回归 {n} 条：{len(bad)} 条没给出结论"
-                  if bad else f"定期回归 {n} 条：全部给出结论"),
+            note=(f"定期回归 {n} 条：{len(bad)} 条未达预期"
+                  if bad else f"定期回归 {n} 条：全部达到预期"),
             extra={"patrol_bad": len(bad), "patrol_items": items,
                    "shadow": ({"age_h": None if sh.age_h is None else round(sh.age_h, 2),
                                "stale": sh.stale, "banner": stale}

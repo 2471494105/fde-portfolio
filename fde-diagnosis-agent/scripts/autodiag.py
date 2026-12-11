@@ -84,8 +84,11 @@ def main(argv: list[str]) -> int:
         print(f"  影子库：{sh.get('banner') or '未记录同步时间'}"
               + ("  ← 过期，数字不代表现在" if sh.get("stale") else ""))
     for it in rep.extra.get("patrol_items", []):
-        mark = "ok " if it["usable"] else "红 "
-        print(f"  {mark}{it['id']:>3} · {it['status']:<12} {it['elapsed_s']:>5.1f}s · {it['headline']}")
+        # 过不过看 passed（题面声明的 expect），不看 usable：
+        # 「信息不全」的题追问是通过，标成红会让人去修模型，而模型是对的。
+        mark = "ok " if it.get("passed", it["usable"]) else "红 "
+        tag = {"clarify": " 追问", "diagnose": ""}.get(it.get("expect", ""), "")
+        print(f"  {mark}{it['id']:>3} · {it['status']:<12} {it['elapsed_s']:>5.1f}s{tag} · {it['headline']}")
         if it["error"]:
             last = it["error"].splitlines()[-1] if it["error"].splitlines() else it["error"]
             print(f"           {last}")

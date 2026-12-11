@@ -16,6 +16,16 @@
 ----------
 `eval/autodiag_prompts.json`——`trajectories.py` 的逐字副本，由
 `tests/test_autodiag_prompts.py` 守漂移。这里只读，不改、不补、不猜。
+
+每条题面都要自报 `expect`（该给结论还是该追问）
+------------------------------------------------
+最初回归模式只问「模型有没有给出结论」，于是「信息不全」的题——模型按规则
+追问「还缺一个设备编号」——被判成没结论，`verdict` 记成 `model`。
+这和「把环境没起记成模型退化」是同一类错：**把规则起作用记成模型不行**。
+
+`expect` 由题面作者按题面事实声明（有没有点名一台设备），不是猜模型会怎么答。
+缺字段或取值不在白名单就抛，不默认成 `diagnose`——静默默认等于把一条考核项
+变成了免检项，且没人会发现。
 """
 
 from __future__ import annotations
@@ -43,12 +53,25 @@ PATROL_KEY = "patrol"
 # 否则同一小时内反复跑的是同一批。
 SLOT_SECONDS = 3600
 
+# 期望答案形态。只有两种取值，因为「这条题该不该追问」是个二选一的事实判断，
+# 不是评分维度；也不设「都行」——都行等于没标。
+EXPECT_DIAGNOSE = "diagnose"
+EXPECT_CLARIFY = "clarify"
+EXPECTED = (EXPECT_DIAGNOSE, EXPECT_CLARIFY)
+
 
 def load(path: str | Path | None = None) -> list[dict]:
-    """读题面池。读不了就抛——让 `runner` 记成 bug，不装作"没有题可跑"。"""
+    """读题面池。读不了就抛——让 `runner` 记成 bug，不装作"没有题可跑"。
+
+    `expect` 一并校验：缺字段或不在 `EXPECTED` 里就抛，**不默认成 diagnose**。
+    """
     p = Path(path) if path else DEFAULT_PROMPTS
     doc = json.loads(p.read_text(encoding="utf-8"))
-    return list(doc.get("prompts") or [])
+    prompts = list(doc.get("prompts") or [])
+    bad = [str(x.get("id", "?")) for x in prompts if x.get("expect") not in EXPECTED]
+    if bad:
+        raise ValueError(f"题面缺 expect 或取值不在 {EXPECTED}：{bad}")
+    return prompts
 
 
 def take(prompts: list[dict], limit: int, now) -> list[dict]:

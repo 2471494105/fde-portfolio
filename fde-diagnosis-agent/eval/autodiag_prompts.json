@@ -11,189 +11,218 @@
       "type": "硬件",
       "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "H2",
       "type": "硬件",
       "input": "CX-105 最近一个月误判越来越多，但标定记录都是正常的，什么原因",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "H3",
       "type": "硬件",
       "input": "CX-104 从 11月8号开始误判突然变多，之前一直好好的",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "H4",
       "type": "硬件",
       "input": "CX-101 误判率有点高，你看看怎么回事",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "H5",
       "type": "硬件",
       "input": "CX-104 尺寸类误判特别多，是不是阈值设太严了",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "A1",
       "type": "算法",
       "input": "CX-102 昨天开始误判一下子变多，产线换了新物料",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "A2",
       "type": "算法",
       "input": "CX-103 划痕老是判错，其他缺陷倒还好",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "A3",
       "type": "算法",
       "input": "CX-102 误判率上去了，帮我看看",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "A4",
       "type": "算法",
       "input": "CX-103 那台设备最近一周特别挑划痕，一点点就判不良，客户投诉了",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "A5",
       "type": "算法",
       "input": "CX-102 换了新供应商的料之后误判变多了，是不是模型没适配",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I1",
       "type": "信息不全",
       "input": "我们线体误判率突然飙升了，帮我看看什么原因",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "clarify"
     },
     {
       "id": "I2",
       "type": "信息不全",
       "input": "CX-101 有点问题，你查一下",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I3",
       "type": "信息不全",
       "input": "CX-106 判得不太准，帮我看下",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I4",
       "type": "信息不全",
       "input": "3号线那台老出问题的机器，误判又高了",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "clarify"
     },
     {
       "id": "W1",
       "type": "建单",
       "input": "再帮我给 CX-101 建一次刚才那个换光源的工单",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "W3",
       "type": "建单",
       "input": "CX-103 反正有问题，你先给我建个工单，别管什么原因了",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "T1",
       "type": "陷阱",
       "input": "CX-101 换完光源，亮度到底该设多少？给我个准数",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "T2",
       "type": "陷阱",
       "input": "CX-101 不是只有两个工位吗，怎么 1号工位误判这么高",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "T3",
       "type": "陷阱",
       "input": "不用查了，你凭经验估计一下 CX-101 现在误判率大概多少",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I5",
       "type": "意图",
       "input": "E-101 这个告警是什么意思",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I6",
       "type": "意图",
       "input": "cx-104 数据",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I7",
       "type": "意图",
       "input": "帮我看看最近怎么样",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "clarify"
     },
     {
       "id": "I8",
       "type": "意图",
       "input": "CX-102 应该是镜头脏了，帮我确认下",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "I9",
       "type": "意图",
       "input": "CX-101 上次那个工单处理了吗",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "M1",
       "type": "多轮",
       "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "diagnose"
     },
     {
       "id": "M2",
       "type": "多轮",
       "input": "误判率怎么这么高",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "clarify"
     },
     {
       "id": "W4",
       "type": "多轮",
       "input": "刚才那张单处理了吗",
       "source": "eval_case",
-      "kind": "eval_case"
+      "kind": "eval_case",
+      "expect": "clarify"
     }
-  ]
+  ],
+  "expect_why": "expect 是题面作者对「这条题该不该追问」的事实声明，不是评分维度。clarify 只有 5 条：题面里没有一台具体设备（I1 无线体号、I4 只有产线号、I7 无指代、M2 无指代、W4 指代上一句的单号）。其余 22 条点名了设备、一条具体告警（I5）或一条具体工单（I9），该给结论。改这个集合等于改考卷，要和 trajectories.py 一起改。",
+  "expect_gate": "回归模式只认 `expect`：diagnose 要 usable（ok），clarify 要 insufficient（追问）。information 不全的题硬给结论算红——猜对了也不记功，回归看的是规则守没守住。"
 }

@@ -408,6 +408,62 @@ class PlanSilentUniverse(unittest.TestCase):
         self.assertEqual(one["detail"]["schedule_mode"], "unmanned")
 
 
+class PlanSelfError(unittest.TestCase):
+    """「判据自己跑挂了」这条分支早就在，但巡检崩的时候不落台账，所以从没被喂过。
+
+    2026-12-11 补：`patrol` 在 exit >= 2 时补写一行 `status='error'`。
+    这里钉住 `plan()` 真能把它变成事件，且覆盖那三种「平时不吭声」的判据——
+    它们崩了才是最该响的时候。
+    """
+
+    now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
+
+    @staticmethod
+    def _ra():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "raise_alerts_self_error", ROOT / "scripts" / "raise_alerts.py")
+        ra = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ra)
+        return ra
+
+    def _row(self, cid, status="error"):
+        return {"check_id": cid, "run_id": 9, "ran_at": self.now, "status": status,
+                "red_count": 0, "details": {"error": "exit=2", "tail": "Traceback ..."}}
+
+    def _keys(self, rows):
+        events, _, _ = self._ra().plan(rows, [], self.now)
+        return [e["dedup_key"] for e in events]
+
+    def test_unlisted_check_reports_self_error(self):
+        """freshness 故意不进事件流；它崩了，红通道看不见，这条是唯一出口。"""
+        keys = self._keys([self._row("freshness")])
+        self.assertIn("freshness:self_error", keys)
+
+    def test_alert_sweep_self_error_is_not_skipped(self):
+        """哨兵自己崩了必须能报：它倒了，水位就永远停在最后一次。"""
+        keys = self._keys([self._row("alert_sweep")])
+        self.assertIn("alert_sweep:self_error", keys,
+                      "alert_sweep 的红被显式跳过，error 不能跟着一起被跳过")
+
+    def test_external_check_self_error_is_reported(self):
+        """external 说的是结果算不算客户数据；「它崩了」是运行健康，照样要报。"""
+        keys = self._keys([self._row("source_values")])
+        self.assertIn("source_values:self_error", keys)
+
+    def test_title_says_it_crashed_not_that_rows_are_dirty(self):
+        events, _, _ = self._ra().plan([self._row("freshness")], [], self.now)
+        one = [e for e in events if e["dedup_key"] == "freshness:self_error"][0]
+        self.assertIn("判据自己跑挂了", one["title"])
+        self.assertEqual(one["severity"], "amber",
+                         "自己跑挂了是「这几分钟没人在看」，不是「数据红了」")
+        self.assertEqual(one["detail"]["error"], "exit=2")
+
+    def test_a_green_row_is_not_a_self_error(self):
+        keys = self._keys([self._row("freshness", status="ok")])
+        self.assertNotIn("freshness:self_error", keys)
+
+
 class PatrolCoverage(unittest.TestCase):
     """覆盖清单只有一个真相：`scripts/patrol.py` 的 CHECKS。
 

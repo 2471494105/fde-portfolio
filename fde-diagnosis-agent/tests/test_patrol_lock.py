@@ -60,5 +60,41 @@ class LockCoversWorstCase(unittest.TestCase):
         self.assertGreater(worst, 900, "如果这条不成立，说明 CHECKS 大幅缩水，公式要重新算")
 
 
+class PatrolRecordsCrash(unittest.TestCase):
+    """判据崩了必须落一行 error 台账：崩和迟到是两件事。
+
+    `plan_transition` 的 `status == 'error'` 分支早就在（标题「判据自己跑挂了」），
+    但巡检崩的时候什么都不写，那条分支从来没被喂过数据——页面上只能等 24 小时后
+    看到一句「N 小时没复跑」，而那句话会被读成「还没轮到」。
+    """
+
+    def setUp(self):
+        self.mod = _load_patrol()
+
+    def test_writes_one_error_row_per_check_id(self):
+        from unittest import mock
+
+        with mock.patch("app.ds.runlog.record") as rec:
+            self.mod._record_crash(["data_contract", "source_values"], 2, 1.5, "boom")
+        self.assertEqual(rec.call_count, 2, "一个脚本产两个 check_id，两个都得记")
+        self.assertEqual([c.args[0] for c in rec.call_args_list],
+                         ["data_contract", "source_values"])
+        for c in rec.call_args_list:
+            self.assertEqual(c.args[1], "error")
+            self.assertEqual(c.args[2], 0, "崩了没有红数：0 不能被读成「绿」")
+        details = rec.call_args_list[0].kwargs["details"]
+        self.assertEqual(details["error"], "exit=2")
+        self.assertIn("boom", details["tail"])
+
+    def test_database_down_does_not_raise_and_does_not_stay_silent(self):
+        """库不通时再崩一次会把整轮结论吃掉；但也不许一声不吭。"""
+        from unittest import mock
+
+        with mock.patch("app.ds.runlog.record", side_effect=RuntimeError("no db")), \
+                mock.patch("builtins.print") as p:
+            self.mod._record_crash(["freshness"], 2, 0.2, "x")   # 不抛就算过
+        self.assertTrue(p.called, "写不进去必须说一句：这一轮的出错只在退出码里")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -182,6 +182,26 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
         events.extend(out["events"])
         closes.extend(out["closes"])
 
+    # 判据自己跑挂了：单独扫一遍，不看它在不在红通道里。
+    #
+    # 上面那个循环看不见三种情况：`freshness` / `ref_integrity` 这类**故意不进
+    # 事件流**的判据；`alert_sweep`（它的红是自指的，被显式跳过）；以及任何还没
+    # 登记进 `RED_FROM_LEDGER` 的新判据。而这三种恰恰最需要「自己跑挂了」这条
+    # ——它们平时不吭声，崩了更没人知道。
+    #
+    # 这里不排除任何一道：`self_error` 的 dedup_key 与 `:red` 不同，撞不上；
+    # 万一被两遍都产出，最后那道 `seen` 会去重。
+    # 这里也**不筛 `is_external`**，和静默同一个理由：`external` 说的是「这条判据
+    # 的结果算不算客户库的数据」，而「它崩了」是运行健康。`source_values` 崩了
+    # 既不在红通道、又会被 external 排除，那就是彻底沉默。
+    # 报出来也不会被误读成客户数据问题——`plan_transition` 给它固定的是
+    # 「判据自己跑挂了 / amber」，不是数据红。
+    for cid, runs in by_check.items():
+        cur = as_run(runs[0])
+        if cur.get("status") != "error":
+            continue
+        events.extend(al.plan_transition(cid, None, cur)["events"])
+
     # `last` 只喂静默判定，所以**不按 `is_external` 过滤**：那个过滤是给 `:red`
     # 事件用的（外部自检的结果不进客户库事件流），跟「它多久没跑」是两件事。
     # 剔了会有个很难看的假事件：source_values 明明刚跑过，因为被剔出 last，

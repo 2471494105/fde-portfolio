@@ -63,18 +63,29 @@ def _pk_of(conn, schema: str, table: str) -> str | None:
 
 # locate() 的 reason 取值。用固定字符串而不是异常：调用方要把它写进事件的
 # error 字段，而 error 是给人看的——「no_match」比一句 traceback 有用。
-# 这四个值合起来回答「为什么没落到设备」，也就是 K-9 之前一直答不出的那件事。
+# 这几个值合起来回答「为什么没落到设备」，也就是 K-9 之前一直答不出的那件事。
 REASON_OK = "ok"
 REASON_NO_RUN_ID = "no_run_id"
 REASON_NO_ROWS = "no_rows"              # 台账没声明行级定位（这类判据只管到表/列）
 REASON_BAD_CONTRACT = "bad_contract"     # 声明了，但 table 不是两段式 / pk 为空
 REASON_NO_MATCH = "no_match"             # 声明了，表里查不到这些主键
 REASON_NO_DEVICE_COL = "no_device_col"   # 行查到了，但行里没有设备列
+# 行里有像设备号的值，但 `md_device` 里没有这台（K-10）。
+# 和 `no_device_col` 必须分开：前者是「引用本身就是断的」，恰恰是 `ref_integrity`
+# 这类判据红的原因；合成一个词就又把「缺陷」说成了「能力边界」。
+REASON_DEVICE_NOT_MASTER = "device_not_in_master"
+# 主数据读不出来，这一次**没验成**。不许退化成「按形状算数」——那就是回到 K-10。
+REASON_MASTER_UNREADABLE = "device_master_unreadable"
 
 # 单次回查的行数上限。依据：实测最大 `ids` 是 station_contract 的 362 条，
 # 500 留约 1.4 倍余量；一次诊断只需要**一台**设备，取不回全部也不影响结论正确性。
 # 失效条件：某判据单次红行数长期超过 500（比如把整表判红），要重估这个数。
 _SAMPLE_LIMIT = 500
+
+# 设备主数据。写死表名而不是从映射里查：设备主数据只有这一张，
+# 依据是 `scripts/check_schema.py` 的 `REFS`（`biz_defect_record.equip_no → md_device.equip_no`）。
+# 失效条件：主数据改名/拆表时这里要跟着改，`_DEVICE_COLS` 也要重看一遍。
+_DEVICE_MASTER_TABLE = "md_device"
 
 
 def _sample_rows(conn, schema: str, table: str, ids: list[str]) -> list[dict]:
@@ -90,14 +101,39 @@ def _sample_rows(conn, schema: str, table: str, ids: list[str]) -> list[dict]:
         return [dict(r) for r in cur.fetchall()]
 
 
-def _device_in(rows: list[dict]) -> tuple[str, str] | None:
-    """从取回的行里找一个通过形状校验的设备号，返回 (列名, 值)。"""
+def _devices_in(rows: list[dict]) -> list[tuple[str, str]]:
+    """按行序收集通过**形状**校验的设备号，去重保序。
+
+    返回全部而不是第一个：第一行可能是脏值（`CX-999`），后面还有合法的那台。
+    这里只管形状——「存不存在」是 `_known_devices` 的事。两件事分开，
+    因为失败含义不同：形状不对说明这一列根本不是设备列；形状对但主数据没有，
+    说明**引用是断的**，那本身就是判据在报的缺陷。
+    """
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for row in rows:
         for col in _DEVICE_COLS:
             val = str(row.get(col) or "").strip().upper()
-            if val and _DEVICE_RE.match(val):
-                return col, val
-    return None
+            if val and _DEVICE_RE.match(val) and val not in seen:
+                seen.add(val)
+                out.append((col, val))
+    return out
+
+
+def _known_devices(conn, values: list[str]) -> set[str]:
+    """这批设备号里，哪些在 `md_device` 真的存在。
+
+    K-10 就是缺这一步：`ref_integrity` 红的是「缺陷记录的 equip_no 指向不存在的
+    设备」，那些行里的设备号**按定义就不在 md_device**——只按形状取，诊断就会
+    报出一台不存在的机器，然后拿着它去查一圈什么都没有。
+    """
+    if not values:
+        return set()
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT equip_no FROM {_DEVICE_MASTER_TABLE} WHERE equip_no = ANY(%s)",
+                    (values,))
+        rows = cur.fetchall()
+    return {str(r[0] if not isinstance(r, dict) else r["equip_no"]).strip().upper() for r in rows}
 
 
 def locate_candidates(
@@ -146,7 +182,8 @@ def locate(conn, event: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
     返回 `((device_id, 依据说明) | None, reason)`。reason 是上面那组常量之一，
     调用方要把它原样写进事件的 error——`no_device` 从此不再是一个黑盒：
     「没声明行级定位」「声明了但格式不合规」「查不到这几行」「行里没设备列」
-    是四件不同的事，处理方式也不同（第一个可能是正常态，后两个一定是缺陷）。
+    「行里有设备号但主数据没这台」「主数据没读出来」是六件不同的事，
+    处理方式也不同（第一个可能是正常态，后四个一定是缺陷）。
     """
     run_id = (event.get("detail") or {}).get("run_id")
     if not run_id:
@@ -168,15 +205,31 @@ def locate(conn, event: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
         by_table.setdefault(t, []).append(pk)
 
     saw_row = False
+    shaped: list[tuple[str, list[tuple[str, str]], int]] = []
     for t in sorted(by_table):
         schema, _, name = t.partition(".")
         rows = _sample_rows(conn, schema, name, by_table[t])
         if rows:
             saw_row = True
-        got = _device_in(rows)
+        got = _devices_in(rows)
         if got:
-            col, val = got
-            return (val, f"{t} 的 {len(rows)} 行违规记录之一（如 {col}={val}）"), REASON_OK
+            shaped.append((t, got, len(rows)))
+
+    if shaped:
+        # 形状过的都拿去问主数据：**先问再选**，不是「先选一个再说」。
+        # 顺序保留 by_table 的字母序，同一张表内保留行序——合法的优先命中。
+        try:
+            known = _known_devices(conn, sorted({v for _, pairs, _ in shaped for _, v in pairs}))
+        except Exception as exc:
+            return None, f"{REASON_MASTER_UNREADABLE}: {type(exc).__name__}: {exc}"
+        for t, pairs, n in shaped:
+            for col, val in pairs:
+                if val in known:
+                    return (val, f"{t} 的 {n} 行违规记录之一（如 {col}={val}）"), REASON_OK
+        t, pairs, _ = shaped[0]
+        col, val = pairs[0]
+        return None, (f"{REASON_DEVICE_NOT_MASTER}: {val}（来自 {t}.{col}）不在 "
+                      f"{_DEVICE_MASTER_TABLE}——这行本身的引用就是断的")
 
     if saw_row:
         return None, REASON_NO_DEVICE_COL

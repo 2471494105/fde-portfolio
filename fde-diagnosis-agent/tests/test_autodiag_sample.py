@@ -28,6 +28,12 @@ class FakeCur:
             self._mode = "details"
         elif "pg_index" in s:
             self._mode = "pk"
+        elif "md_device" in s:
+            self._mode = "master"
+            self._asked = list(params[0]) if params else []
+            self.conn.master_calls += 1
+            if self.conn.master_raises:
+                raise RuntimeError("主数据读不出来（测试造的）")
         else:
             self._mode = "rows"
 
@@ -39,16 +45,26 @@ class FakeCur:
     def fetchall(self):
         if self._mode == "pk":
             return [(self.conn.pk,)]
+        if self._mode == "master":
+            # `master=None` 表示「问到什么都算存在」，用来让不关心主数据的用例
+            # 保持旧语义；要测「主数据没有这台」必须显式给 `master=[]`。
+            if self.conn.master is None:
+                return [(v,) for v in self._asked]
+            return [(v,) for v in self.conn.master if v in self._asked]
         if self._mode == "rows":
             return self.conn.rows
         return []
 
 
 class FakeConn:
-    def __init__(self, details=None, pk="alarm_id", rows=None):
+    def __init__(self, details=None, pk="alarm_id", rows=None,
+                 master=None, master_raises=False):
         self.details = details
         self.pk = pk
         self.rows = rows or []
+        self.master = master
+        self.master_raises = master_raises
+        self.master_calls = 0
 
     def cursor(self):
         return FakeCur(self)
@@ -155,6 +171,62 @@ class LocateTest(unittest.TestCase):
             rows=[{"alarm_id": 3, "equip_no": "CX-106"}],
         )
         self.assertEqual(sample.device_of(conn, {"detail": {"run_id": 7}})[0], "CX-106")
+
+    # ---- K-10：形状对但主数据没有，不是「设备」 -------------------------
+
+    def test_orphan_equip_no_is_not_a_device(self):
+        """`ref_integrity` 红的行，equip_no 按定义就不在 md_device。
+
+        照旧返回 CX-999 的话，诊断会拿一台不存在的机器去查一圈，然后把
+        「查不到」说成模型不行——这正是 K-10。
+        """
+        conn = FakeConn(
+            details={"locate": [{"table": "public.biz_defect_record", "pk": 9001}]},
+            rows=[{"rec_id": 9001, "equip_no": "CX-999"}],
+            master=[],
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertIsNone(hit)
+        self.assertTrue(reason.startswith(sample.REASON_DEVICE_NOT_MASTER))
+        self.assertIn("CX-999", reason)
+        self.assertIn("public.biz_defect_record", reason)
+
+    def test_dirty_first_value_falls_through_to_a_real_one(self):
+        """第一行是脏值、第二行是好的：要拿到好的那台，不能在第一行就交差。"""
+        conn = FakeConn(
+            details={"locate": [{"table": "public.biz_defect_record", "pk": 9001},
+                                {"table": "public.biz_defect_record", "pk": 9002}]},
+            rows=[{"rec_id": 9001, "equip_no": "CX-999"},
+                  {"rec_id": 9002, "equip_no": "CX-103"}],
+            master=["CX-103"],
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertEqual(reason, sample.REASON_OK)
+        self.assertEqual(hit[0], "CX-103")
+
+    def test_master_unreadable_is_not_silently_ok(self):
+        """主数据读不出来时不许退回「按形状算数」——那就是把 K-10 又放回来。"""
+        conn = FakeConn(
+            details={"locate": [{"table": "public.biz_defect_record", "pk": 9001}]},
+            rows=[{"rec_id": 9001, "equip_no": "CX-999"}],
+            master_raises=True,
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertIsNone(hit)
+        self.assertTrue(reason.startswith(sample.REASON_MASTER_UNREADABLE))
+
+    def test_master_is_asked_once_for_all_tables(self):
+        """两张表各给一个设备号，主数据只该问一次——按表各问一次是 N+1。"""
+        conn = FakeConn(
+            details={"locate": [{"table": "public.biz_alarm", "pk": 3},
+                                {"table": "public.biz_defect_record", "pk": 9001}]},
+            rows=[{"alarm_id": 3, "equip_no": "CX-106"}],
+            master=["CX-106"],
+        )
+        hit, reason = sample.locate(conn, {"detail": {"run_id": 7}})
+        self.assertEqual(reason, sample.REASON_OK)
+        self.assertEqual(hit[0], "CX-106")
+        self.assertEqual(conn.master_calls, 1, "两张表也只该问主数据一次")
 
 
 if __name__ == "__main__":

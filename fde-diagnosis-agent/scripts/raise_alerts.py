@@ -42,7 +42,6 @@ from app.ds.coverage import (  # noqa: E402
     SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
 )
 from app.autodiag import schedule  # noqa: E402
-from app.autodiag.schedule import is_on as schedule_is_on  # noqa: E402
 from app.autodiag.schedule import modes as schedule_modes  # noqa: E402
 
 CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
@@ -196,7 +195,9 @@ def as_run(row: dict) -> dict:
 
 def plan(rows: list[dict], orders: list[dict], now: datetime,
          open_order_keys: Iterable[str] = (),
-         open_keys: Iterable[str] | None = None) -> tuple[list[dict], list[dict], dict]:
+         open_keys: Iterable[str] | None = None,
+         on_demand: Iterable[str] | None = None,
+         external: Iterable[str] | None = None) -> tuple[list[dict], list[dict], dict]:
     """纯函数部分全在 app/ds/alerts.py；这里只负责把库里的形状喂进去。
 
     `open_order_keys` 是库里当前开着的逾期事件（见 `load_open_order_keys`）；
@@ -205,6 +206,12 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     `open_keys` 是库里当前**所有**开着的事件（见 `load_open_keys`），用来把
     「按推导该关、但其实没开着」的那些从结果里剔掉。不给就不过滤。
     这两个不能合并：前者判「单子消失了没有」，后者判「关闭指令打不打得到东西」。
+
+    `on_demand` / `external` 是「哪些判据属于按需 / 班次在外部任务」，默认由
+    `app.autodiag.schedule.modes()` 从环境变量现算。**显式传参是为了可重放**：
+    plan 被当成规格用（"它说出口的就是 apply 会做的"），而读环境变量意味着
+    同一份 rows 在不同环境里给出不同结果——重放旧账本时会得到另一份事件清单。
+    `main()` 传这一份，测试也能钉住"传进来的就是唯一真相"。
     """
     by_check: dict[str, list[dict]] = {}
     for r in rows:
@@ -285,11 +292,11 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # `autodiag_patrol` 归哪一档**跟着开关走**（`app.autodiag.schedule.modes`）：
     # 开关 off（常态）→ 按需，不报；开关 on（计划任务已挂）→ external，判静默。
     # 不这么切的话，任务挂上后它仍算「按需」，停摆就没人知道——刚接上的监测自己摘掉。
-    on_demand_ids, external_ids = schedule_modes()
+    on_demand_ids, external_ids = (
+        schedule_modes() if on_demand is None or external is None
+        else (set(on_demand), set(external)))
     expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS)
                       | set(external_ids) | set(on_demand_ids))
-    print(f"  定时开关 {os.environ.get(schedule.ENV_KEY) or '（未设=off）'}："
-          f"autodiag_patrol 归 {'有班次（判静默）' if schedule_is_on() else '按需（不报静默）'}")
     # 剩下的两种说法靠 scheduled/on_demand 传下去：在清单里是「迟到了」，
     # 不在清单里是「没有班次」——后者等多久都不会绿（time_alignment 挂在页面上 163 小时那次）。
     #
@@ -707,10 +714,27 @@ def main(argv: list[str]) -> int:
         print(f"[配置错] {e}", file=sys.stderr)
         return 2
 
+    # 开关值写错时**不能把整条扫描打掉**（2026-12-12 实测：=true 时整份脚本
+    # 崩在 `modes()` 的 ValueError 上，走"中控台自身崩了"分支，全部判据的告警
+    # 一起停摆一轮）。按 off 继续 + 把原因打出来；定时入口那边仍会 exit 2 拒跑。
+    #
+    # 这段话留在 `main()` 而不是 `plan()`：`plan()` 是纯函数（同样的入参给同样的
+    # 出参、不碰 stdout），审计时它被当成可重放的规格用。往纯函数里塞 print，
+    # 重放时会重复打日志，测试里也得 redirect_stdout 才敢调。
+    sw_state, sw_problem = schedule.state()
+    print(f"  定时开关 {schedule.ENV_KEY}={os.environ.get(schedule.ENV_KEY) or '（未设=off）'}"
+          f" → 生效 {sw_state}：autodiag_patrol 归 "
+          f"{'有班次（判静默）' if sw_state == 'on' else '按需（不报静默）'}")
+    if sw_problem:
+        print(f"  [!] {sw_problem}；中控台按 off 继续跑（定时入口那边会 exit 2）。"
+              f"写错的值不该让整条扫描停摆。")
+
     rows = load_rows(dsn)
+    sw_modes = schedule_modes()
     events, closes, summary = plan(rows, load_orders(dsn), now,
                                    open_order_keys=load_open_order_keys(dsn),
-                                   open_keys=load_open_keys(dsn))
+                                   open_keys=load_open_keys(dsn),
+                                   on_demand=sw_modes[0], external=sw_modes[1])
     print(f"判据运行 {len(rows)} 条 · 事件 {len(events)} 条（红 {summary['red']} / 黄 {summary['amber']}）· 待关 {len(closes)} 条")
     if quiet_spec:
         print(f"静默窗口 {quiet_spec} · 现在{'在' if deferred else '不在'}窗口内（门口 {now.strftime('%H:%M')}）")

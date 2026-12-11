@@ -59,9 +59,37 @@ def parse(raw: str | None) -> str:
     )
 
 
+def state(raw: str | None = None) -> tuple[str, str | None]:
+    """不抛的版本：返回 `(state, problem)`，`problem` 非空表示值不认识。
+
+    为什么要两套解析（`parse` 抛、`state` 不抛）：
+
+    - `parse()` 给**自己决定要不要跑**的调用方——`autodiag --scheduled`。写错就
+      exit 2 拒跑，不假装在跑。
+    - `state()` 给**不能因为别人写错而停摆**的调用方——中控台扫描
+      （`raise_alerts`）。这里写着 off 继续，同时把 problem 打出来。
+
+    2026-12-12 实测过的坏法：`FDE_AUTODIAG_SCHEDULE=true` 时
+    `raise_alerts.py --dry-run` 直接崩在 `modes()` 抛出的 `ValueError` 上，
+    走"中控台脚本自身崩了"分支——**一个可选组件的配置笔误，让全部判据的告警扫描
+    停摆一轮**，而且日志说的是"脚本崩了"，人会去查代码而不是查配置。
+
+    一手对照 Prometheus 的配置重载语义：`If the new configuration is not
+    well-formed, the changes will not be applied.`（配置不合规 → 不应用、保留
+    旧配置），并且这件事被记成 `prometheus_config_last_reload_successful` 指标。
+    也就是：**校验失败要让人看见，但不能把运行中的系统一起打掉。**
+    `https://prometheus.io/docs/prometheus/latest/configuration/configuration/`
+    """
+    raw_env = os.environ.get(ENV_KEY) if raw is None else raw
+    try:
+        return parse(raw_env), None
+    except ValueError as exc:
+        return OFF, str(exc)
+
+
 def is_on(raw: str | None = None) -> bool:
-    """开关是否打开。`raw=None` 表示去 `os.environ` 取。"""
-    return parse(os.environ.get(ENV_KEY) if raw is None else raw) == ON
+    """开关是否打开。`raw=None` 表示去 `os.environ` 取。非法值按 off（配 `state()` 看原因）。"""
+    return state(raw)[0] == ON
 
 
 def modes(raw: str | None = None) -> tuple[set[str], set[str]]:
@@ -72,12 +100,15 @@ def modes(raw: str | None = None) -> tuple[set[str], set[str]]:
     失效条件：将来若有别的判据也改成"开关控制的定时"，得逐个加映射，
     **不要顺手把整张 ON_DEMAND 表按开关整体搬家**——那会把真正按需的那些
     一起变成"有班次"，停摆时全报。
+
+    值写错时按 off 返回、**不抛**（见 `state()` 的两套解析）：调用方是中控台，
+    它不该因为别人写错配置而停摆。要看原因用 `state()`。
     """
     from app.ds.coverage import EXTERNAL_SCHEDULED_CHECK_IDS, ON_DEMAND_CHECK_IDS
 
     on_demand = set(ON_DEMAND_CHECK_IDS)
     external = set(EXTERNAL_SCHEDULED_CHECK_IDS)
-    if parse(os.environ.get(ENV_KEY) if raw is None else raw) == ON:
+    if state(raw)[0] == ON:
         on_demand.discard(PATROL_CHECK_ID)
         external.add(PATROL_CHECK_ID)
     return on_demand, external

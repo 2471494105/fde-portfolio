@@ -19,10 +19,16 @@
 等到下一轮就好，而下一轮不会来——它不是迟到了，是**没有班次**。
 
 `data_health` 原来也在这张表里，理由是「发布前的一次性检查、没有接进巡检」。
-2026-12-11 查出那句话是假的：Windows 计划任务 `fde_diagnosis_data_health` 每天
-11:12 在跑它，台账 22 行。它有班次，只是班次不在 CHECKS 里——那是
-`EXTERNAL_SCHEDULED` 该回答的问题，不是「没有班次」。归错档的代价是静默检测
-主动跳过它，它停了没人知道。
+2026-12-11 查出那句话是假的：Windows 计划任务 `fde_diagnosis_data_health` **每天
+09:00 触发**（台账 22 行，实际时刻集中在 10:36–11:58）。它有班次，只是班次不在
+CHECKS 里——那是 `EXTERNAL_SCHEDULED` 该回答的问题，不是「没有班次」。
+归错档的代价是静默检测主动跳过它，它停了没人知道。
+
+顺带记一笔：我第一版理由写的是「每日 **11:12** 跑」——把**补跑时刻当成了定时刻**。
+任务带 `StartWhenAvailable`（Microsoft 原文：「Indicates that Task Scheduler can
+start the task at any time after its scheduled time has passed」），09:00 没开机就
+在开机后补跑，所以台账里几乎没有 09:0x 的行。一句理由要能解释「为什么最近一次是
+11:12」，否则下一个人会以为任务被改过。
 
 所以这张表把「有班次」显式写下来，静默事件按它分两种说法。
 `data_contract+source_values` 是一个脚本产两个 check_id，展开成两个；
@@ -101,8 +107,15 @@ UNMANNED_CHECK_IDS = frozenset(UNMANNED_REASONS)
 # 停了就是事故，只是停的地方不在本系统里。塞进 unmanned 等于「关掉一条监测」，
 # 而且理由写得越像那么回事，越没人复查：
 #   `data_health` 原来的理由写「发布前的一次性检查……没有接进巡检」，
-#   而 Windows 计划任务 `fde_diagnosis_data_health` 每天 11:12 在跑
-#   （`gov_check_run` 里 22 行，最后 2026-12-11 11:12:39）。那句理由是真的假话。
+#   而 Windows 计划任务 `fde_diagnosis_data_health` 每天 **09:00** 在跑
+#   （`gov_check_run` 里 22 行）。那句理由是真的假话。
+#   我第一版补救又写错一次：「每日 11:12 跑」——11:12 是**补跑时刻**。
+#   任务带 `StartWhenAvailable`，09:00 没开机就在开机后补跑，所以台账里
+#   22 行集中在 10:36–11:58（另有 15:21、01:19），**一行 09:0x 都没有**。
+#   一手原文：`-StartWhenAvailable`「Indicates that Task Scheduler can start the
+#   task at any time after its scheduled time has passed.」
+#   https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasksettingsset
+#   ——这是 N-23「取样一次当规律」的同一个病：观察一次运行时刻，就把它写成了规律。
 #
 # 一手对照 Prometheus 的 `absent()`：
 #   「returns an empty vector if the vector passed to it has any elements ... and a
@@ -115,8 +128,10 @@ UNMANNED_CHECK_IDS = frozenset(UNMANNED_REASONS)
 #
 # 与 SCHEDULED 的区别只在**文案和粒度**：都判静默、都会因「刚跑过」自动关。
 EXTERNAL_SCHEDULED_REASONS = {
-    "data_health": "由 Windows 计划任务 fde_diagnosis_data_health 每日 11:12 跑 "
-                   "scripts/health_daily.ps1，不在 patrol.py 的 CHECKS 里；"
-                   "按日粒度判静默。",
+    "data_health": "由 Windows 计划任务 fde_diagnosis_data_health 每日 09:00 触发，"
+                   "跑 scripts/health_daily.ps1；该任务带 StartWhenAvailable，"
+                   "开机晚了会在之后补跑（台账时刻集中在 10:36–11:58，也有 15:21、01:19），"
+                   "所以「最近一次几点跑」不等于「每天几点跑」。"
+                   "不在 patrol.py 的 CHECKS 里，按日粒度判静默。",
 }
 EXTERNAL_SCHEDULED_CHECK_IDS = frozenset(EXTERNAL_SCHEDULED_REASONS)

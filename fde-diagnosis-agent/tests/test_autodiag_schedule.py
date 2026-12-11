@@ -30,6 +30,29 @@ class Parse(unittest.TestCase):
                 schedule.parse(raw)
 
 
+class State(unittest.TestCase):
+    """两套解析：`parse` 抛给定时入口，`state` 不抛给中控台。"""
+
+    def test_on_has_no_problem(self):
+        self.assertEqual(schedule.state("on"), ("on", None))
+
+    def test_missing_is_off_without_problem(self):
+        self.assertEqual(schedule.state(None), ("off", None))
+
+    def test_typo_is_off_with_problem_instead_of_raising(self):
+        # 2026-12-12 实测：=true 时 raise_alerts 崩在 modes() 的 ValueError 上，
+        # 全部判据的告警扫描一起停摆。配置错误要让原因可见，不能打掉主链路。
+        st, prob = schedule.state("true")
+        self.assertEqual(st, "off")
+        self.assertIn(schedule.ENV_KEY, prob)
+
+    def test_is_on_typo_is_false(self):
+        self.assertFalse(schedule.is_on("true"))
+
+    def test_modes_with_typo_equals_off(self):
+        self.assertEqual(schedule.modes("true"), schedule.modes(""))
+
+
 class Modes(unittest.TestCase):
     def test_off_keeps_patrol_on_demand(self):
         demand, ext = schedule.modes(None)

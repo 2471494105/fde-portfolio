@@ -373,6 +373,23 @@ def mut_summary_drops_injection(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/app/graph/compose.py"]
 
 
+def mut_ids_contract_blind(root: Path) -> list[str]:
+    """把读侧的 `locate_candidates` 蒙住：闸必须当场叫「该有 locate 却没有」。
+
+    为什么改读侧而不是改台账：台账在真库里，副本跑闸读的还是那份真库，
+    副本改不动它。改读侧等于把闸的眼睛蒙上——它若还绿，说明它本来就没在看
+    `locate`，只是照着台账的形状绿。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "autodiag" / "sample.py"
+    _mutate_text(
+        p,
+        r'    located = details\.get\("locate"\)',
+        lambda m: '    return [], "变异：假装台账没有定位", ""\n' + m.group(0),
+        "locate_candidates 开头插一条 return",
+    )
+    return ["fde-diagnosis-agent/app/autodiag/sample.py"]
+
+
 def _mutate_broken(root: Path) -> list[str]:
     """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
     return []
@@ -581,6 +598,19 @@ TABLE = [
         "stdout": "错位",
         "why": "自比表换成三个月前的工单：零行重叠必须判 disjoint，不许安静通过",
     },
+    {
+        # 2026-12-11 K-9：行级定位契约闸。
+        # 它判的是真库里的台账（副本没有库，但库不随副本走——闸判的本来就是
+        # 「现在还在写的台账长什么样」，所以这不是「副本缺环境」）。
+        # 变异从**读侧**下手：台账改不动，就把 locate_candidates 蒙住。
+        # stdout 认「该有 locate 却没有」而不是「红」——后者太泛，任何异常都能凑。
+        "name": "ids_contract",
+        "gate": "fde-diagnosis-agent/scripts/check_ids_contract.py",
+        "args": [],
+        "touch": "mut_ids_contract_blind",
+        "stdout": "该有 locate 却没有",
+        "why": "蒙住读侧的 locate：闸必须叫出「该有 locate 却没有」，否则它只是照着台账的形状绿",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -688,6 +718,7 @@ _MUTATORS = {
     "mut_hygiene_secret": mut_hygiene_secret,
     "pre_time_alignment_self_compare": pre_time_alignment_self_compare,
     "mut_time_alignment_out_of_window": mut_time_alignment_out_of_window,
+    "mut_ids_contract_blind": mut_ids_contract_blind,
     "_mutate_broken": _mutate_broken,
 }
 

@@ -1260,15 +1260,20 @@ def judge_one(conn, name: str, child: str, col: str, parent: str, pcol: str, key
     )
     stat = dict(conn.execute(sql).fetchone())
     ids = []
+    locs = []
     if stat["orphans"]:
         rows = conn.execute(
             f"SELECT {key} AS k, {col} AS v FROM {child}"
             f" WHERE {col} IS NOT NULL AND {col}::text NOT IN (SELECT {pcol}::text FROM {parent})"
             f" ORDER BY {key}").fetchall()
         ids = [f"{name}#{r['k']}" for r in rows]
+        # 行级定位（K-9）：`REFS` 的最后那列就是子表主键，已用 information_schema 核过
+        # （biz_defect_record.rec_id、biz_repair_order.ro_no 都是 PK）。子表都在 public 下。
+        # 这里不给 `pk` 加前缀：前缀是 `ids` 的事（跨运行比集合用），两个键一个语义就退回 K-9。
+        locs = [{"table": f"public.{child}", "pk": str(r["k"])} for r in rows]
     return {"name": name, "left": f"{child}.{col}", "right": f"{parent}.{pcol}",
             "rows": stat["total"], "nulls": stat["nulls"], "orphans": stat["orphans"],
-            "ids": ids}
+            "ids": ids, "locate": locs}
 
 
 def main_ref_integrity(argv: list[str]) -> int:
@@ -1313,7 +1318,10 @@ def main_ref_integrity(argv: list[str]) -> int:
     # 改字段名得同时动台账消费者，不属这一批。
     summary = {"dsn": dsn, "status": status, "red_rows": red_rows,
                "red_ids": total_ids, "ids": total_ids,
-               "refs": [{k: v for k, v in r.items() if k != "ids"} for r in refs],
+               # 行级定位（K-9）：`ids` 里 `defect_equip#9001` 的前缀是判据名，不能当表名；
+               # `locate` 才是能 join 回去的那个（表 + 裸主键）。
+               "locate": [x for r in refs for x in r["locate"]],
+               "refs": [{k: v for k, v in r.items() if k not in ("ids", "locate")} for r in refs],
                "not_compared": [{"pair": p, "why": w} for p, w in NOT_COMPARED]}
 
     if json_out:
@@ -1326,8 +1334,9 @@ def main_ref_integrity(argv: list[str]) -> int:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         details = {
             "red_metric": "orphan_rows",
-            "refs": [{k: v for k, v in r.items() if k != "ids"} for r in refs],
+            "refs": summary["refs"],
             "ids": total_ids,
+            "locate": summary["locate"],
             "not_compared": [{"pair": p, "why": w} for p, w in NOT_COMPARED],
         }
         try:
@@ -1651,6 +1660,29 @@ def check_registry(registry: dict) -> list[str]:
     return problems
 
 
+def _locate_of_contracts(contracts: list[dict] | None) -> list[dict]:
+    """契约违约行 → 行级定位（K-9）：`{"table": "public.<表>", "pk": "<裸主键>"}`。
+
+    三个决定，写在这里免得下次又被「顺手合并」：
+    - 缺 `table` 的契约跳过。宁可少给一条，也不拼出一个 `public.None`——
+      假主键比没有主键更坏，它会让读侧「恰好」匹配到别的行。
+    - 表名一段式时补 `public.`，因为 `sample._TABLE_RE` 只认两段式；
+      这是补全而不是猜：`public` 是本库唯一的业务 schema（见 5.11 的 search_path 那段）。
+    - `pk` 不带上标识（`wo_station_identity#`）——那个前缀在 `details.ids` 里管比集合，
+      两个键一个语义就退回 K-9。
+    """
+    out: list[dict] = []
+    for c in contracts or []:
+        t = c.get("table")
+        if not t:
+            continue
+        if "." not in t:
+            t = f"public.{t}"
+        for k in c.get("keys") or []:
+            out.append({"table": t, "pk": str(k)})
+    return out
+
+
 def main_station_contract(argv: list) -> int:
     json_out = ""
     skip_db = False
@@ -1739,6 +1771,8 @@ def main_station_contract(argv: list) -> int:
             "rows": {c["id"]: c["violations"] for c in summary.get("contracts") or []},
             # 行编号单独存：中控台要靠它比「哪几行新增、哪几行消失」，只存条数比不出来
             "ids": [f"{c['id']}#{k}" for c in summary.get("contracts") or [] for k in (c.get("keys") or [])],
+            # 行级定位（K-9）：见 `_locate_of_contracts` 的三条理由。
+            "locate": _locate_of_contracts(summary.get("contracts")),
             "gaps": {g["id"]: g["state"] for g in summary.get("gaps") or []},
             "today_override": today.isoformat() if today != date.today() else None,
         }

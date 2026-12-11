@@ -1,5 +1,23 @@
 [
   {
+    "run_id": 900004,
+    "check_id": "ref_integrity",
+    "details": {
+      "locate": [
+        {"table": "public.biz_defect_record", "pk": "9001"}
+      ]
+    }
+  },
+  {
+    "run_id": 900003,
+    "check_id": "station_contract",
+    "details": {
+      "locate": [
+        {"table": "public.biz_work_order", "pk": "WO-2026-0002"}
+      ]
+    }
+  },
+  {
     "run_id": 900002,
     "check_id": "defect_fields",
     "details": {

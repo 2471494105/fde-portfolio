@@ -46,9 +46,13 @@ from app.autodiag import sample  # noqa: E402
 from app.ds import runlog  # noqa: E402
 
 # 已经声明了行级定位、并且据此真的落到了设备的两条（2026-12-11 实测：
-# defect_fields → CX-103、alarm_ack → CX-106）。往这个名单里加判据 = 承认
-# 「它必须能落到行」，加之前先确认它能给出裸主键，否则闸会立刻红。
-MUST_HAVE = ("defect_fields", "alarm_ack")
+# defect_fields → CX-103、alarm_ack → CX-106）；
+# 2026-12-11 第二批加了 ref_integrity 与 station_contract——它们的 `ids` 形如
+# `defect_equip#9001`、`wo_station_identity#WO-2026-0002`，前缀是判据/契约名而不是
+# 表名，读侧剥前缀就是在猜表，所以必须由写侧给出 `locate`。
+# 往这个名单里加判据 = 承认「它必须能落到行」，加之前先确认它能给出裸主键
+# （已用 information_schema 核过 rec_id / ro_no / wo_no 都是 PK），否则闸会立刻红。
+MUST_HAVE = ("defect_fields", "alarm_ack", "ref_integrity", "station_contract")
 
 # 每次只看最近 50 条：契约要管的是「现在还在写的东西」。依据是巡检一轮 8 道
 # 判据 + 扫描 1 条，50 条约等于最近五六轮，足以覆盖全部在跑的 check_id。

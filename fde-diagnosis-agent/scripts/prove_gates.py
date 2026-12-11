@@ -378,15 +378,15 @@ def mut_ids_contract_blind(root: Path) -> list[str]:
 
     为什么不再改 `sample.locate_candidates`：那样要连库，而 CI 机器的 `fde_client`
     里没有 `gov_check_run`（表只在本地建过），控制组会红成「副本没有前提」。
-    夹具里两条行**只给 `locate`、不给旧的 `table` / `ids`**，所以这条变异同时
+    夹具里每行**只给 `locate`、不给旧的 `table` / `ids`**，所以这条变异同时
     证明一件事：闸认的是 `locate` 本身，不是「旧字段碰巧还在」。
     """
     p = root / "fde-diagnosis-agent" / "eval" / "ids_contract_fixture.json"
     _mutate_text(
         p,
-        r'"locate": \[\s*\{\s*"table": "public\.defect_logs"',
-        '"locat": [{"table": "public.defect_logs"',
-        "夹具里 defect_fields 的 locate 拼成 locat",
+        r'"locate": \[\s*\{\s*"table": "public\.biz_defect_record"',
+        '"locat": [{"table": "public.biz_defect_record"',
+        "夹具里 ref_integrity 的 locate 拼成 locat",
     )
     return ["fde-diagnosis-agent/eval/ids_contract_fixture.json"]
 

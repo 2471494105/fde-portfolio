@@ -36,6 +36,18 @@
     }
   ],
   "limits": "CSV 表头只给列名，给不出类型与必填；这两维标记为未观测，不参与判定。",
+  "missing_encoding": {
+    "absent_token": "空字段（`,,`），csv 读成空串，不是 None",
+    "uncomputable_tokens": [
+      "nan",
+      "NaN",
+      "inf",
+      "Infinity",
+      "-inf"
+    ],
+    "uncomputable_types": null,
+    "note": "uncomputable_types 是 null（未知），不是空集：CSV 表头给不出类型。maint_cycle 已登记 [1,3650]，但若该列出现字面 nan，区间比较恒为 False，越界检查会静默通过——值域判据救不了，只能靠取值口。"
+  },
   "domains": {
     "maint_cycle": {
       "unit": "day",

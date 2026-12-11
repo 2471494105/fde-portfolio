@@ -176,5 +176,90 @@ class TestRegistryAndConsumption(unittest.TestCase):
         self.assertEqual(ss.unconsumed(obs, ["equip_no", "prod_line", "lamp_type"]), [])
 
 
+class TestMissingEncoding(unittest.TestCase):
+    """`missing_encoding`：把「缺失」与「不可算」的字节形态写进登记。
+
+    为什么单开这一层
+    ----------------
+    ISO/IEC 25012 的 15 项特性、Deequ 的 Completeness/Consistency/Statistics
+    三维、Great Expectations 的三百多个 expectation，粒度全部停在**列**上：
+    最细是 `isInRange` / `isContainedIn` 这一级，没有一家把「这个值本身能不能
+    参与运算」单列一维。NaN 在 PG 里是一个**合法的 float 值**，不是 NULL，
+    所以 `x is None` 判不到它；而 `nan < lo` 与 `nan > hi` 同时为 False，
+    越界检查会静默通过（把「判不了」塞进「没问题」那一桶）。
+
+    这件事只能落在登记里，指望不上分类表。四家都没有现成字段，所以键名是本
+    项目自定的，测试的作用是让「登记」不至于变成一段没人核对的死文本。
+    """
+
+    # PG 里能承载 NaN/Infinity 的类型（numeric 全程支持 NaN，14 起支持 Infinity；
+    # float4/float8 是 IEEE 754，一直支持）
+    _NONFINITE_CAPABLE = {"numeric", "decimal", "double precision", "real",
+                          "float", "float4", "float8"}
+    # 反过来：整数类型用全部位表示有效值，没有留出 NaN 的编码
+    _INTEGRAL = {"smallint", "integer", "bigint", "int2", "int4", "int8", "serial"}
+
+    def _regs(self):
+        return [json.loads(p.read_text(encoding="utf-8"))
+                for p in sorted(ss.REGISTRY_DIR.glob("*.json"))]
+
+    def test_every_registry_declares_it(self):
+        """新增登记却忘了声明这一项时，这里必须红——否则字段只在新表上缺失。"""
+        regs = self._regs()
+        self.assertGreaterEqual(len(regs), 5)
+        for reg in regs:
+            with self.subTest(f"{reg['client']}/{reg['table']}"):
+                me = reg.get("missing_encoding")
+                self.assertIsInstance(me, dict, "缺 missing_encoding")
+                for key in ("absent_token", "uncomputable_tokens",
+                            "uncomputable_types", "note"):
+                    self.assertIn(key, me)
+                self.assertTrue(me["uncomputable_tokens"])
+
+    def test_declared_types_match_real_columns(self):
+        """声明的能力必须与真实列类型一致，双向都管。
+
+        只单向会漏掉最该抓的那种：表里新加了 numeric 列，登记没跟上，于是
+        新列的非有限数无人接手——那一列看起来"登记过"（在 columns 里），
+        实际上没有任何一层认领它的 NaN。
+        """
+        for reg in self._regs():
+            me = reg["missing_encoding"]
+            types = {str(c.get("type")).lower() for c in reg["columns"] if c.get("type")}
+            declared = me["uncomputable_types"]
+            with self.subTest(f"{reg['client']}/{reg['table']}"):
+                if declared is None:
+                    self.assertEqual(types, set(),
+                                     "列类型已知，却把 uncomputable_types 写成 null")
+                    continue
+                self.assertEqual(set(declared), types & self._NONFINITE_CAPABLE)
+
+    def test_integral_columns_never_declared_capable(self):
+        """整数列声明成"能载非有限数"是硬错，不是保守与否的问题。"""
+        for reg in self._regs():
+            declared = set(reg["missing_encoding"]["uncomputable_types"] or [])
+            types = {str(c.get("type")).lower() for c in reg["columns"] if c.get("type")}
+            with self.subTest(f"{reg['client']}/{reg['table']}"):
+                self.assertEqual(declared & self._INTEGRAL, set(),
+                                 "PG 整数类型没有 NaN 编码，不能这么声明")
+                self.assertEqual(declared & (types & self._INTEGRAL), set())
+
+    def test_unknown_types_are_null_not_empty(self):
+        """null 与 [] 是两个意思：前者「没观测到」，后者「观测到了，确实没有」。
+
+        合并成一个值，就会把「CSV 表头给不出类型」读成「这表很安全」——
+        而 CSV 恰恰是最危险的一路：字面 `nan` 是合法输入，`float()` 不抛。
+        """
+        for reg in self._regs():
+            me = reg["missing_encoding"]
+            with self.subTest(f"{reg['client']}/{reg['table']}"):
+                if reg.get("observed_via") == "csv_header":
+                    self.assertIsNone(me["uncomputable_types"],
+                                      "表头给不出类型，只能是 null（未知）")
+                else:
+                    self.assertIsNotNone(me["uncomputable_types"],
+                                         "类型已知时不许写 null")
+
+
 if __name__ == "__main__":
     unittest.main()

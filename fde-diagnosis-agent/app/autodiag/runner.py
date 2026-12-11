@@ -384,6 +384,31 @@ def patrol_passed(item: dict, intent: str) -> bool:
     return bool(item["usable"])
 
 
+def patrol_cite(items: list[dict]) -> dict:
+    """把逐条的引用统计加总。
+
+    **先加计数，再算一次比率**——不是把每条的比率平均。平均比率在小分母上会
+    骗人：1/1 和 0/9 平均是 50%，实际是 1/10 = 10%。这和 `run_eval` 的汇总
+    口径一致，别在这里另造一套（B-09）。
+
+    键名照搬 `claims._new_stats()` 的原键（`qty` / `cited_ok`），不另起名字：
+    `contract.py` 里写的 `cite_qty / cite_hit` 是旧称，与真 stats 的键对不上，
+    这里以真 stats 为准。
+    """
+    with_cite = [i for i in items if i.get("cite")]
+    qty = sum(int((i.get("cite") or {}).get("qty") or 0) for i in items)
+    ok = sum(int((i.get("cite") or {}).get("cited_ok") or 0) for i in items)
+    return {
+        "items": len(items),
+        "with_cite": len(with_cite),
+        "qty": qty,
+        "cited_ok": ok,
+        # 分母为 0 时给 None，不给 0%——「没有可核的 claim」和「一条都没出处」
+        # 是两件事，写成同一个数就分不开了。
+        "rate": (ok / qty) if qty else None,
+    }
+
+
 def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
                        env_probe, limit: int, prompts_path,
                        shadow_mode: bool = False) -> RunReport:
@@ -461,6 +486,9 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                 "headline": o.headline[:HEADLINE_MAX],
                 "elapsed_s": round(o.elapsed_s, 1),
                 "error": o.error,
+                # 原样带出这一条的引用统计（claims._new_stats 的形状）。
+                # 不在这一层拆键、改口径——汇总在 patrol_cite 里做。
+                "cite": o.cite,
             }
             item["passed"] = patrol_passed(item, p["expect_intent"])
             items.append(item)
@@ -501,6 +529,9 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                    # 池子大小与被排除数一起记：不然「这轮只跑了 17 条里的 3 条」
                    # 和「题面池本来就只有 3 条」在台账里长得一样。
                    "patrol_pool": {"total": len(pool), "usable": len(usable)},
+                   # 引用统计只放这里，不塞进汇总的 DiagOutcome.cite：
+                   # 那是「一次诊断的引用」，十七条加起来的数换个含义，同名会误导。
+                   "patrol_cite": patrol_cite(items),
                    "shadow": ({"age_h": None if sh.age_h is None else round(sh.age_h, 2),
                                "stale": sh.stale, "banner": stale}
                               if shadow_mode else None)},

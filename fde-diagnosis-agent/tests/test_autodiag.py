@@ -670,5 +670,38 @@ class PatrolExpectTest(unittest.TestCase):
         self.assertEqual(excluded, {"W1", "W3", "T1", "T3", "I5", "I6", "I9", "W4", "M1", "M2"})
 
 
+class PatrolCiteTest(unittest.TestCase):
+    """回归的引用要加总后再算比率，不能把逐条比率平均。
+
+    平均会骗人：1/1 与 0/9 平均 50%，实际 10%。而且分母为 0 时必须给 None，
+    否则「没有可核的 claim」会被写成「0% 成立」，读的人以为模型瞎编。
+    """
+
+    def test_empty(self):
+        c = runner.patrol_cite([])
+        self.assertEqual((c["items"], c["with_cite"], c["qty"], c["cited_ok"]), (0, 0, 0, 0))
+        self.assertIsNone(c["rate"])
+
+    def test_sum_counts_then_divide(self):
+        items = [
+            {"id": "A", "cite": {"qty": 1, "cited_ok": 1}},
+            {"id": "B", "cite": {"qty": 9, "cited_ok": 0}},
+        ]
+        c = runner.patrol_cite(items)
+        self.assertEqual((c["qty"], c["cited_ok"]), (10, 1))
+        self.assertAlmostEqual(c["rate"], 0.1, msg="平均成 50% 就是两把尺子")
+
+    def test_missing_cite_still_counts_as_item(self):
+        items = [{"id": "A", "cite": {}}, {"id": "B"}, {"id": "C", "cite": {"qty": 2, "cited_ok": 2}}]
+        c = runner.patrol_cite(items)
+        self.assertEqual(c["items"], 3)
+        self.assertEqual(c["with_cite"], 1, "cite 空 dict 也算没回传")
+        self.assertEqual((c["qty"], c["cited_ok"]), (2, 2))
+
+    def test_zero_denominator_is_none_not_zero(self):
+        items = [{"id": "A", "cite": {"qty": 0, "cited_ok": 0}}]
+        self.assertIsNone(runner.patrol_cite(items)["rate"])
+
+
 if __name__ == "__main__":
     unittest.main()

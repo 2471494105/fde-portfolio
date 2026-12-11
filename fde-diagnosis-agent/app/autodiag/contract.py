@@ -65,7 +65,10 @@ class DiagOutcome:
     status: DiagStatus
     headline: str
     final_text: str = ""
-    # cite 是 agent 自报的引用统计（cite_hit / cite_qty / cite_cover 等）。
+    # cite 是 agent 自报的引用统计，形状见 `claims._new_stats()`
+    # （`qty` 分母 / `cited_ok` 成立数 / `path_ok` 走字段路径 …）。
+    # 别照着旧称 `cite_hit / cite_qty / cite_cover` 写聚合——真 stats 里没有这几个键，
+    # 读出来的永远是 0，而"0 条成立"和"没读到"在页面上长得一样。
     # 原样带出去，不在这一层重新算——B-09：诊断不另造一套引用口径。
     cite: dict = field(default_factory=dict)
     trace_id: str = ""

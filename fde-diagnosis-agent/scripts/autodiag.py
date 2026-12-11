@@ -105,7 +105,19 @@ def main(argv: list[str]) -> int:
     if rep.result:
         o = rep.result.outcome
         print(f"  结论：{o.status.value} · {o.headline}")
-        print(f"  用时：{o.elapsed_s:.1f}s · 引用 {o.cite or '未回传'}")
+        print(f"  用时：{o.elapsed_s:.1f}s")
+        if a.from_prompts:
+            # 回归是十七条拼成一条结论，逐条的引用要加总后再算比率（见 patrol_cite）。
+            pc = rep.extra.get("patrol_cite") or {}
+            if pc.get("with_cite"):
+                rate = (f"{pc['rate']*100:.1f}%" if pc.get("rate") is not None
+                        else "分母为 0")
+                print(f"  引用：{pc['items']} 条里 {pc['with_cite']} 条回传；"
+                      f"合计 {pc['cited_ok']}/{pc['qty']} 条成立（{rate}）")
+            else:
+                print(f"  引用：{pc.get('items', 0)} 条都没回传 quote 统计")
+        else:
+            print(f"  引用：{o.cite or '未回传'}")
         if o.trace_id:
             print(f"  轨迹：{o.trace_id}")
         if o.error:

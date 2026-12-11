@@ -96,5 +96,45 @@ class PatrolRecordsCrash(unittest.TestCase):
         self.assertTrue(p.called, "写不进去必须说一句：这一轮的出错只在退出码里")
 
 
+    def test_patrol_calls_record_crash_when_a_check_exits_2(self):
+        """接线点本身也要钉：这行调用原来根本不存在，删掉它单测照样绿。"""
+        from unittest import mock
+
+        n = len(self.mod.CHECKS)
+        seq = [(2, "check blew up", 0.5)] + [(0, "ok", 0.3)] * n
+        with mock.patch.object(self.mod, "run_one", side_effect=seq), \
+                mock.patch.object(self.mod, "_record_crash") as rec, \
+                mock.patch("builtins.print"):
+            code = self.mod._patrol(True, [], 180)
+        self.assertEqual(code, 2, "有判据崩了，巡检退出码必须是 2")
+        self.assertTrue(rec.called, "巡检崩了却没调 _record_crash：error 分支又没人喂了")
+        self.assertEqual(rec.call_args_list[0].args[0], [self.mod.CHECKS[0][0].split("+")[0]])
+
+    def test_scan_crash_records_alert_sweep(self):
+        """哨兵自己崩了：必须由巡检补写 alert_sweep，否则它倒了没人知道。"""
+        from unittest import mock
+
+        n = len(self.mod.CHECKS)
+        seq = [(0, "ok", 0.3)] * n + [(2, "sweep blew up", 0.2)]
+        with mock.patch.object(self.mod, "run_one", side_effect=seq), \
+                mock.patch.object(self.mod, "_record_crash") as rec, \
+                mock.patch("builtins.print"):
+            code = self.mod._patrol(True, [], 180)
+        self.assertEqual(code, 2)
+        self.assertEqual(rec.call_args_list[-1].args[0], ["alert_sweep"])
+
+    def test_a_clean_round_calls_nothing(self):
+        """全绿时不许补写 error——那会把「一切正常」变成一行假的自身出错。"""
+        from unittest import mock
+
+        seq = [(0, "ok", 0.3)] * (len(self.mod.CHECKS) + 1)
+        with mock.patch.object(self.mod, "run_one", side_effect=seq), \
+                mock.patch.object(self.mod, "_record_crash") as rec, \
+                mock.patch("builtins.print"):
+            code = self.mod._patrol(True, [], 180)
+        self.assertEqual(code, 0)
+        self.assertFalse(rec.called)
+
+
 if __name__ == "__main__":
     unittest.main()

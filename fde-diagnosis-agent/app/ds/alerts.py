@@ -318,6 +318,7 @@ def silent_events(
     scheduled: Iterable[str] | None = None,
     on_demand: Iterable[str] | None = None,
     unmanned: Iterable[str] | None = None,
+    external: Iterable[str] | None = None,
 ) -> dict:
     """超过阈值没跑的判据：一类单独的事件。没登记过运行记录的判据也算静默。
 
@@ -330,38 +331,46 @@ def silent_events(
     代价是 `#12 alert_sweep:silent` 挂了 12 天：判据每小时都在跑，页面说它没跑，
     `seen_count` 冻在 1。**假红与假绿同源——事件和实况脱了节。**
 
-    `scheduled` / `on_demand` 来自 `app.ds.coverage`，把静默拆成三句话——
-    这是三件不同的事，压成一句就会让人一直等：
+    `scheduled` / `on_demand` / `unmanned` / `external` 来自 `app.ds.coverage`，
+    把静默拆成几句话——这是几件不同的事，压成一句就会让人一直等：
 
     | 类别 | 标题 | 会不会自己变绿 |
     |---|---|---|
     | 有班次 | `X：26 小时没复跑` | 会，下一轮就跑 |
-    | 按需触发 | `X：按需触发，没有定时任务` | 不会，但不该期待它自己跑 |
+    | 有班次但在外部任务里 | `X：外部任务每日跑，26 小时没有记录` | 会，外部任务下一次就跑 |
+    | 按需触发 | 不报 | 不适用 |
     | 没有班次 | `X：不在巡检清单里，没有任务会跑它` | **永远不会** |
 
     `#15 time_alignment` 挂在页面上 163 小时，就是被写成了第一句。
-    两个参数都传 None 时保持老行为：「不知道有没有班次」不许写成「没班次」。
+    几个参数都传 None 时保持老行为：「不知道有没有班次」不许写成「没班次」。
     """
     expected = list(TITLES) if expected is None else list(expected)
     owners = owners or OWNERS
     sched: set[str] | None = None if scheduled is None else set(scheduled)
     demand: set[str] = set(on_demand or ())
     unman: set[str] = set(unmanned or ())
+    ext: set[str] = set(external or ())
     out: list[dict] = []
     closes: list[dict] = []
     unregistered: list[str] = []
 
     def _mode_of(check_id: str) -> str | None:
-        """四态：scheduled / on_demand / unmanned / unregistered；None = 调用方没给清单。
+        """五态：scheduled / external / on_demand / unmanned / unregistered；None = 没给清单。
 
         `unmanned` 与 `unregistered` 必须分开，虽然它们「都没人跑」：
           - `unmanned` 是**登记过**的「设计上没有班次」（`coverage.UNMANNED_REASONS`），
             报静默是错的说法，不报；
           - `unregistered` 是**谁都没登记**——新判据忘了进清单、id 拼错、库重建后清单没更新。
             这一档必须报，否则就是 N-12 换了个入口：停了没人知道。
+
+        `external` 与 `scheduled` 行为一样（判静默、刚跑过就关），只差文案：
+        「班次在别的计划任务里」和「班次在巡检链里」对值班人是两句不同的话
+        ——前者他要去查那个任务，后者查巡检。
         """
         if sched is None:
             return None
+        if check_id in ext:
+            return "external"
         if check_id in demand:
             return "on_demand"
         if check_id in unman:
@@ -396,6 +405,13 @@ def silent_events(
                            "reason": f"判据在跑（{hours:.1f} 小时前刚跑过）"})
             continue
 
+        # 按需触发：没有排班，「N 小时没复跑」这句话对它不成立（下一轮不会来）；
+        # 但它也**不是漏登记**——所以既不出事件，也不进 unregistered 汇总。
+        # 2026-12-11 之前这是死路径：`raise_alerts` 的 expected 从不含这两个 id，
+        # 这条分支一行都没执行过。现在 expected 把它们并进来，这句话才真的会跑。
+        if mode == "on_demand":
+            continue
+
         # 登记为「设计上没有班次」：不报。「N 小时没复跑」对它不成立——那句话预设了它该跑。
         # **也不自动关旧事件**：`#15` 那条要人关一次，理由写清是口径变更而非修好了；
         # 否则改一次名单就能静默抹掉一页历史，那正是「关掉=修好」。
@@ -409,18 +425,19 @@ def silent_events(
             continue
 
         base = TITLES.get(check_id, check_id)
-        if hours is not None and hours < 0:
-            title = f"{base}：上次运行记录在未来（早了 {-hours:.0f} 小时），时钟或时区不对"
-        elif mode == "on_demand":
-            title = f"{base}：按需触发，没有定时任务"
-        elif hours is None:
+        if hours is None:
             title = f"{base}：从没跑过"
+        elif hours < 0:
+            title = f"{base}：上次运行记录在未来（早了 {-hours:.0f} 小时），时钟或时区不对"
+        elif mode == "external":
+            # 「没复跑」会让人去查巡检；它的班次在别的计划任务里，得说清去哪儿看。
+            title = f"{base}：外部任务每日跑，已 {hours:.0f} 小时没有记录"
         else:
             title = f"{base}：{hours:.0f} 小时没复跑"
         detail = {"hours": None if hours is None else round(hours, 1), "threshold": threshold_hours,
                   # 有没有班次：None 表示调用方没给清单，不是「没有」
                   "scheduled": None if sched is None else check_id in sched,
-                  # 四选一：scheduled / on_demand / unmanned / unregistered；None = 不知道
+                  # 五选一：scheduled / external / on_demand / unmanned / unregistered；None = 不知道
                   "schedule_mode": mode}
         if hours is not None and hours < 0:
             # 负数留在 hours 里会让人误读成「提前跑了」；单列一项说清是时钟问题

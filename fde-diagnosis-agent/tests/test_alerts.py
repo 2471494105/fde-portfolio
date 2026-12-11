@@ -235,15 +235,21 @@ class NoShift(unittest.TestCase):
         self.assertIn("没有登记班次", ev["title"])
         self.assertNotIn("time_alignment:silent", ev["title"])
 
-    def test_on_demand_is_not_reported_as_unmanned(self):
-        """按需触发 vs 没班次：说反了会让人去查定时器，或者以为它坏了。"""
+    def test_on_demand_is_recognized_but_never_reported(self):
+        """按需触发 vs 没班次：说反了会让人去查定时器，或者以为它坏了。
+
+        2026-12-11 改：on_demand **不产事件**。以前这条分支产 amber
+        「按需触发，没有定时任务」，但 `raise_alerts` 的 expected 从不含 autodiag
+        ——那段代码一行都没执行过。现在 expected 把它们并进来、分支里直接跳过：
+        认识它、但不报，于是「以后把 autodiag 纳入监测」那天不会突然冒一条 amber。
+        """
         last = {"autodiag": {"ran_at": self.now - timedelta(hours=30)}}
-        ev = silent_only(last, self.now, expected=["autodiag"],
-                              scheduled={"freshness"},
-                              on_demand={"autodiag"})[0]
-        self.assertIn("按需触发", ev["title"])
-        self.assertNotIn("没有任务会跑它", ev["title"])
-        self.assertEqual(ev["detail"]["schedule_mode"], "on_demand")
+        got = al.silent_events(last, self.now, expected=["autodiag"],
+                               scheduled={"freshness"},
+                               on_demand={"autodiag"})
+        self.assertEqual(got["events"], [], "按需触发的判据不该产静默事件")
+        self.assertEqual(got["unregistered"], [], "它登记过，不是漏登记")
+        self.assertEqual(got["closes"], [])
 
     def test_unmanned_mode_is_explicit(self):
         """无班次必须「登记了才算」：不传就是漏登记，不能默认成安静。"""
@@ -294,19 +300,38 @@ class SilentEdgeCases(unittest.TestCase):
     def test_schedule_mode_always_matches_title_branch(self):
         """有班次两态的 detail 与标题必须同时切：分叉了，页面和落档说的就不是一件事。
 
-        无班次的两态（unmanned / unregistered）都不产 `:silent`，由 NoShift 单独钉。
+        scheduled / external 的文案不同，因为值班人要查的东西不同：前者查巡检链，
+        后者查那个外部计划任务。on_demand / unmanned / unregistered 都不产 `:silent`。
         """
         cases = [
             ("freshness", {"freshness"}, set(), "scheduled", "小时没复跑"),
-            ("autodiag", {"freshness"}, {"autodiag"}, "on_demand", "按需触发"),
+            ("data_health", {"freshness"}, {"data_health"}, "external", "外部任务每日跑"),
         ]
-        for check_id, sched, demand, want_mode, want_title in cases:
+        for check_id, sched, ext, want_mode, want_title in cases:
             with self.subTest(check_id=check_id):
                 ev = silent_only(
                     {check_id: {"ran_at": self.now - timedelta(hours=30)}},
-                    self.now, expected=[check_id], scheduled=sched, on_demand=demand)[0]
+                    self.now, expected=[check_id], scheduled=sched, external=ext)[0]
                 self.assertEqual(ev["detail"]["schedule_mode"], want_mode)
                 self.assertIn(want_title, ev["title"])
+                # 两条都不许说成「没有任务会跑它」——那是 unmanned 的说法
+                self.assertNotIn("没有任务会跑它", ev["title"])
+
+    def test_external_still_closes_when_it_runs(self):
+        """外部班次的判据「刚跑过」也是关闭证据——否则它绿了还得等人点。"""
+        got = al.silent_events({"data_health": {"ran_at": self.now - timedelta(hours=1)}},
+                               self.now, expected=["data_health"],
+                               scheduled={"freshness"}, external={"data_health"})
+        self.assertEqual(got["events"], [])
+        self.assertEqual([c["dedup_key"] for c in got["closes"]], ["data_health:silent"])
+
+    def test_unmanned_is_still_silent_free(self):
+        """反向：unmanned 不许因为「external 会被监测」而顺手开始报。"""
+        got = al.silent_events({"time_alignment": {"ran_at": self.now - timedelta(hours=60)}},
+                               self.now, expected=["time_alignment"],
+                               scheduled={"freshness"}, unmanned={"time_alignment"})
+        self.assertEqual(got["events"], [])
+        self.assertEqual(got["closes"], [], "无班次的判据不许自动关旧事件")
 
     def test_empty_expected_does_not_crash(self):
         """台账为空时一条都不报——但那是调用方的事，这里只保证不崩、不编事件。"""

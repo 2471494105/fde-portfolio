@@ -5,17 +5,24 @@
 | 实际 | 事件看起来 | 会不会自己变绿 |
 |---|---|---|
 | 在清单里，这一轮还没轮到 | `X：26 小时没复跑` | 会，下一轮就跑 |
+| 有班次，但在外部计划任务里 | `X：外部任务每日跑，26 小时没有记录` | 会，外部任务下一次就跑 |
 | 不在清单里，没有任何任务跑它 | `X：163 小时没复跑` | **永远不会** |
 | 从没跑过（新上线、台账被清） | `X：从没跑过` | 看有没有班次 |
+| 按需触发（没有排班） | 不报 | 不适用 |
 
 第三种与第一、二种的分界见 `raise_alerts.plan` 的注释：
 只对「已经跑过的判据」查静默，从没跑过的属于上线问题。
 
 第二种是真事：`time_alignment`（`check_schema.py` 的子命令，要连两个库）
-和 `data_health`（`scripts/data_health.py`）都不在 `scripts/patrol.py` 的 CHECKS 里，
-12-05 之后没再跑过，`gov_alert #15` 挂了 163 小时、标题还是英文 id、
-责任人「待指派」。人看到「163 小时没复跑」会以为等到下一轮就好，
-而下一轮不会来——它不是迟到了，是**没有班次**。
+不在 `scripts/patrol.py` 的 CHECKS 里，12-05 之后没再跑过，`gov_alert #15` 挂了
+163 小时、标题还是英文 id、责任人「待指派」。人看到「163 小时没复跑」会以为
+等到下一轮就好，而下一轮不会来——它不是迟到了，是**没有班次**。
+
+`data_health` 原来也在这张表里，理由是「发布前的一次性检查、没有接进巡检」。
+2026-12-11 查出那句话是假的：Windows 计划任务 `fde_diagnosis_data_health` 每天
+11:12 在跑它，台账 22 行。它有班次，只是班次不在 CHECKS 里——那是
+`EXTERNAL_SCHEDULED` 该回答的问题，不是「没有班次」。归错档的代价是静默检测
+主动跳过它，它停了没人知道。
 
 所以这张表把「有班次」显式写下来，静默事件按它分两种说法。
 `data_contract+source_values` 是一个脚本产两个 check_id，展开成两个；
@@ -49,12 +56,18 @@ SCHEDULED_CHECK_IDS = frozenset({
     "alert_sweep",
 })
 
-# 按需触发：有人显式跑才动，没有固定班次。
+# 按需触发：没有固定班次，也不进静默题面。
 # 与「没班次」**必须分开说**：
 #   - 这两个不是坏了，是本来就没排班（用户明确要求不自动跑）；
 #   - 报成「没有任务会跑它」会让人以为"本该有个任务、没启动"，去查定时器。
 # `autodiag_patrol` 设计上按 1 小时时间槽轮转，但调度没接；
-# `autodiag` 只在 D-1 真跑与人手动触发时出现。
+# `autodiag` 只在哨兵真跑与人手动触发时出现。
+#
+# 2026-12-11：这一档以前是**死路径**——`raise_alerts.plan` 的 expected 从来不含这
+# 两个 id，于是 `_mode_of` 返回 on_demand 的分支、`silent_events` 里那句
+# 「按需触发，没有定时任务」的文案，一行都不会执行。看起来在考虑，实际永不触发。
+# 现在 expected 显式把它们并进来、分支里直接跳过（认识它、但不报），
+# 于是「以后有人想把 autodiag 纳入监测」那天不会突然冒出一条 amber。
 ON_DEMAND_CHECK_IDS = frozenset({"autodiag", "autodiag_patrol"})
 
 # 设计上**没有班次**的判据：能手工跑，但没有任何调度入口。
@@ -78,7 +91,32 @@ ON_DEMAND_CHECK_IDS = frozenset({"autodiag", "autodiag_patrol"})
 UNMANNED_REASONS = {
     "time_alignment": "跨库时间对齐要连两个库，还要先定「两边记的是不是同一时刻」的业务口径；"
                       "口径没定之前排班，只会产出一个没人看得懂的绿。",
-    "data_health": "数据健康度是发布前的一次性检查（scripts/data_health.py），没有接进巡检；"
-                   "接进去之前得先把各节的阈值口径定下来，否则红黄档位没有依据。",
 }
 UNMANNED_CHECK_IDS = frozenset(UNMANNED_REASONS)
+
+# 有班次，但班次**不在 `patrol.py` 的 CHECKS 里**——由系统外的计划任务驱动。
+#
+# 为什么必须单列、不能塞进 UNMANNED（这是 2026-12-11 修的一处真静默失效）：
+# `unmanned` 的语义是「没有任何调度入口」，静默检测据此**跳过**它。而这几条有调度、
+# 停了就是事故，只是停的地方不在本系统里。塞进 unmanned 等于「关掉一条监测」，
+# 而且理由写得越像那么回事，越没人复查：
+#   `data_health` 原来的理由写「发布前的一次性检查……没有接进巡检」，
+#   而 Windows 计划任务 `fde_diagnosis_data_health` 每天 11:12 在跑
+#   （`gov_check_run` 里 22 行，最后 2026-12-11 11:12:39）。那句理由是真的假话。
+#
+# 一手对照 Prometheus 的 `absent()`：
+#   「returns an empty vector if the vector passed to it has any elements ... and a
+#    1-element vector with the value 1 if the vector passed to it has no elements.
+#    This is useful for alerting on when no time series exist for a given metric name
+#    and label combination.」
+# 也就是「该有数据的目标，要查它有没有数据」。把一个在 scrape 名单外、但实际有 job
+# 在跑的 target 标成「不存在」，`absent()` 就永远看不见它。
+#   https://prometheus.io/docs/prometheus/latest/querying/functions/
+#
+# 与 SCHEDULED 的区别只在**文案和粒度**：都判静默、都会因「刚跑过」自动关。
+EXTERNAL_SCHEDULED_REASONS = {
+    "data_health": "由 Windows 计划任务 fde_diagnosis_data_health 每日 11:12 跑 "
+                   "scripts/health_daily.ps1，不在 patrol.py 的 CHECKS 里；"
+                   "按日粒度判静默。",
+}
+EXTERNAL_SCHEDULED_CHECK_IDS = frozenset(EXTERNAL_SCHEDULED_REASONS)

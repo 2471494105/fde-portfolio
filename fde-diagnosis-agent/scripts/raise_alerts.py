@@ -39,7 +39,8 @@ if str(ROOT) not in sys.path:
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
 from app.ds.coverage import (  # noqa: E402
-    ON_DEMAND_CHECK_IDS, SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
+    EXTERNAL_SCHEDULED_CHECK_IDS, ON_DEMAND_CHECK_IDS, SCHEDULED_CHECK_IDS,
+    UNMANNED_CHECK_IDS,
 )
 
 CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
@@ -273,9 +274,13 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # 但它仍然是巡检的一步，停了照样得报——只是报成「没人复跑」这一类
     # （`silent_events` 的 issue_fields 固定归 alert_sweep），不混进数据类。
     #
-    # `on_demand` 单独一个集合、不进题面：autodiag 本来就没有班次，
-    # "它这小时没跑"不是异常。塞进来会每轮提醒一件正常的事，真静默反而被淹掉。
-    expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS))
+    # 五档都进题面，靠 `_mode_of` 分说法：
+    #   - SCHEDULED / EXTERNAL 要报（后者班次在别的计划任务里，停了同样是事故）；
+    #   - ON_DEMAND 认识它但不报（`silent_events` 里直接跳过）——并进来是为了让
+    #     「按需触发」那条分支真的可执行；以前 autodiag 从不进题面，那段代码一行都没跑过；
+    #   - `last` 里冒出来的陌生 id → unregistered，必须报。
+    expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS)
+                      | set(EXTERNAL_SCHEDULED_CHECK_IDS) | set(ON_DEMAND_CHECK_IDS))
     # 剩下的两种说法靠 scheduled/on_demand 传下去：在清单里是「迟到了」，
     # 不在清单里是「没有班次」——后者等多久都不会绿（time_alignment 挂在页面上 163 小时那次）。
     #
@@ -285,6 +290,7 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # `:silent` 的关闭一起跳掉，`#12 alert_sweep:silent` 因此挂了 12 天。
     silent = al.silent_events(last, now, expected=expected,
                               scheduled=SCHEDULED_CHECK_IDS,
+                              external=EXTERNAL_SCHEDULED_CHECK_IDS,
                               on_demand=ON_DEMAND_CHECK_IDS,
                               unmanned=UNMANNED_CHECK_IDS)
     events.extend(silent["events"])

@@ -115,6 +115,52 @@ class Coverage(unittest.TestCase):
         self.assertEqual(g.coverage_errors(seen), [])
 
 
+class SilentClaim(unittest.TestCase):
+    """第 5 条：登记「没有班次」的判据，台账里不许有近期运行记录。
+
+    这条闸守的是「理由是不是真的」。前四条只能查理由**写了没有、够不够长**，
+    写一句像模像样但事实是假的话照样全绿——2026-12-11 就是这么漏的：
+    `data_health` 的理由写「没有接进巡检」，而计划任务每天在跑它。
+    """
+
+    now = datetime(2026, 12, 11, 23, 0, tzinfo=TZ)
+
+    def setUp(self):
+        self.g = load_gate()
+
+    def test_recent_run_contradicts_the_claim(self):
+        errs = self.g.silent_claim_errors(
+            {"data_health": self.now - timedelta(hours=3)},
+            now=self.now, unman={"data_health"})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("3.0 小时前刚跑过", errs[0])
+        self.assertIn("EXTERNAL_SCHEDULED", errs[0])
+
+    def test_old_run_does_not_contradict(self):
+        """手工调试跑过一次不算「有班次」：6 天前那次（time_alignment 的实况）不红。"""
+        self.assertEqual(self.g.silent_claim_errors(
+            {"time_alignment": self.now - timedelta(hours=144)},
+            now=self.now, unman={"time_alignment"}), [])
+
+    def test_never_ran_is_not_a_contradiction(self):
+        self.assertEqual(self.g.silent_claim_errors({}, now=self.now,
+                                                    unman={"time_alignment"}), [])
+
+    def test_future_run_is_not_swallowed(self):
+        """记录在未来：也不该被当成「没冲突」——那是时钟问题，得让它露出来。"""
+        errs = self.g.silent_claim_errors(
+            {"time_alignment": self.now + timedelta(hours=2)},
+            now=self.now, unman={"time_alignment"})
+        self.assertEqual(errs, [], "未来时间不该按「近期跑过」算，但也别在这里报——"
+                                   "静默检测那边有专门的时钟分支")
+
+    def test_data_health_is_declared_as_external_not_unmanned(self):
+        """回归钉子：这一条每天在跑，不许再被登记成「没有班次」。"""
+        self.assertNotIn("data_health", coverage.UNMANNED_CHECK_IDS)
+        self.assertIn("data_health", coverage.EXTERNAL_SCHEDULED_CHECK_IDS)
+        self.assertIn("data_health", coverage.EXTERNAL_SCHEDULED_REASONS)
+
+
 class ExitCodes(unittest.TestCase):
     """跑不了不装绿：连不上库时静态通过也要退 3。"""
 

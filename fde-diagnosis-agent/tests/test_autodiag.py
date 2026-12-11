@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app.autodiag import runner, sink, source
+from app.autodiag import prompt, runner, sink, source
 from app.autodiag.diagnose import agent_diagnose
 from app.autodiag.model import (
     TITLE_MAX,
@@ -106,7 +106,7 @@ class PromptTest(unittest.TestCase):
     def test_uses_issue_name_not_the_counted_title(self):
         # 带计数的标题会诱导模型引用一个没有工具出处的数字，
         # 而数字护栏会因此把结论拦成 blocked（2026-12-11 真跑踩过）。
-        msg = source.to_prompt({
+        msg = prompt.to_prompt({
             "title": "缺陷记录字段越界或空批次：5 行（新增 0）",
             "check_id": "defect_fields",
             "detail": {"issue_name": "缺陷记录字段越界、时间穿越、批次为空"},
@@ -115,13 +115,13 @@ class PromptTest(unittest.TestCase):
         self.assertNotIn("5 行", msg)
 
     def test_carries_device_and_its_provenance(self):
-        msg = source.to_prompt({"title": "x", "check_id": "c1", "detail": {}},
+        msg = prompt.to_prompt({"title": "x", "check_id": "c1", "detail": {}},
                                device="CX-101", evidence="biz_defect_record 的 5 行之一")
         self.assertIn("CX-101", msg)
         self.assertIn("biz_defect_record 的 5 行之一", msg)
 
     def test_falls_back_to_title_when_issue_name_missing(self):
-        msg = source.to_prompt({"title": "某判据红了", "check_id": "c1", "detail": {}})
+        msg = prompt.to_prompt({"title": "某判据红了", "check_id": "c1", "detail": {}})
         self.assertIn("某判据红了", msg)
 
 
@@ -129,13 +129,13 @@ class RowCountTest(unittest.TestCase):
     def test_prefers_red_count_over_new_ids(self):
         # new_ids 是「本轮新增」不是总数：空数组会被算成 0，于是 prompt 说「0 行」
         # 而标题说「5 行」，模型当场看见矛盾。
-        self.assertEqual(source._row_count({"red_count": 5, "new_ids": []}), 5)
+        self.assertEqual(prompt.row_count({"red_count": 5, "new_ids": []}), 5)
 
     def test_new_ids_alone_is_not_a_total(self):
-        self.assertIsNone(source._row_count({"new_ids": []}))
+        self.assertIsNone(prompt.row_count({"new_ids": []}))
 
     def test_falls_back_to_ids_length(self):
-        self.assertEqual(source._row_count({"ids": ["a", "b"]}), 2)
+        self.assertEqual(prompt.row_count({"ids": ["a", "b"]}), 2)
 
 
 class PickSqlTest(unittest.TestCase):

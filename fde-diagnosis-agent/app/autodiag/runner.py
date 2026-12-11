@@ -29,9 +29,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.autodiag import sample, sink, source
+from app.autodiag import prompt, sample, sink, source
 from app.autodiag.diagnose import DIAG_TIMEOUT_S, agent_diagnose
-from app.autodiag.model import DiagOutcome, DiagResult, DiagStatus, assert_not_false_green
+from app.autodiag.contract import DiagOutcome, DiagResult, DiagStatus
+from app.autodiag.judge import assert_not_false_green
 
 # 自己那把锁的 TTL（秒）。
 # 依据：DIAG_TIMEOUT_S(60) + 写回与连库重试的余量，取 5 倍。
@@ -164,7 +165,7 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime) -> R
             hit = sample.device_of(conn, event)
             if hit:
                 device, why = hit
-                outcome = agent_diagnose(source.to_prompt(event, device, why),
+                outcome = agent_diagnose(prompt.to_prompt(event, device, why),
                                          invoke=diagnose)
             else:
                 # 落不到设备就不调模型：省一次调用，也免得它反问出一个假结论。

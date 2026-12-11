@@ -1,0 +1,143 @@
+"""纯判定：把一次 agent 运行的 state 翻成五态之一。不调模型、不读写库、不知道"事件"是什么。
+
+按 DOC-152，判定从 IO 里搬出来：原来 `diagnose._to_outcome` 与 `ThreadPoolExecutor`
+超时逻辑住在同一个文件，纯函数被线程挡着，只能连超时一起测。现在它可以单测到每一条分支。
+
+这一层只有一件事重要：**不许把失败的运行说成成功**。所以每个出口都必须落到
+`DiagStatus` 的某一态，没有「默认 ok」。
+"""
+
+from __future__ import annotations
+
+from app.autodiag.contract import HEADLINE_MAX, DiagOutcome, DiagStatus
+
+# 哪些词在非 ok 态出现就等于假绿。全部小写比较。
+FORBIDDEN_PHRASES = ("无异常", "未见异常", "一切正常", "没有问题", "无问题")
+
+# 反问/要东西的特征词：出现这些，说明模型在等人补输入，不是在下结论。
+#
+# **不收「缺少」**：2026-12-11 第三次真跑就栽在这——结论写的是
+# 「缺陷记录写入侧缺少字段级校验」，一句正经诊断，被「缺少」判成了反问，
+# 一条真结论被降级成 amber。描述性的「缺少 X」和索取性的「还缺 X」不是一回事，
+# 所以这里只留索取句式的词。
+CLARIFY_MARKERS = (
+    "还缺", "请提供", "请补充", "请告诉我", "请告知", "麻烦提供", "需要你", "需要知道", "能否提供",
+)
+
+# 真结论的特征词。和上面同时出现时**算结论**——「缺少标定记录，建议先复标」
+# 是一句有用的判断，不该被当成反问藏起来。
+#
+# 这里只收「判断类」的词（根因/原因/建议/应该/因为），**不收**「排查」「定位」：
+# 那两个是动作动词，既能出现在结论里（「建议排查三张表」），也能出现在反问里
+# （「请提供发生时间，我好排查」）。收了它们，「请提供时间我好排查」就会被
+# 判成结论——这正是加这个函数要堵的那句话。
+CONCLUSION_MARKERS = ("根因", "原因", "建议", "应该", "因为")
+
+
+def headline_of(text: str, limit: int = HEADLINE_MAX) -> str:
+    """从结论全文里取第一句能当标题的话。
+
+    取第一个非空行，再按中文句号/换行切成第一句。不自己概括——
+    概括就是第二次生成，等于凭空造结论。
+    """
+    for line in (text or "").splitlines():
+        # 两端的 markdown 记号一起剥：只在左边剥会把 `**结论**` 的右半边留在标题里，
+        # 标题要能直接进页面，不能带半个加粗符。
+        s = line.strip().strip("#>*- ").strip()
+        if not s:
+            continue
+        for sep in ("。", "；", "！", "？"):
+            i = s.find(sep)
+            if i > 0:
+                s = s[:i]
+                break
+        return s[:limit]
+    return ""
+
+
+def assert_not_false_green(outcome: DiagOutcome) -> None:
+    """非 ok 态的 headline 不许写成「没问题」。
+
+    放在写库前的调用链上（runner 调），也在单测里直接钉住。
+    抛 ValueError 而不是 log：假绿一旦写进库，中控台就有一行看起来正常的记录，
+    事后没法区分「真没问题」和「没跑成」。
+    """
+    if outcome.status is DiagStatus.OK:
+        return
+    low = (outcome.headline or "").lower()
+    for bad in FORBIDDEN_PHRASES:
+        if bad in low:
+            raise ValueError(
+                f"状态 {outcome.status.value} 的结论写成了「{bad}」；"
+                "跑挂/超时/被拦都不得落成「无异常」"
+            )
+
+
+def looks_like_clarification(headline: str) -> bool:
+    """这句话是在下结论，还是在等人补输入。
+
+    启发式，宁可漏判。漏判的后果是多一条看起来像结论的反问（amber 也拦不住，
+    只能靠 prompt 治）；误判的后果是把一句有用的判断藏进 amber 里，人得点开
+    才知道——后者更贵，所以加了 `CONCLUSION_MARKERS` 兜底：
+    「缺少标定记录，建议先复标」同时命中两边，按**结论**处理。
+    """
+    s = (headline or "").strip()
+    if not s:
+        return False
+    if not any(m in s for m in CLARIFY_MARKERS):
+        return False
+    return not any(m in s for m in CONCLUSION_MARKERS)
+
+
+def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
+    """把 agent 的 state 翻成五态。判据顺序是有意的，别调换。
+
+    顺序的理由：护栏 > 有没有字 > 是不是结论。
+    - 先看 `blocked`：被拦下的结论即使有全文也不能用。
+    - 再看 `final_text` 是否为空：跑完没字等于没答。
+    - 最后看像不像反问：有字、没被拦、没超时，但只是「还缺一个设备编号」。
+    """
+    final_text = state.get("final_text") or ""
+    # run() 返回的是**原始 state**，引用统计的键叫 `cite_stats`；
+    # `cite` 是 result_event() 的出口名。两个都认，因为测试里注入的 state
+    # 走的是 result_event 的形状（2026-12-11 真跑暴露：只读 cite 拿到空 dict，
+    # 页面上「引用未回传」看着像是模型没给，其实是键名读错了）。
+    cite = state.get("cite_stats") or state.get("cite") or {}
+    blocked = state.get("blocked") or []
+    trace_id = state.get("trace_id") or ""
+
+    # 先看护栏：被拦下的结论即使有全文也不能用（B-09 / C-33 那类「授权 ≠ 确认」）。
+    if blocked:
+        return DiagOutcome(
+            status=DiagStatus.BLOCKED,
+            headline=f"结论被护栏拦下（{len(blocked)} 条），不可用",
+            final_text=final_text, cite=cite, trace_id=trace_id,
+            elapsed_s=elapsed, blocked=list(blocked),
+        )
+
+    # 再看有没有结论：跑完了但 final_text 为空，等于没答。
+    head = headline_of(final_text)
+    if not head:
+        return DiagOutcome(
+            status=DiagStatus.ERROR,
+            headline="跑完了但没有结论（final_text 为空）",
+            final_text=final_text, cite=cite, trace_id=trace_id,
+            elapsed_s=elapsed,
+            error=f"stop_reason={state.get('stop_reason') or '?'}",
+        )
+
+    # 有字但不一定是结论：真跑里 agent 会把自动任务的 prompt 当成用户提问，
+    # 回一句「还缺一个设备编号」。这句话非空、没被拦、没超时，但它是反问。
+    if looks_like_clarification(head):
+        return DiagOutcome(
+            status=DiagStatus.INSUFFICIENT,
+            headline=f"agent 反问未下结论：{head}",
+            final_text=final_text, cite=cite, trace_id=trace_id,
+            elapsed_s=elapsed,
+            error="insufficient_input: 模型要求补充信息，未给判断",
+        )
+
+    return DiagOutcome(
+        status=DiagStatus.OK, headline=head, final_text=final_text,
+        cite=cite, trace_id=trace_id, elapsed_s=elapsed, blocked=[],
+    )

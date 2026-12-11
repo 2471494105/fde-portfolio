@@ -21,8 +21,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.autodiag.model import TITLE_MAX, DiagResult
-from app.autodiag.source import KEY_PREFIX, SELF_CHECK_ID
+from app.autodiag.contract import KEY_PREFIX, SELF_CHECK_ID, TITLE_MAX, DiagResult
 
 # 借用的 kind。见模块 docstring。
 KIND_BORROWED = "check_red"

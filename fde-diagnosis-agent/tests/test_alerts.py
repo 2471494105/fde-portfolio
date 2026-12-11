@@ -707,6 +707,57 @@ class UpsertWritesOwnerAndCascade(unittest.TestCase):
         self.assertEqual(len(owned), 1, "原事件的关闭被误加了 check_id，会一条都关不掉")
 
 
+class DeliveryWatch(unittest.TestCase):
+    """哨兵自己发不出消息要单独报：连续两轮 fail 才叫人。
+
+    依据：`AlertmanagerFailedToSendAlerts` 是「失败率 > 1% 且 `for: 5m`」，
+    不是「一次失败就报」。本项目 30 分钟一批，2 轮 = 60 分钟，已比它宽 12 倍。
+    单轮 fail 交给 `needs_redelivery` 补推——第六刀立的规矩，不能被这一支推翻。
+    """
+
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=TZ)
+
+    @classmethod
+    def _row(cls, status, *, run_id=1, minutes_ago=0, channel="feishu", error=None):
+        return {"check_id": "alert_sweep", "run_id": run_id, "status": status,
+                "ran_at": cls.now - timedelta(minutes=minutes_ago),
+                "red_count": 0,
+                "details": {"channel": channel, "error": error}}
+
+    def test_two_failed_rounds_raise_one_amber(self):
+        out = al.delivery_events([self._row("fail"), self._row("fail", minutes_ago=30)])
+        self.assertEqual(len(out["events"]), 1)
+        ev = out["events"][0]
+        self.assertEqual(ev["dedup_key"], "alert_sweep:delivery")
+        self.assertEqual(ev["severity"], "amber")
+        self.assertIn("连续 2 轮", ev["title"])
+        self.assertIn("feishu", ev["title"])
+        self.assertEqual(out["closes"], [])
+
+    def test_a_single_failure_is_left_to_redelivery(self):
+        """一次抖动交给补推，不叫人。"""
+        out = al.delivery_events([self._row("fail"), self._row("ok", minutes_ago=30)])
+        self.assertEqual(out, {"events": [], "closes": []})
+
+    def test_first_ever_run_failing_is_not_enough(self):
+        """只有一轮记录时没有「连续」可言。"""
+        out = al.delivery_events([self._row("fail")])
+        self.assertEqual(out, {"events": [], "closes": []})
+
+    def test_recovery_closes(self):
+        out = al.delivery_events([self._row("ok"), self._row("fail", minutes_ago=30)])
+        self.assertEqual(out["events"], [])
+        self.assertEqual([c["dedup_key"] for c in out["closes"]], ["alert_sweep:delivery"])
+        self.assertIn("已恢复", out["closes"][0]["reason"])
+
+    def test_plan_wires_it(self):
+        """接线点：`plan()` 对 `alert_sweep` 整条 continue，这一支必须自己接上。"""
+        ra = load_raise_alerts("raise_alerts_delivery")
+        rows = [self._row("fail", run_id=2), self._row("fail", run_id=1, minutes_ago=30)]
+        events, _closes, _summary = ra.plan(rows, [], self.now)
+        self.assertIn("alert_sweep:delivery", [e["dedup_key"] for e in events])
+
+
 class Overdue(unittest.TestCase):
     today = date(2026, 12, 10)
 

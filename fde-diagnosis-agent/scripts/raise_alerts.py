@@ -224,6 +224,13 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
             continue
         events.extend(al.plan_transition(cid, None, cur)["events"])
 
+    # 哨兵自己发不出消息：单独一支。它既不是数据红（`red_count` 的口径是推送数）、
+    # 也不是 error（那表示脚本崩了）——它表示「跑完了，但没送到人手上」。
+    # 上面那个循环对它整条 continue，`status='fail'` 因此曾经零事件。
+    delivery = al.delivery_events(by_check.get("alert_sweep") or [])
+    events.extend(delivery["events"])
+    closes.extend(delivery["closes"])
+
     # `last` 只喂静默判定，所以**不按 `is_external` 过滤**：那个过滤是给 `:red`
     # 事件用的（外部自检的结果不进客户库事件流），跟「它多久没跑」是两件事。
     # 剔了会有个很难看的假事件：source_values 明明刚跑过，因为被剔出 last，

@@ -125,6 +125,21 @@ OWNERS = {
 
 SILENT_HOURS = 24
 
+# 连续几轮「外发失败」才报。**2 这个数不是拍的**：
+#
+# 依据：Alertmanager 官方 mixin 的 `AlertmanagerFailedToSendAlerts` 是
+# `rate(notifications_failed_total) / rate(notifications_total) > 0.01` **且 `for: 5m`**
+# （monitoring.mixins.dev/alertmanager）；集群级再加一条 `min by (job, integration) > 0.01`。
+# 它按分钟级指标持续评估，本项目是 30 分钟一批，取 2 轮 = 60 分钟，已比它宽 12 倍。
+#
+# 为什么不是 1：单轮 fail 可能只是一次 8 秒 urlopen 超时，`needs_redelivery` 下一轮会补推
+# ——瞬时抖动交给重试，只有抖动变成常态才值得把人叫醒。这正是第六刀立的规矩。
+#
+# 失效条件：扫描频率改动（cron 从 30 分钟改成 5 分钟）时必须重算这个轮数，
+# 否则 2 轮只有 10 分钟，比大厂还敏感，会把抖动当故障报。
+DELIVERY_MIN_RUNS = 2
+DELIVERY_KEY = "alert_sweep:delivery"
+
 # 标题里的量词。判据的红不是都用「行」数：契约是「失败断言 + 隔离区行」的件数，
 # 值域是「越界列」数。写成「行」会在客户面前立刻被抓住——数字对不上口径。
 UNITS = {
@@ -395,6 +410,64 @@ def silent_events(
             }
         )
     return {"events": out, "closes": closes}
+
+
+def delivery_events(rows: list[dict], *, owner: str | None = None) -> dict:
+    """中控台自己发不出消息：连续 `DELIVERY_MIN_RUNS` 轮 `status='fail'` 才报。
+
+    **为什么需要这一支**：`alert_sweep` 的台账里 `status='fail'` 表示「这一轮有事件没送到
+    人手上」，但 `plan()` 对这个 check_id 整条 `continue`（它的 `red_count` 是推送数、
+    不是违约行），而 `:self_error` 扫描只认 `status='error'`。于是 `fail` 落在台账里、
+    事件流里一条都没有——webhook 配错或 token 过期时，所有告警推不出去，页面上风平浪静。
+    这是「关掉=修好」的镜像：**通知管道自己坏了，没人知道。**
+
+    大厂把这件事做成标准配置：`AlertmanagerFailedToSendAlerts`（warning）报单实例发不出，
+    `AlertmanagerClusterFailedToSendAlerts`（critical）报整簇发不出——**链路两端各一条**，
+    因为它要区分「还有备份」和「没有备份」。本项目单实例，「还有备份」这一档不存在，
+    所以只留一条；「这一轮没送出去」交给 `needs_redelivery`（不叫人），
+    「连续几轮都没送出去」才是这一条。
+
+    `rows` 按时间倒序（`rows[0]` 最新，来自 `LATEST_TWO_SQL`）。返回 `{"events","closes"}`。
+    """
+    owner = owner or OWNERS.get("alert_sweep") or "值班人"
+    if not rows:
+        return {"events": [], "closes": []}
+
+    cur = rows[0]
+    status = (cur.get("status") or "").lower()
+    if status == "ok":
+        # 外发恢复了。哪怕之前没报过，这条 close 也只是命中 0 行，无害。
+        return {"events": [],
+                "closes": [{"dedup_key": DELIVERY_KEY, "reason": "外发已恢复（最近一轮 ok）"}]}
+    if status != "fail":
+        return {"events": [], "closes": []}
+
+    recent = [(r.get("status") or "").lower() for r in rows[:DELIVERY_MIN_RUNS]]
+    if len(recent) < DELIVERY_MIN_RUNS or any(s != "fail" for s in recent):
+        # 只有一轮 fail（首次失败，或上一轮还是 ok）：交给补推，不叫人。
+        return {"events": [], "closes": []}
+
+    d = cur.get("details") or {}
+    return {
+        "events": [{
+            "dedup_key": DELIVERY_KEY,
+            "check_id": "alert_sweep",
+            "kind": "check_red",
+            "severity": "amber",
+            "title": f"中控台连续 {DELIVERY_MIN_RUNS} 轮没把事件发出去"
+                     f"（通道 {d.get('channel') or '未知'}）",
+            "detail": {
+                "runs_failed": DELIVERY_MIN_RUNS,
+                "last_ran_at": cur.get("ran_at"),
+                "channel": d.get("channel"),
+                "error": d.get("error"),
+                **issue_fields("alert_sweep"),
+            },
+            "owner": owner,
+            "notify": True,
+        }],
+        "closes": [],
+    }
 
 
 def overdue_events(

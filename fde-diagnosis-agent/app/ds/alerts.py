@@ -273,6 +273,18 @@ def plan_transition(
         if prev_n > 0:
             closes.append({"dedup_key": key_red, "reason": "复跑归零（0 行违约，未经人工声明）"})
         closes.append({"dedup_key": key_silent, "reason": "判据在跑"})
+
+    # 走到这里说明这一轮**它正常跑完了**（`status='error'` 上面已 return）。
+    # 若上一轮崩过，`:self_error` 必须在这里关掉：原先**没有任何地方关它**——
+    # error 那一支只产事件，非 error 分支只关 `:red` / `:silent`。于是它一次触发就
+    # 永久挂着，「修好了」显示成「还在崩」。那是**假红**：事件与实况脱节，
+    # 和「关掉=修好」同源，只是方向相反。
+    # 顺序放在最后是故意的：先关问题（`:red` / `:silent`），再关它自己的故障，
+    # 阅读「这一轮关了什么」时按因果顺序看。`cur.get('status')` 为空（没有本轮记录）
+    # 时不关——没有本轮结果，就没有「它跑通了」的证据。
+    if cur.get("status"):
+        closes.append({"dedup_key": f"{check_id}:self_error",
+                       "reason": "判据已恢复正常运行"})
     return {"events": events, "closes": closes}
 
 

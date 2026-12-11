@@ -463,6 +463,41 @@ class PlanSelfError(unittest.TestCase):
         keys = self._keys([self._row("freshness", status="ok")])
         self.assertNotIn("freshness:self_error", keys)
 
+    def test_recovery_closes_the_self_error(self):
+        """崩了 → 修好：`:self_error` 必须被关。
+
+        原先**没有任何地方关它**：`plan_transition` 只在 error 那一支产事件，
+        非 error 分支只关 `:red` / `:silent`。于是它一次触发就永久挂着——
+        「修好了」显示成「还在崩」，这是假红，与「关掉=修好」同源、方向相反。
+        """
+        prev = {"run_id": 9, "ran_at": self.now, "status": "error", "red_count": 0}
+        cur = {"run_id": 10, "ran_at": self.now, "status": "ok", "red_count": 0, "ids": []}
+        keys = [c["dedup_key"] for c in al.plan_transition("freshness", prev, cur)["closes"]]
+        self.assertIn("freshness:self_error", keys)
+
+    def test_recovery_into_red_still_closes_it(self):
+        """崩了 → 跑通了但真红了：它也「没在崩」，`:self_error` 照样关。
+
+        红由 `:red` 自己说。两条并存会让人以为「同时又崩又红」，
+        而实际只有一件事：判据恢复了，并且判出了红。
+        """
+        prev = {"run_id": 9, "ran_at": self.now, "status": "error", "red_count": 0}
+        cur = {"run_id": 10, "ran_at": self.now, "status": "fail",
+               "red_count": 1, "ids": ["302"]}
+        out = al.plan_transition("freshness", prev, cur)
+        self.assertIn("freshness:self_error", [c["dedup_key"] for c in out["closes"]])
+        self.assertIn("freshness:red", [e["dedup_key"] for e in out["events"]])
+
+    def test_a_still_crashing_check_keeps_its_event_open(self):
+        """崩着的时候不许关。这是「关掉=修好」的反面闸：
+
+        修法若把那条 close 挪到 `status == 'error'` 判断之前，这里会红。
+        """
+        prev = {"run_id": 9, "ran_at": self.now, "status": "error", "red_count": 0}
+        cur = {"run_id": 10, "ran_at": self.now, "status": "error", "red_count": 0}
+        out = al.plan_transition("freshness", prev, cur)
+        self.assertNotIn("freshness:self_error", [c["dedup_key"] for c in out["closes"]])
+
 
 class PatrolCoverage(unittest.TestCase):
     """覆盖清单只有一个真相：`scripts/patrol.py` 的 CHECKS。

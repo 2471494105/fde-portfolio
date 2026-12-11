@@ -721,6 +721,34 @@ class TitleOwnerCoverage(unittest.TestCase):
             self.assertIn(cid, al.TITLES, f"{cid} 缺中文名，页面会显示裸 id")
             self.assertNotEqual(al.OWNERS.get(cid), None, f"{cid} 缺责任人")
 
+    def test_titles_have_no_orphan_keys(self):
+        """反向：登记了、但没有任何路径会产生这个 id —— 死键。
+
+        为什么需要这一条（2026-12-12）：上面三条闸只查「真 id 有没有登记」，
+        没人查「登记了的是不是真 id」。于是 `TITLES` 里躺着 `value_domain` ——
+        那是 `app/ds/value_domain.py` 的**模块名**，不是 check_id（真 id 是
+        `source_values`，同一个脚本产出的另一个 id）。台账 441 行、`gov_alert` 9 个 id，
+        全都不叫 `value_domain`。
+
+        死键不是无害的：它让人以为「值域判据已经在这一层有名字了」，
+        而真正出问题时页面走的是 `source_values` 那条。查了一下午才查出自己按模块名
+        去对 check_id —— 闸不查这一半，这一半就只能靠人记得。
+
+        `PLANNED` 是有注释说明的预留（等接线），与死键的区别只在于「说没说自己还没接线」。
+        """
+        from app.ds.coverage import (EXTERNAL_SCHEDULED_CHECK_IDS, ON_DEMAND_CHECK_IDS,
+                                     SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS)
+
+        live = (set(SCHEDULED_CHECK_IDS) | set(ON_DEMAND_CHECK_IDS)
+                | set(UNMANNED_CHECK_IDS) | set(EXTERNAL_SCHEDULED_CHECK_IDS))
+        # alerts.py TITLES 里那条注释写明了「判据在 app/ds/checks.py，从未进过巡检与台账」。
+        planned = {"work_order_state_stage_conflict"}
+
+        orphans = set(al.TITLES) - live - planned
+        self.assertFalse(orphans, "这些 key 没有任何路径会产生事件，是死键：%s" % sorted(orphans))
+        self.assertFalse(set(al.OWNERS) - live - planned,
+                         "OWNERS 里有死键：%s" % sorted(set(al.OWNERS) - live - planned))
+
 
 # ---------------------------------------------------------------- upsert 的行为测试
 # 前面那些测的是纯函数（要不要推、标题怎么写）。这一段测**真的写进库的那条 SQL**：

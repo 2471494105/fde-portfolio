@@ -23,7 +23,6 @@ TITLES = {
     "alarm_ack": "报警挂着没人接、也没人销",
     "source_schema": "源端表结构与登记对不上",
     "source_values": "源端数值越界或量纲错位",
-    "value_domain": "数值量纲或枚举值越界",
     "data_contract": "脏数据被挡在主表外、或契约断言不达标",
     # 扫描自己也是一条要被观测的判据：它停了，中控台上的数字就不再代表现在
     "alert_sweep": "事件扫描（中控台自检）",
@@ -95,7 +94,6 @@ RED_FROM_LEDGER = frozenset({
     "alarm_ack",
     "source_schema",
     "source_values",
-    "value_domain",
     "data_contract",
     "alert_sweep",  # 循环里另有 skip，见 raise_alerts.plan
 })
@@ -116,7 +114,6 @@ OWNERS = {
     "autodiag": "值班人",
     # 与 TITLES 同批补的：漏登记的判据，owner 会落到「待指派」，
     # 页面上看起来像"没人管"，实际只是没人登记（`#15` 就是这样）。
-    "value_domain": "质量工程师",
     "freshness": "数据管理员",
     "ref_integrity": "数据管理员",
     "data_health": "数据管理员",

@@ -14,6 +14,7 @@ ro_reader 两种角色），`prove_gates` 按自己的边界不收「需环境�
 import contextlib
 import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -134,6 +135,33 @@ class DbFloorRefusalIsUnrun(unittest.TestCase):
         code, out = _quiet(check_schema.main, ["--only", "db_floor", f"--dsn={dsn}"])
         self.assertEqual(code, 2)
         self.assertIn("拒绝在 fde_rag 上跑", out)
+
+
+class SourceValuesPrintsDenominator(unittest.TestCase):
+    """S5 的分母要出现在跑的人眼前，不能只躺在 `--json-out` 里（DOC-155 §六）。
+
+    这两条钉的是「打印」而不是「计算」：计算那一半在 `test_value_domain`，
+    但如果没人把 `coverage` 打出来，那段统计就只是 JSON 里的一个没人读的键。
+    """
+
+    def _probe(self, rows):
+        d = Path(tempfile.mkdtemp()) / "probe.csv"
+        d.write_text("\n".join([",".join(["rec_id", "conf_pct"])]
+                               + [",".join(r) for r in rows]) + "\n", encoding="utf-8")
+        return d
+
+    def test_skipped_values_show_up_as_denominator(self):
+        p = self._probe([["1", "91"], ["2", ""]])
+        code, out = _quiet(check_schema.main_source_values,
+                           ["--client=client_a", "--table=defect_logs", f"--source={p}"])
+        self.assertIn("分母 conf_pct.range 1/2（empty=1）", out, out)
+
+    def test_clean_column_prints_nothing(self):
+        """全判过的不打——每列一条会把真正的跳过淹掉。"""
+        p = self._probe([["1", "91"], ["2", "88"]])
+        code, out = _quiet(check_schema.main_source_values,
+                           ["--client=client_a", "--table=defect_logs", f"--source={p}"])
+        self.assertNotIn("分母", out, out)
 
 
 if __name__ == "__main__":

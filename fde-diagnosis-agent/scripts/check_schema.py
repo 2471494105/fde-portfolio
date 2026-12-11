@@ -1183,6 +1183,16 @@ def main_source_values(argv: list) -> int:
         worst = max(worst, r["exit"])
         tag = {3: "FAIL-拒跑", 1: "FAIL", 0: "ok" if not r["findings"] else "warn"}[r["exit"]]
         print(f"[{tag}] {client}/{t}  rows={r['rows_scanned']}  列={r['domains_checked']}")
+        # 分母要打在跑的人眼前，不能只躺在 --json-out 里（DOC-155）。
+        # 只打「有跳过」的那几条：全量列出来会淹掉上面那行，而没跳过的判据本来就没什么要说。
+        # 为什么逐条打而不是加总：`coverage` 判据的分母是「声明取值数」，`range` 的是「值数」，
+        # 加起来会得出一个没有意义的数（44 + 200 说明不了任何事）。
+        for c in r["coverage"]:
+            if c["checked"] == c["considered"]:
+                continue
+            why = "，".join(f"{k}={v}" for k, v in c["skipped"].items() if v)
+            print(f"        分母 {c['column']}.{c['check']} "
+                  f"{c['checked']}/{c['considered']}" + (f"（{why}）" if why else ""))
         for f in r["findings"]:
             mark = {"breaking": "S5 拒跑", "red": "S5", "yellow": "S5 黄", "note": "S5 记"}[f["severity"]]
             print(f"        {mark} {f['column']}：{f['message']}"

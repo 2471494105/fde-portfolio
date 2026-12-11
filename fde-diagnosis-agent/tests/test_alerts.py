@@ -289,6 +289,54 @@ class Downgrade(unittest.TestCase):
         self.assertFalse(e["detail"]["downgraded"], "升档不是降档")
 
 
+class LedgerReadContract(unittest.TestCase):
+    """`plan()` 的输入契约：同一个判据两行、新的在前。这条契约只写在 SQL 里。
+
+    钉它的理由和 F-26 一样——SQL 一改，坏法不是报错，而是「某个判据从 `last`
+    里消失」，于是静默检测悄悄少报一条。尤其别为了性能加 `LIMIT`：
+    `ORDER BY ran_at DESC LIMIT N` 砍掉的是**最老的判据**，正好是静默最该报的那几个。
+    """
+
+    @staticmethod
+    def _ra():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "raise_alerts_ledger", ROOT / "scripts" / "raise_alerts.py")
+        ra = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ra)
+        return ra
+
+    def test_reads_latest_two_per_check_without_limit(self):
+        sql = self._ra().LATEST_TWO_SQL
+        self.assertIn("PARTITION BY check_id", sql)
+        self.assertIn("rn <= 2", sql, "plan() 只用 runs[0] 和 runs[1]，第三行起没人读")
+        self.assertNotRegex(sql, r"\bLIMIT\b",
+                            "LIMIT 砍的是最老的判据：它从 last 里消失，静默悄悄少报一条")
+        self.assertTrue(sql.strip().endswith("rn"),
+                        "结尾必须是 ORDER BY check_id, rn：同一判据两行相邻、新的在前")
+
+    def test_tie_on_ran_at_is_broken_by_run_id(self):
+        self.assertIn("run_id DESC", self._ra().LATEST_TWO_SQL,
+                      "同毫秒两行时顺序不定，cur/prev 会颠倒：红变绿会被读成绿变红")
+
+    def test_plan_treats_first_row_as_current(self):
+        """行为侧：喂 [本轮, 上轮] 必须读成「从 0 到 1 新红」，而不是反过来。"""
+        now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
+        rows = [
+            {"check_id": "station_contract", "run_id": 2, "ran_at": now,
+             "status": "fail", "red_count": 1, "details": {"ids": ["A"]}},
+            {"check_id": "station_contract", "run_id": 1, "ran_at": now - timedelta(hours=1),
+             "status": "ok", "red_count": 0, "details": {"ids": []}},
+        ]
+        events, closes, _ = self._ra().plan(rows, [], now)
+        self.assertIn("station_contract:red", [e["dedup_key"] for e in events],
+                      "首行是最新一轮；顺序反了会读成红变绿")
+        closed = [c["dedup_key"] for c in closes]
+        self.assertIn("station_contract:silent", closed, "本轮有红，静默该关")
+        self.assertNotIn("station_contract:red", closed,
+                         "本轮就是红的，不该去关红事件——关了说明顺序读反")
+
+
 class PatrolCoverage(unittest.TestCase):
     """覆盖清单只有一个真相：`scripts/patrol.py` 的 CHECKS。
 

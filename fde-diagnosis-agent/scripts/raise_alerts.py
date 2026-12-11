@@ -93,15 +93,42 @@ def _load_dotenv(path: Path) -> None:
 
 
 
+# 每个判据只读最新两行：`plan()` 只用 `runs[0]`（本轮）和 `runs[1]`（上一轮），
+# 第三行往后一行都没被用过。
+#
+# 上一版是全表 `SELECT ... FROM gov_check_run ORDER BY ran_at DESC` 拉进内存：
+# 台账 2026-12-11 已 4900+ 行，每 30 分钟涨 8 行，`details` 里还存着每轮的
+# `patrol_items` 全量——读的量随时间线性长，而巡检自己有 180 s 的 check_timeout，
+# 长到最后会变成「巡检超时 → 巡检自己红」，比它要看的那些问题更吵。
+#
+# 为什么不用 `LIMIT`：`ORDER BY ran_at DESC LIMIT N` 砍掉的是**最老的判据**。
+# 被砍掉的判据从 `last` 里消失，静默检测就悄悄少报一条，而且不报错——
+# 和 F-26 是同一个坏法，只是入口换成了"读多少"。
+#
+# `run_id DESC` 是必须的：两行 `ran_at` 相同时（同一秒里跑完两个 check）
+# 不加破平键，返回顺序不定，`cur`/`prev` 会随机颠倒——红变绿会被读成绿变红。
+#
+# 失效条件：`plan()` 开始用到 `runs[2]` 或更早的行（比如要算「连续几轮红」），
+# 那时把 `rn <= 2` 改成常量 N，并由 plan 侧断言用的是同一年的 N。
+LATEST_TWO_SQL = (
+    "SELECT check_id, run_id, ran_at, status, red_count, details"
+    " FROM ("
+    "   SELECT *, row_number() OVER ("
+    "     PARTITION BY check_id ORDER BY ran_at DESC, run_id DESC) AS rn"
+    "   FROM gov_check_run"
+    " ) t"
+    " WHERE rn <= 2"
+    " ORDER BY check_id, rn"
+)
+
+
 def load_rows(dsn: str) -> list[dict]:
+    """读每个判据最新的两行。全表拉取是上一版的写法，见 `LATEST_TWO_SQL` 的注释。"""
     import psycopg
     from psycopg.rows import dict_row
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT run_id, check_id, ran_at, status, red_count, details"
-            " FROM gov_check_run ORDER BY ran_at DESC"
-        )
+        cur.execute(LATEST_TWO_SQL)
         return [dict(r) for r in cur.fetchall()]
 
 

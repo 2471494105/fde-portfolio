@@ -5,6 +5,7 @@
 
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 from app.ds import value_domain as vd
@@ -131,15 +132,21 @@ class TestEmpty(unittest.TestCase):
 
 class TestAnalyzeOnRealSamples(unittest.TestCase):
     def test_real_registry_and_real_csv(self):
-        """登记必须对得上仓库里的真样本：干净到只该有「夹具越界」和「空值」两条。"""
+        """登记必须对得上仓库里的真样本。
+
+        `defect_logs` 这份夹具故意留了三处越界：第 4 行 2027/01/01（未来）、
+        第 5、6 行 150 与 -10（超域）。加 future 判据之前 2027 那行没人看得见，
+        所以这条断言从「只有 conf_pct 一条」改成两条——是判据补齐后的事实，
+        不是为了让测试变绿而放宽。
+        """
         dev = vd.analyze("client_a", "devices")
         self.assertEqual(dev["exit"], 0, dev["findings"])
         self.assertEqual([f["column"] for f in dev["findings"]], ["equip_no"])
 
         logs = vd.analyze("client_a", "defect_logs")
-        self.assertEqual(logs["exit"], 0, logs["findings"])
-        self.assertEqual([(f["column"], f["severity"]) for f in logs["findings"]],
-                         [("conf_pct", "yellow")])
+        self.assertEqual(logs["exit"], 1, logs["findings"])
+        self.assertEqual({(f["column"], f["severity"]) for f in logs["findings"]},
+                         {("conf_pct", "yellow"), ("captured_at", "red")})
 
     def test_quantum_shift_on_real_shape_is_breaking(self):
         p = _csv([["1", "0.91", "CX-101", "2号工位", "划伤", "B20261101", "NG", "N"],
@@ -156,6 +163,137 @@ class TestAnalyzeOnRealSamples(unittest.TestCase):
         rows, n = vd.observe_values(p, limit=3)
         self.assertEqual(n, 3)
         self.assertEqual(len(rows), 3)
+
+
+class TestEmptyRequiredFallback(unittest.TestCase):
+    """空值档位要看登记的另一半：列可空就不该报「声明不允许空」。
+
+    `conf_pct` 在登记里 required=false、库里 nullable，旧写法每个空值都报 yellow——
+    那不是数据问题，是判据只读了 domains、没读 columns。
+    """
+
+    def test_nullable_column_is_note(self):
+        f = vd.check_empty("conf_pct", ["", "90"], {}, required=False)
+        self.assertEqual(f[0]["severity"], vd.NOTE)
+        self.assertIn("列可空", f[0]["message"])
+
+    def test_not_null_column_is_yellow(self):
+        f = vd.check_empty("judge", ["", "OK"], {}, required=True)
+        self.assertEqual(f[0]["severity"], vd.YELLOW)
+
+    def test_explicit_allow_empty_wins_over_required(self):
+        f = vd.check_empty("c", [""], {"allow_empty": True}, required=True)
+        self.assertEqual(f[0]["severity"], vd.NOTE)
+
+    def test_unknown_required_falls_back_to_not_allowed(self):
+        """没有登记元数据时不许默默放行，维持旧口径。"""
+        f = vd.check_empty("c", [""], {})
+        self.assertEqual(f[0]["severity"], vd.YELLOW)
+
+
+class TestFuture(unittest.TestCase):
+    """已发生的时间戳不该在未来。格式对、类型对、字段语义对，三条判据都看不见这一层。"""
+
+    FMT = {"format": "%Y-%m-%d %H:%M"}
+    NOW = datetime(2026, 6, 1, 12, 0)
+
+    def test_past_is_clean(self):
+        self.assertEqual(vd.check_future("t", ["2026-05-31 09:00"], self.FMT, now=self.NOW), [])
+
+    def test_future_is_red(self):
+        f = vd.check_future("t", ["2027-01-01 08:00"], self.FMT, now=self.NOW)
+        self.assertEqual(f[0]["severity"], vd.RED)
+        self.assertEqual(f[0]["check"], "future")
+
+    def test_within_tolerance_is_not_reported(self):
+        """跨时区误标是小时级：UTC 与本地的最大错位 14 小时，容差之内不算错。"""
+        now = datetime(2026, 6, 1, 0, 0)
+        self.assertEqual(vd.check_future("t", ["2026-06-01 20:00"], self.FMT, now=now), [])
+
+    def test_planned_role_is_exempt(self):
+        """排产、计划停机本来就在未来，显式登记后豁免。"""
+        dom = dict(self.FMT, temporal_role="planned")
+        self.assertEqual(vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW), [])
+
+    def test_no_format_means_no_check(self):
+        self.assertEqual(vd.check_future("t", ["2027-01-01"], {}, now=self.NOW), [])
+
+    def test_unparsable_is_skipped_not_double_reported(self):
+        """解析不了归 check_format 报，这里再记一笔等于一个问题报两次。"""
+        self.assertEqual(vd.check_future("t", ["not-a-date"], self.FMT, now=self.NOW), [])
+
+    def test_empty_is_ignored(self):
+        self.assertEqual(vd.check_future("t", ["", None], self.FMT, now=self.NOW), [])
+
+
+class TestCoverage(unittest.TestCase):
+    """声明的取值里有值从未出现——布尔列全 true 时下游筛选等于没写。"""
+
+    DOM = {"expected_values": ["false", "true"]}
+
+    def test_both_seen_is_clean(self):
+        self.assertEqual(vd.check_coverage("is_active", ["true", "false"], self.DOM), [])
+
+    def test_all_true_is_yellow(self):
+        f = vd.check_coverage("is_active", ["true"] * 46, self.DOM)
+        self.assertEqual(f[0]["severity"], vd.YELLOW)
+        self.assertEqual(f[0]["check"], "coverage")
+        self.assertEqual(f[0]["samples"], ["false"])
+
+    def test_case_insensitive(self):
+        """库里是 str(True)='True'，CSV 里是 'TRUE'，声明写 'true'——三者是同一件事。"""
+        self.assertEqual(vd.check_coverage("is_active", ["True", "False"], self.DOM), [])
+
+    def test_no_expected_values_means_no_check(self):
+        self.assertEqual(vd.check_coverage("c", ["x"], {}), [])
+
+    def test_only_yellow_never_red(self):
+        """客户真没有停用项是业务事实，不是数据错误：只上清单，不拦路。"""
+        f = vd.check_coverage("is_active", ["true"], self.DOM)
+        self.assertNotIn(f[0]["severity"], (vd.RED, vd.BREAKING))
+
+
+class TestDerived(unittest.TestCase):
+    """派生列和它的来源列对不上。区间只能抓「离谱」，抓不住「算错了但还在区间内」。"""
+
+    DOM = {"derived_from": {"formula": "(sample_qty - defect_qty) * 100.0 / sample_qty",
+                            "tolerance": 0.01}}
+
+    @staticmethod
+    def _rows(sample, defect, rate):
+        return [{"sample_qty": sample, "defect_qty": defect, "pass_rate": rate}]
+
+    def test_exact_match_is_clean(self):
+        self.assertEqual(
+            vd.check_derived("pass_rate", self._rows(30, 1, 96.67), self.DOM, ["96.67"]), [])
+
+    def test_two_decimal_rounding_is_clean(self):
+        """库里存两位小数，四舍五入误差必须容得下，否则每次都是假红。"""
+        self.assertEqual(
+            vd.check_derived("pass_rate", self._rows(30, 2, 93.33), self.DOM, ["93.33"]), [])
+
+    def test_mismatch_is_red(self):
+        f = vd.check_derived("pass_rate", self._rows(100, 2, 95.0), self.DOM, ["95.0"])
+        self.assertEqual(f[0]["severity"], vd.RED)
+        self.assertEqual(f[0]["check"], "derived")
+
+    def test_missing_source_skips_instead_of_defaulting_zero(self):
+        """defect_qty 取不到时代 0 会算出 100%，把缺失伪装成一次完美批次。"""
+        rows = [{"sample_qty": 30, "defect_qty": None, "pass_rate": 100.0}]
+        self.assertEqual(vd.check_derived("pass_rate", rows, self.DOM, ["100.0"]), [])
+
+    def test_zero_division_skips(self):
+        self.assertEqual(
+            vd.check_derived("pass_rate", self._rows(0, 0, 100.0), self.DOM, ["100.0"]), [])
+
+    def test_no_formula_means_no_check(self):
+        self.assertEqual(vd.check_derived("c", [{"a": 1}], {}, ["1"]), [])
+
+    def test_unsafe_formula_is_rejected(self):
+        """公式来自 JSON，JSON 是配置不是代码；不许借求值拿到进程权限。"""
+        dom = {"derived_from": {"formula": "__import__('os').system('echo hi')"}}
+        with self.assertRaises(ValueError):
+            vd.check_derived("c", [{"a": 1}], dom, ["1"])
 
 
 if __name__ == "__main__":

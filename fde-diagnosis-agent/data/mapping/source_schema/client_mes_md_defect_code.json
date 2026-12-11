@@ -1,0 +1,74 @@
+{
+  "client": "client_mes",
+  "table": "md_defect_code",
+  "label": "缺陷代码字典",
+  "observed_via": "db_metadata",
+  "observed_at": "2026-12-12",
+  "source_path": "postgresql://localhost:5432/fde_client (public.md_defect_code)",
+  "key_columns": [
+    "defect_code"
+  ],
+  "renames": {},
+  "columns": [
+    {
+      "name": "defect_code",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "defect_name",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "category",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "severity",
+      "type": "smallint",
+      "required": true
+    },
+    {
+      "name": "is_active",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": "库元数据给出类型与必填（is_nullable），列集合可信、空列也可见；值域取本文件 domains 段。",
+  "missing_encoding": {
+    "absent_token": "SQL NULL（本表无 nullable 列）",
+    "uncomputable_tokens": [
+      "NaN",
+      "Infinity",
+      "-Infinity"
+    ],
+    "uncomputable_types": [],
+    "note": "存储侧没有承载者：severity 是 smallint（PG 整数类型没有 NaN 编码），其余是 text 与 boolean，所以 uncomputable_types 为空。但输入侧三个记号仍要挡——text 列里出现字面 'NaN' 时 float('NaN') 照样得到非有限数，取值口一视同仁，与列类型无关。"
+  },
+  "domains": {
+    "category": {
+      "enum": [
+        "外观",
+        "尺寸",
+        "装配",
+        "功能"
+      ]
+    },
+    "severity": {
+      "range": [
+        1,
+        3
+      ],
+      "severity": "yellow"
+    },
+    "is_active": {
+      "expected_values": [
+        "false",
+        "true"
+      ]
+    }
+  },
+  "unchecked_constraints": []
+}

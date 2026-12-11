@@ -21,9 +21,11 @@ S1 看的是「列还在不在」，看不见这些：
 
 from __future__ import annotations
 
+import ast
 import csv
 import math
-from datetime import date, datetime
+import operator
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +35,23 @@ DATE_CANDIDATES = ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M"
                    "%Y-%m-%dT%H:%M:%S")
 
 DEFAULT_LIMIT = 200
+
+# 时间戳落在未来多少天算脏。声明了 temporal_role="planned" 的列不受此限。
+#
+# 来源：TODO 待客户确认（甲方没有给出允许的前瞻窗口，这条是工程取值，不是规范值）。
+# 依据：① 时钟漂移与跨时区误标是分钟到小时级——UTC 与本地的最大错位是 14 小时
+#       （UTC+14 与 UTC-12 之间），1 天足以覆盖，不会漏掉真漂移；
+#       ② 排产、计划停机、预计完成这类列本来就在未来，它们必须显式登记
+#       temporal_role="planned" 才豁免，不许靠"差不多是未来也不算错"混过去。
+# 失效条件：客户真有跨天排产而登记忘了写 planned 时，这条会假红——假红的代价是
+#       一次人工确认，比放过一条未来 20 天的"采集时刻"低得多（后者会直接进报表）。
+FUTURE_TOLERANCE_DAYS = 1
+
+# 派生列的一致性容差。默认 0.01 来自存储精度，不是业务判断：
+# pass_rate 在库里是 numeric 两位小数，半个最小可分辨单位就是 0.005；
+# 取 0.01 留一倍余量，既容得下四舍五入，又不至于让"1.5 个百分点"这种真误差溜过去。
+# 失效条件：目标列改成三位小数或改成整数百分比时，这个默认值要跟着换。
+DEFAULT_DERIVED_TOL = 0.01
 
 
 def load_domains(registry: dict) -> dict:
@@ -219,20 +238,175 @@ def _parses(v: str, fmt: str) -> bool:
         return False
 
 
-def check_empty(col: str, values: list, dom: dict) -> list:
+def check_empty(col: str, values: list, dom: dict, required: bool | None = None) -> list:
+    """空值率。判"允不允许"要三处一起看，缺一处就会把可空列报成违规。
+
+    优先级：`domains` 里的 `allow_empty`（显式声明） > 列上的 `required` > 默认不允许。
+    早先只读 `allow_empty`，于是 `conf_pct`（登记里 required=false、库里 nullable）
+    每个空值都报「声明不允许空」——它不是数据问题，是判据没看登记的另一半。
+    空值本身仍然报出来，只是档位不同：允许空的报 note（留痕），不允许的报 yellow。
+    """
     empty = sum(1 for v in values if str(v).strip() == "")
     if not values or not empty:
         return []
-    rate = empty / len(values)
-    if dom.get("allow_empty"):
+    allowed = dom.get("allow_empty")
+    if allowed is None:
+        allowed = (not required) if required is not None else False
+    if allowed:
         return [_finding(col, "empty", NOTE,
-                         f"空值 {empty}/{len(values)}（声明允许空）", [])]
+                         f"空值 {empty}/{len(values)}（列可空）", [])]
     return [_finding(col, "empty", YELLOW,
-                     f"空值 {empty}/{len(values)}（声明不允许空）", [])]
+                     f"空值 {empty}/{len(values)}（列声明 NOT NULL）", [])]
+
+
+def check_future(col: str, values: list, dom: dict, now=None) -> list:
+    """已发生的时间戳出现在未来。
+
+    `check_format` 只问"这串字像不像时间"，`check_range` 只问"这个数在不在区间"，
+    `time_axis` 只问"这个字段该不该出现在这条链路上"——三条都不问**这个时刻是否已经发生**。
+    实测 `biz_defect_record.captured_at` 最大值是 2027-01-01，比取数日未来 20 天，
+    三条判据全绿，因为它格式对、类型对、字段语义也对。
+
+    这是"值的含义"层，不是"值的存在"层：业界把它放在 constraint / expectation 里
+    （GX 的 `expect_column_max_to_be_between` 配 `max_value=now()`），不放在类型系统里，
+    因为类型系统只知道它是 datetime，不知道现在几点。
+    """
+    fmt = dom.get("format")
+    if not fmt:
+        return []
+    if dom.get("temporal_role") == "planned":
+        return []
+    filled = [str(v).strip() for v in values if str(v).strip() != ""]
+    if not filled:
+        return []
+    ref = now or datetime.now()
+    future = []
+    for v in filled:
+        try:
+            dt = datetime.strptime(v, fmt)
+        except ValueError:
+            # 解析不了是格式问题，归 check_format 报，这里不重复记一笔
+            continue
+        if dt.tzinfo is not None and ref.tzinfo is None:
+            ref_cmp = ref.astimezone()
+        else:
+            ref_cmp = ref
+        try:
+            ahead = dt > ref_cmp + timedelta(days=FUTURE_TOLERANCE_DAYS)
+        except TypeError:
+            # 一边带 tz 一边不带，无法比较。不猜，直接跳过并交给格式判据。
+            continue
+        if ahead:
+            future.append(v)
+    if not future:
+        return []
+    return [_finding(col, "future", RED,
+                     f"{len(future)}/{len(filled)} 个值在 {FUTURE_TOLERANCE_DAYS} 天之后"
+                     f"（已发生的时间戳不该在未来）", future[:3])]
+
+
+def check_coverage(col: str, values: list, dom: dict) -> list:
+    """声明的取值里，有值从未出现过。
+
+    典型是布尔列：46 行 `is_active` 全是 true，false 与 null 都是 0 行。
+    下游 `where is_active` 这一条永远为真，等于没人写过它——但没有任何一条判据会说这件事，
+    因为"值错了"的判据都假定值会错，没人管"这个维度根本没被用过"。
+
+    这里只报 yellow 不报红：客户确实可能一个停用项都没有，那是业务事实不是数据错误。
+    要的是让它出现在清单上，由人认领。
+    """
+    expected = {str(x).strip().lower() for x in (dom.get("expected_values") or [])}
+    if not expected:
+        return []
+    seen = {str(v).strip().lower() for v in values if str(v).strip() != ""}
+    missing = sorted(expected - seen)
+    if not missing:
+        return []
+    return [_finding(col, "coverage", YELLOW,
+                     f"声明应出现的取值里有 {len(missing)} 个从未出现：{missing}"
+                     f"（实际只见到 {sorted(seen)}）", missing)]
+
+
+_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub,
+           ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+
+def _safe_eval(node, env: dict):
+    """求值派生列公式。只认 + - * / 与列名、数字，别的一律抛。
+
+    不用 `eval`：公式来自登记文件，登记文件是配置不是代码；用 eval 等于让一份 JSON
+    拿到进程权限。也不用 `sympy`/`pandas.eval`：多一个依赖只为算一次乘除。
+    不认识缺值时返回 None 而不是 0——`defect_qty` 取不到就把 0 代进去，会算出
+    "支持率 100%"，这是把缺失伪装成一次完美批次。
+    """
+    if isinstance(node, ast.Expression):
+        return _safe_eval(node.body, env)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.Name):
+        return env.get(node.id)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _safe_eval(node.operand, env)
+        return None if inner is None else -inner
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
+        left = _safe_eval(node.left, env)
+        right = _safe_eval(node.right, env)
+        if left is None or right is None:
+            return None
+        if isinstance(node.op, ast.Div) and right == 0:
+            return None
+        return _BINOPS[type(node.op)](left, right)
+    raise ValueError(f"派生公式里有不支持的写法：{ast.dump(node)}")
+
+
+def check_derived(col: str, rows: list, dom: dict, values: list) -> list:
+    """派生列与它的来源列对不上。
+
+    `pass_rate` 就是这种列：库里 8/8 条都精确等于
+    `(sample_qty - defect_qty) * 100.0 / sample_qty`。它自己有个 [0,100] 区间，
+    但区间只能抓住"离谱"，抓不住"算错了但还落在 0~100 之间"——那是最会误导报表的一类错。
+
+    业界把它当跨列等式约束：GX 的 `expect_column_pair_values_to_be_equal`、
+    dbt 的 singular test、Deequ 的 Consistency 都指向同一件事——两个列声称有函数关系时，
+    要拿数据去验这个关系，而不是分别验各自的区间。
+    """
+    spec = dom.get("derived_from")
+    if not spec:
+        return []
+    formula = spec.get("formula")
+    if not formula:
+        return []
+    tol = float(spec.get("tolerance", DEFAULT_DERIVED_TOL))
+    try:
+        tree = ast.parse(formula, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"{col} 的派生公式写不通：{formula!r} ({exc})") from exc
+
+    compared = 0
+    off = []
+    for i, row in enumerate(rows):
+        stored = _num(values[i]) if i < len(values) else None
+        if stored is None:
+            continue
+        # 只把能转成数的列放进环境；文本列放进去会是 None，公式引用到就返回 None 跳过。
+        env = {k: _num(v) for k, v in row.items()}
+        want = _safe_eval(tree, env)
+        if want is None:
+            continue
+        compared += 1
+        if abs(stored - want) > tol:
+            off.append(f"{stored}≠{round(want, 4)}")
+    if not off:
+        return []
+    return [_finding(col, "derived", RED,
+                     f"{len(off)}/{compared} 行与公式 {formula} 对不上（容差 {tol}）",
+                     off[:3])]
+
 
 
 def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMIT,
-            dsn: str | None = None) -> dict:
+            dsn: str | None = None, now=None) -> dict:
+    """`now` 只为测试注入——未来时刻判据不能靠"跑的时候刚好没超"来证明它对。"""
     from app.ds import source_schema as ss
 
     reg = ss.load(client, table)
@@ -260,15 +434,20 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         src = ss.ROOT / reg["source_path"]
         rows, scanned = observe_values(src, limit)
     findings = []
+    col_meta = {c.get("name"): c for c in (reg.get("columns") or [])}
     for col, dom in doms.items():
         if col not in (rows[0] if rows else {}):
             findings.append(_finding(col, "missing", RED, "样本里没有这一列", []))
             continue
         values = [_text(r.get(col), dom) for r in rows]
+        required = (col_meta.get(col) or {}).get("required")
         findings += check_range(col, values, dom)
         findings += check_enum(col, values, dom)
         findings += check_format(col, values, dom)
-        findings += check_empty(col, values, dom)
+        findings += check_empty(col, values, dom, required=required)
+        findings += check_future(col, values, dom, now=now)
+        findings += check_coverage(col, values, dom)
+        findings += check_derived(col, rows, dom, values)
 
     severities = {f["severity"] for f in findings}
     exit_code = 3 if BREAKING in severities else (1 if RED in severities else 0)

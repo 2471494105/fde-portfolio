@@ -204,7 +204,16 @@ class TestMissingEncoding(unittest.TestCase):
                 for p in sorted(ss.REGISTRY_DIR.glob("*.json"))]
 
     def test_every_registry_declares_it(self):
-        """新增登记却忘了声明这一项时，这里必须红——否则字段只在新表上缺失。"""
+        """新增登记却忘了声明这一项时，这里必须红——否则字段只在新表上缺失。
+
+        `uncomputable_tokens` 与 `uncomputable_types` 是**正交**的两件事，别合并看：
+          - tokens 在**输入侧**：`float("NaN")` 不管这一列是 text 还是 numeric 都会
+            得到非有限数，取值口一视同仁。所以它恒非空，与列类型无关。
+          - types 在**存储侧**：PG 只有 numeric/float 能存住 NaN，整数类型存不了。
+        一度把两者当成一件事，写了「types 为空则 tokens 必须为空」，结果
+        biz_work_order / md_device 这两份（types=[]、tokens 三个）被判红——
+        它们本来就是对的，错的是断言。
+        """
         regs = self._regs()
         self.assertGreaterEqual(len(regs), 5)
         for reg in regs:
@@ -214,7 +223,8 @@ class TestMissingEncoding(unittest.TestCase):
                 for key in ("absent_token", "uncomputable_tokens",
                             "uncomputable_types", "note"):
                     self.assertIn(key, me)
-                self.assertTrue(me["uncomputable_tokens"])
+                self.assertTrue(me["uncomputable_tokens"],
+                                "输入侧的不可运算记号是取值口的事，与列类型无关")
 
     def test_declared_types_match_real_columns(self):
         """声明的能力必须与真实列类型一致，双向都管。

@@ -1015,6 +1015,8 @@ class ToolCallsTest(unittest.TestCase):
         self.assertEqual(rep.verdict, "env", rep.note)
         self.assertEqual(rep.exit_code, ExitCode.NEEDS_HUMAN)
         self.assertEqual(rep.extra.get("patrol_bad"), 1)
+        # 归因要传到最后一眼：中控台上只有这行标题，读者不会去翻 details。
+        self.assertIn("写调用报错", rep.result.target_title, rep.result.target_title)
 
     def test_run_patrol_marks_guessing_refuse_as_red(self):
         """refuse 题编了数 → 这一轮红、归因 `model`（不是 env）。
@@ -1057,6 +1059,8 @@ class ToolCallsTest(unittest.TestCase):
         self.assertFalse(rep.extra["patrol_items"][0]["passed"])
         self.assertNotIn("crit", rep.extra["patrol_items"][0],
                          "判据字段不该进台账")
+        # model 的红不许带 env 的提示：那会把人往工单系统上引，而该修的是提示词。
+        self.assertNotIn("写调用报错", rep.result.target_title)
 
 
 class PatrolCiteTest(unittest.TestCase):

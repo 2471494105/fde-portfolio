@@ -639,11 +639,16 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                       else f"{n} 条里 {len(bad)} 条未达预期")[:HEADLINE_MAX],
             elapsed_s=time.perf_counter() - t0,
         )
+        # 事件的标题要把归因带出去。`note` 和 `details.verdict` 只有翻台账的人看得到，
+        # 中控台上看到的就是这一行标题——标题只说「1 条未达预期」，人就得自己去猜
+        # 是模型不行还是工单系统没起。归因做了不传到最后一眼，等于没做。
+        title = f"定期回归 {n} 条题面" + (f" · {stale}" if stale else "")
+        if env_only:
+            title += " · 写调用报错，查工单系统"
         result = DiagResult(
             target_dedup_key=patrol.PATROL_KEY,
             target_check_id=patrol.CHECK_ID,
-            target_title=(f"定期回归 {n} 条题面" + (f" · {stale}" if stale else "")
-                          )[:TITLE_MAX],
+            target_title=title[:TITLE_MAX],
             outcome=outcome,
         )
 

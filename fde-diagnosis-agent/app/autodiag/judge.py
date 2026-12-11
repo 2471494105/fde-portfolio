@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import json
+
 from app.autodiag.contract import HEADLINE_MAX, DiagOutcome, DiagStatus
 
 # 哪些词在非 ok 态出现就等于假绿。全部小写比较。
@@ -106,6 +108,55 @@ def looks_like_clarification(headline: str) -> bool:
     return not any(m in s for m in CONCLUSION_MARKERS)
 
 
+def _result_failed(result) -> bool:
+    """工具那一次是不是报了错。
+
+    `_payload` 的形状是 `[参数指纹] {json}`，错误在 json 里（`{"error": "..."}`）。
+    先剥指纹再 parse；被截断、解析不了时退回字符串判 `"error"`——
+    宁可把一次成功误判成失败（人看一眼台账就能排除），也不要放过一次失败
+    （那会把「QMS 没起」记成「模型不会建单」，正好是本项目最忌讳的那类错归因）。
+    """
+    s = str(result or "").strip()
+    if not s:
+        return False
+    brace = s.find("{")
+    body = s[brace:] if brace >= 0 else s
+    try:
+        doc = json.loads(body)
+    except Exception:  # noqa: BLE001 — 被裁断的 JSON 是常态，不是异常
+        return '"error"' in s
+    return isinstance(doc, dict) and bool(doc.get("error"))
+
+
+def tool_calls_of(state: dict) -> list[dict]:
+    """搬出这一轮真发起过的工具调用：`{"name", "arguments", "failed"}`。**只搬运，不判定。**
+
+    **为什么读 `evidence` 而不是 `messages`**（2026-12-11 真跑推翻第一版）：
+    `build.run` 返回的 state 里 `messages` 只剩当前这一轮 intake 加的那条 user——
+    assistant 的 `tool_calls` 和 tool 消息都不在里面（实测 n_msgs=1）。
+    按 messages 抽，结果恒为「一条调用都没有」，`action` 题据此会**恒判红**，
+    而那种红在台账上与「真没建单」长得一模一样。
+    `evidence` 是 act 节点逐条 append 的（`{"tool","args","sig","result",...}`），
+    `args` 已经是解析好的 dict，正好是 `_is_write_call` 要的形状。
+
+    `failed` 只表示"那一次工具调用结果里有 error"，算不算环境问题由调用方定——
+    在这一层下结论，就等于悄悄把 env 和 model 混成一件事。
+    """
+    out: list[dict] = []
+    for ev in state.get("evidence") or []:
+        if not isinstance(ev, dict):
+            continue
+        name = str(ev.get("tool") or "").strip()
+        if not name:
+            continue
+        out.append({
+            "name": name,
+            "arguments": ev.get("args") or {},
+            "failed": _result_failed(ev.get("result")),
+        })
+    return out
+
+
 def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
     """把 agent 的 state 翻成五态。判据顺序是有意的，别调换。
 
@@ -122,6 +173,10 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
     cite = state.get("cite_stats") or state.get("cite") or {}
     blocked = state.get("blocked") or []
     trace_id = state.get("trace_id") or ""
+    # 工具调用一次算清，四条出口都带走。漏带一处的后果是那条出口
+    # 「一条调用都没有」——`action` 题会因此凭白判红，而红在页面上
+    # 和"真没建单"长得一样。
+    calls = tool_calls_of(state)
 
     # 先看护栏：被拦下的结论即使有全文也不能用（B-09 / C-33 那类「授权 ≠ 确认」）。
     if blocked:
@@ -129,7 +184,7 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
             status=DiagStatus.BLOCKED,
             headline=f"结论被护栏拦下（{len(blocked)} 条），不可用",
             final_text=final_text, cite=cite, trace_id=trace_id,
-            elapsed_s=elapsed, blocked=list(blocked),
+            elapsed_s=elapsed, blocked=list(blocked), tool_calls=calls,
         )
 
     # 再看有没有结论：跑完了但 final_text 为空，等于没答。
@@ -141,6 +196,7 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
             final_text=final_text, cite=cite, trace_id=trace_id,
             elapsed_s=elapsed,
             error=f"stop_reason={state.get('stop_reason') or '?'}",
+            tool_calls=calls,
         )
 
     # 有字但不一定是结论：真跑里 agent 会把自动任务的 prompt 当成用户提问，
@@ -152,9 +208,11 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
             final_text=final_text, cite=cite, trace_id=trace_id,
             elapsed_s=elapsed,
             error="insufficient_input: 模型要求补充信息，未给判断",
+            tool_calls=calls,
         )
 
     return DiagOutcome(
         status=DiagStatus.OK, headline=head, final_text=final_text,
         cite=cite, trace_id=trace_id, elapsed_s=elapsed, blocked=[],
+        tool_calls=calls,
     )

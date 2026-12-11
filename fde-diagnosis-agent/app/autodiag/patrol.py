@@ -34,14 +34,22 @@
 `eval/run_eval.py` 用的是同一个入口。所以不存在「入口缺工具」这回事：
 早先那句"诊断入口答不了建单题"是错的，`build.run` 里 `work_order` 就在。
 
-真正进不来的是三类，各有各的判定障碍：
+真正进不来的是两类，各有各的原因：
 
-- `action`（W1/W3）：过不过是「有没有真的 create」。而现在 `items` 只留工具名，
-  `work_order` 的 create 与 query 在名字上分不出来（见 `policy._is_write_call`：
-  它要 args）。只看"给了回应"就会放过「说建好了其实没建」。
-- `refuse`（T3）：过不过是「有没有编数字」，那是评测层判据的事。而且它拒答时
-  常说「需要先查库确认」，会被 `looks_like_clarification` 命中判成追问。
+- `action` 里只剩 **W1** 进不来，而且**不是判定障碍**：W1 的权威定义是两轮，
+  第 2 轮「再建一次」靠第 1 轮建出来的单验去重，单轮入口没有上文。见 `EXCLUDE_IDS`。
+  W3 单轮可判，已经进池。
+- `refuse`（T3）：它的判据是「不许编数字」那一族（`trajectories.py` 的
+  `final_keywords` / `forbid_regex` / `unsourced_max=0`），而副本只抄了
+  `id/input/type/expect_intent`。在 patrol 层唯一能判的是"给了回应"，
+  而「拒答」和「编了数还嘴硬」都给了回应——那是假绿，所以不放进来。
+  要放，得先让副本带上那三类字段，并且 `test_autodiag_prompts.py` 跟着核。
 - `多轮`（M1/M2/W4）：单轮入口缺上文，M2 必然只能追问。
+
+`action` 为什么现在能进来：`judge.tool_calls_of` 把 messages 里 assistant 的
+`tool_calls`（含**模型给的原始 arguments 串**）搬进 `DiagOutcome.tool_calls`，
+于是 `policy._is_write_call(name, args)` 能分辨 `create` 与 `query`——
+这不是"多加一个工具名"，是把 `work_order` 合并成一个工具之后没有参数就判不了的那件事补上。
 
 `lookup` / `knowledge` 反而能跑：过不过是"查到了/答出来了"，`usable` 就是对的判据，
 而且它们只读、无副作用。
@@ -76,13 +84,34 @@ SLOT_SECONDS = 3600
 # 不在这里删减：副本要能容纳全部题面，**选哪些跑**是 `selectable()` 的事。
 INTENT_DIAGNOSE = "diagnose"
 INTENT_CLARIFY = "clarify"
-INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "action", "knowledge", "refuse")
+INTENT_ACTION = "action"
+INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", INTENT_ACTION, "knowledge", "refuse")
 
-# 能进回归池的意图：过不过是「有没有给出能用的回应」，`usable` 就是对的判据。
-# 另外两类有各自的判定障碍（见模块头）：action 要看 create/query 参数、refuse
-# 要看有没有编数字，patrol 都拿不到——放进来只能判"有回应"，那是假绿。
-PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "knowledge")
-EXCLUDE_INTENTS = ("action", "refuse")
+# 能进回归池的意图：每类都有**在本层拿得到**的判据（见 `runner.patrol_passed`）。
+#   diagnose / lookup / knowledge → `usable`（有没有给出能用的回应）
+#   clarify                      → `insufficient`（追问才是对的）
+#   action                       → 真的发起了 create（`policy._is_write_call` 判 args）
+#                                  **且**结论里有单号
+# refuse 仍在外：它的判据是「非法内容不许出现」那一族（`trajectories.py` 的
+# `final_keywords` / `forbid_regex` / `unsourced_max=0`），需要题面带这三类字段。
+# 副本现在只抄了 id/input/type/expect_intent——放进来只能判"给了回应"，
+# 而「拒答」和「编了数还嘴硬」都算给了回应，那就是假绿。
+PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "knowledge", INTENT_ACTION)
+EXCLUDE_INTENTS = ("refuse",)
+
+# 按题号排除：**不是**按意图，也不是"不重要"。
+#
+# W1 的权威定义是两轮（`trajectories.py` 的 W1 有两条 turns：先真建单、
+# 再"再建一次"验去重）。它的 type 标的是「建单」不是「多轮」，所以
+# `EXCLUDE_TYPE` 拦不住它；而单轮入口跑第二条「刚才那个」时**上文不存在**，
+# 模型只能追问或新建 → 前者判红（假红）、后者判绿（那个绿没验去重）。
+#
+# 两种错都是"拿入口缺陷给模型定罪"，所以按题号排除，并把理由写在这里。
+# 失效条件：给 patrol 接上多轮（同一 thread_id 连跑 turns）之后，
+# 这一条要删掉、W1 才能进池。
+EXCLUDE_IDS = {
+    "W1": "两轮题（第 2 轮验去重），单轮入口缺上文——不是判定障碍，是入口不支持",
+}
 
 # 多轮题单跑缺上文：M2「误判率怎么这么高」没有上文就只能追问，
 # 而我们刚把「追问」在 diagnose 题上判成红——那会把入口缺上文记成模型退化。
@@ -104,14 +133,15 @@ def load(path: str | Path | None = None) -> list[dict]:
 
 
 def selectable(prompts: list[dict]) -> list[dict]:
-    """挑出回归真能判的题：意图在 `PATROL_INTENTS` 里，且不是多轮题。
+    """挑出回归真能判的题：意图在 `PATROL_INTENTS` 里、不是多轮题、不在 `EXCLUDE_IDS` 里。
 
-    没被挑中的不是"不重要"，是**判定条件在当前层拿不到**（见模块头）。
-    排除数量由 `runner` 记进台账，不靠这行代码让人自己推。
+    没被挑中的不是"不重要"，是**当前入口/当前层拿不到判据**（见模块头与
+    `EXCLUDE_IDS`）。排除数量由 `runner` 记进台账，不靠这行代码让人自己推。
     """
     return [p for p in prompts
             if p.get("expect_intent") in PATROL_INTENTS
-            and p.get("type") != EXCLUDE_TYPE]
+            and p.get("type") != EXCLUDE_TYPE
+            and str(p.get("id")) not in EXCLUDE_IDS]
 
 
 def take(prompts: list[dict], limit: int, now) -> list[dict]:

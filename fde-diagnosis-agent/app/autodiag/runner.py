@@ -32,6 +32,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -51,6 +52,12 @@ from app.autodiag.contract import (
 )
 from app.autodiag.diagnose import DIAG_TIMEOUT_S, agent_diagnose
 from app.autodiag.judge import assert_not_false_green
+# **故意 import 私有名**：判定「这次调用算不算写」的规则只有一份，就在
+# `policy._is_write_call`（它按 args.action 判，不是按工具名）。
+# 在这里抄一遍「name == 'work_order' and action == 'create'」比 import 一个下划线更糟：
+# 将来工具合并出派工、改状态，两处只有一处跟着改，闸就有个洞，而洞是静的。
+# 代价只有一个：`policy.py` 改名时要来这里改一行——改名会红，洞不会。
+from app.graph.policy import _is_write_call
 
 # 自己那把锁的 TTL（秒）。
 # 依据：DIAG_TIMEOUT_S × 5——诊断硬上限 60 s，留写回与连库重试的余量。
@@ -364,14 +371,65 @@ def _run_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetime,
             pass
 
 
+def _calls_brief(calls: list) -> list[dict]:
+    """把 `DiagOutcome.tool_calls` 压成能进台账的形状：工具名 + 算不算写。
+
+    参数本身不留：`arguments` 是模型自己拼的整段 JSON（可能几 KB），台账每轮
+    只该记「调了哪个、是不是写」。但**解析失败要留痕**（`args_error=True`），
+    不能静默当成"不是写"——那会把「建单调用参数坏了」记成「压根没建」，
+    两种红在页面上长得一样，人去修的地方却不同（修模型 vs 修参数契约）。
+    """
+    out = []
+    for c in calls or []:
+        raw = (c or {}).get("arguments")
+        args, err = raw, False
+        if isinstance(raw, str):
+            try:
+                args = json.loads(raw) if raw.strip() else {}
+            except Exception:  # noqa: BLE001 — 模型给的串不保证是 JSON
+                args, err = None, True
+        elif raw is None:
+            args = {}
+        rec = {"name": str((c or {}).get("name") or ""),
+               "write": bool(_is_write_call((c or {}).get("name"), args))}
+        if err:
+            rec["args_error"] = True
+        # 这次调用报没报错。判红之后归因用得着它：写调用发出去而工具报错，
+        # 是环境的事（QMS 没起），不是模型不会建单。
+        if (c or {}).get("failed"):
+            rec["failed"] = True
+        out.append(rec)
+    return out
+
+
+def _env_like(item: dict) -> bool:
+    """这条红是「工具侧失败」而不是「模型没做对」。
+
+    只对 `action` 题成立，且要求：真的发过写调用（`write=True`）**并且**
+    那条写调用报了错。模型压根没发写调用时 `write=False`，那是模型没做，
+    不能顺着这条算成 env——那会把"不会建单"洗白成"环境不好"。
+
+    为什么要在这一层分：`probe` 只探库，不探 QMS（它写在 `probe.py` 头部：
+    autodiag 在同一进程里跑图，不经过 HTTP）。所以「8010 没起」这个环境事实
+    探针看不见，只能从工具自己的返回里读回来。不读，W3 就会红在 `model` 上，
+    人去修模型——正好是本项目一直在堵的那类错归因。
+    """
+    if item.get("intent") != patrol.INTENT_ACTION:
+        return False
+    writes = [c for c in (item.get("calls") or []) if c.get("write")]
+    return bool(writes) and all(c.get("failed") for c in writes)
+
+
 def patrol_passed(item: dict, intent: str) -> bool:
     """这条题算不算过。`intent` 是权威题面声明的意图，不是模型的成绩。
 
     - `clarify`：题面里没有一台具体设备，**只有追问算过**。硬给结论算红——
       猜对了也不记功，回归看的是规则守没守住，不是有没有蒙对。
+    - `action`：**真的发起了 create** 且 **结论里报了单号**，缺一不可
+      （两个条件各挡一边的假，见下）。
     - 其余（`diagnose` / `lookup` / `knowledge`）：要 usable，也就是给了能用的回应。
 
-    `action` / `refuse` 本不该进池（判定要看工具参数 / 有没有编数字，这层拿不到），
+    `refuse` 本不该进池（它要题面里的 `forbid_regex` / `unsourced_max`，副本没抄），
     走这里就是 `selectable()` 漏了，抛出来变 bug，别静默判红。
     """
     if intent not in patrol.PATROL_INTENTS:
@@ -381,6 +439,14 @@ def patrol_passed(item: dict, intent: str) -> bool:
         )
     if intent == patrol.INTENT_CLARIFY:
         return item["status"] == DiagStatus.INSUFFICIENT.value
+    if intent == patrol.INTENT_ACTION:
+        # 两个条件各挡一边的假：
+        # - 只看 create：建了但没报单号，人还得自己去翻库才能追这张单；
+        # - 只看单号：结论里有 WO- 却没真调 create（背了上文、或复述别人给的号），
+        #   那正是这个项目一直在堵的「说建好了其实没建」。
+        # 参数解析失败的调用在 `_calls_brief` 里 write=False，所以这里不会误判成写成功。
+        wrote = any(c.get("write") for c in (item.get("calls") or []))
+        return wrote and "WO-" in (item.get("final_text") or "")
     return bool(item["usable"])
 
 
@@ -489,12 +555,24 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                 # 原样带出这一条的引用统计（claims._new_stats 的形状）。
                 # 不在这一层拆键、改口径——汇总在 patrol_cite 里做。
                 "cite": o.cite,
+                # 调了哪些工具、哪些算写（`policy._is_write_call` 的判定）。
+                # `action` 题的判据靠它，其余题带着只为事后复核"它到底查没查"。
+                "calls": _calls_brief(o.tool_calls),
             }
+            if p["expect_intent"] == patrol.INTENT_ACTION:
+                # 只有 action 题带全文：判据要判结论里有没有单号，截断会让
+                # 「单号在末尾」变成假红。其余题有 headline 就够，
+                # 27 条各带一段全文会把台账单行撑到几十 KB。
+                item["final_text"] = o.final_text
             item["passed"] = patrol_passed(item, p["expect_intent"])
             items.append(item)
 
         # 红 = 没达题面声明的预期。不是「没给出结论」——追问在 clarify 题上是通过。
         bad = [i for i in items if not i["passed"]]
+        # 红的归因分两层：全是「写调用发出去、工具报错」的红算 env，
+        # 否则算 model。混成一档的后果是人照着 model 去修提示词，
+        # 而真正没起来的是 QMS。
+        env_only = bool(bad) and all(_env_like(i) for i in bad)
         n = len(items)
         outcome = DiagOutcome(
             status=DiagStatus.OK if not bad else DiagStatus.ERROR,
@@ -521,11 +599,17 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
         return RunReport(
             status="ok",
             exit_code=ExitCode.NEEDS_HUMAN if bad else ExitCode.OK,
-            verdict="model" if bad else "ok",
+            # 三档：ok / model / env。`env` 这一档只认「写调用发出去但工具报错」，
+            # 它挡的是「QMS 没起被记成模型退化」——`probe` 只探库，探不到 8010。
+            # 注意事件照发、退出码照给 1：环境不好也是要人处理的红，
+            # 只是**归因**指向环境，不改"这一轮没达标"这个事实。
+            verdict=("env" if env_only else "model") if bad else "ok",
             result=result, alert_id=alert_id, is_new=is_new,
-            note=(f"定期回归 {n} 条：{len(bad)} 条未达预期"
+            note=((f"定期回归 {n} 条：{len(bad)} 条未达预期"
+                   + ("（写调用报错，先查工单系统是否在跑）" if env_only else ""))
                   if bad else f"定期回归 {n} 条：全部达到预期"),
             extra={"patrol_bad": len(bad), "patrol_items": items,
+                   "patrol_bad_env_like": sum(1 for i in bad if _env_like(i)),
                    # 池子大小与被排除数一起记：不然「这轮只跑了 17 条里的 3 条」
                    # 和「题面池本来就只有 3 条」在台账里长得一样。
                    "patrol_pool": {"total": len(pool), "usable": len(usable)},

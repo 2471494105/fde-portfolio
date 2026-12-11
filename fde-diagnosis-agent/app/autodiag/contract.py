@@ -75,6 +75,15 @@ class DiagOutcome:
     elapsed_s: float = 0.0
     error: str = ""
     blocked: list = field(default_factory=list)
+    # 这一轮真发起过的工具调用，来自 `judge.tool_calls_of(state["evidence"])`：
+    # `{"name": str, "arguments": dict（已是解析后的参数）, "failed": bool}`。
+    #
+    # 为什么必须是 field 而不是在 runner 里再读一次 state：
+    # `DiagOutcome` 是"一次诊断"的唯一出口；只在出口外面能取得的东西，
+    # 第二个消费者就得自己再读一遍图——那是第二份真相。
+    #
+    # 放最后并带默认值：位置构造（`DiagOutcome(status, headline)`）不受影响。
+    tool_calls: list = field(default_factory=list)
 
     @property
     def usable(self) -> bool:

@@ -24,6 +24,8 @@ from app.autodiag.judge import (
     assert_not_false_green,
     headline_of,
     looks_like_clarification,
+    to_outcome,
+    tool_calls_of,
 )
 
 
@@ -653,13 +655,43 @@ class PatrolExpectTest(unittest.TestCase):
         self.assertTrue(runner.patrol_passed(it, "lookup"))
         self.assertTrue(runner.patrol_passed(it, "knowledge"))
 
-    def test_action_and_refuse_are_a_bug_not_a_red(self):
-        """action 要看 create/query 参数、refuse 要看有没有编数字，这层拿不到证据。
-        流进来就是过滤漏了，要炸，不许静默判红。"""
+    def test_refuse_is_a_bug_not_a_red(self):
+        """refuse 要看「有没有编数字」——题面里的 `forbid_regex` / `unsourced_max`
+        在副本里没抄，这层拿不到证据。流进来就是过滤漏了，要炸，不许静默判红。"""
         it = self._item(DiagStatus.OK.value, True)
-        for bad in ("action", "refuse"):
-            with self.assertRaises(ValueError):
-                runner.patrol_passed(it, bad)
+        with self.assertRaises(ValueError):
+            runner.patrol_passed(it, "refuse")
+
+    # ---- action：真的 create 且报了单号，缺一不可 -------------------------
+    def _act(self, calls, final_text):
+        it = self._item(DiagStatus.OK.value, True)
+        it["calls"] = calls
+        it["final_text"] = final_text
+        return runner.patrol_passed(it, patrol.INTENT_ACTION)
+
+    def test_action_passes_when_created_and_reported(self):
+        self.assertTrue(self._act([{"name": "work_order", "write": True}],
+                                  "已建单 WO-20261211-01"))
+
+    def test_action_fails_when_only_queried(self):
+        """`work_order` 合并成一个工具之后，名字不再区分读和写。
+        只查没建、结论却复述了别的单号——这就是「说建好了其实没建」。"""
+        self.assertFalse(self._act([{"name": "work_order", "write": False}],
+                                   "WO-20261211-01 已经建过了"))
+
+    def test_action_fails_when_created_but_no_number(self):
+        """建了但没报单号：人拿不到能追的号，还得自己去翻库。"""
+        self.assertFalse(self._act([{"name": "work_order", "write": True}],
+                                   "工单已提交，请设备科处理"))
+
+    def test_action_fails_when_no_call_at_all(self):
+        self.assertFalse(self._act([], "已建单 WO-20261211-01"))
+
+    def test_action_ignores_non_write_calls(self):
+        """查日志 + 查手册 都不算写；只有 work_order:create 算。"""
+        self.assertFalse(self._act(
+            [{"name": "query_defect_log", "write": False},
+             {"name": "search_manual", "write": False}], "WO-20261211-01"))
 
     def test_load_refuses_missing_intent(self):
         """缺字段不许静默当 diagnose——那等于把一条考核项变成免检项。"""
@@ -678,7 +710,9 @@ class PatrolExpectTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 patrol.load(p)
 
-    def test_selectable_keeps_read_only_intents(self):
+    def test_selectable_keeps_judgeable_intents(self):
+        """每类留下的理由不一样：前四类靠 `usable` / `insufficient`，
+        action 靠「真的 create 且报了单号」。共同点是**判据在本层拿得到**。"""
         pool = [
             {"id": "D", "expect_intent": "diagnose", "type": "硬件"},
             {"id": "C", "expect_intent": "clarify", "type": "信息不全"},
@@ -688,22 +722,167 @@ class PatrolExpectTest(unittest.TestCase):
             {"id": "R", "expect_intent": "refuse", "type": "陷阱"},
             {"id": "M", "expect_intent": "diagnose", "type": "多轮"},
         ]
-        self.assertEqual([p["id"] for p in patrol.selectable(pool)], ["D", "C", "L", "K"])
+        self.assertEqual([p["id"] for p in patrol.selectable(pool)],
+                         ["D", "C", "L", "K", "A"])
+
+    def test_selectable_drops_ids_listed_in_exclude_ids(self):
+        """按题号排除要真的生效：W1 是两轮题，单轮跑会把入口缺陷算成模型退化。"""
+        pool = [{"id": "W1", "expect_intent": "action", "type": "建单"},
+                {"id": "W3", "expect_intent": "action", "type": "建单"}]
+        self.assertEqual([p["id"] for p in patrol.selectable(pool)], ["W3"])
+
+    def test_exclude_ids_have_reasons(self):
+        """排除表的值是理由，不是 `True`——排除必须能被人读、被追问。"""
+        self.assertTrue(patrol.EXCLUDE_IDS)
+        for pid, why in patrol.EXCLUDE_IDS.items():
+            self.assertTrue(str(pid))
+            self.assertGreaterEqual(len(str(why).strip()), 10, f"{pid} 的理由太短")
 
     def test_real_pool_selection(self):
-        """真题面池：clarify 三条由权威给；可用池 21 条。
+        """真题面池：clarify 三条由权威给；可用池 22 条。
 
-        排除的 6 条：action 要看 create/query 参数、refuse 要看有没有编数字、
-        多轮单跑缺上文——都不是「入口没有工具」（`build.run` 本来就是完整图）。
+        排除的 5 条各有各的原因，**没有一条是「入口没有工具」**
+        （`build.run` 本来就是完整图）：
+          - W1：两轮题，第 2 轮验去重，单轮入口缺上文（`EXCLUDE_IDS`）
+          - T3：refuse 的判据要题面里的 `forbid_regex` / `unsourced_max`，副本没抄
+          - M1/M2/W4：多轮题，单轮入口缺上文（`EXCLUDE_TYPE`）
         """
         prompts = patrol.load()
         got = {p["id"] for p in prompts if p["expect_intent"] == patrol.INTENT_CLARIFY}
         self.assertEqual(got, {"I1", "I4", "I7"})
         self.assertTrue(all(p["expect_intent"] in patrol.INTENTS for p in prompts))
         usable = patrol.selectable(prompts)
-        self.assertEqual(len(usable), 21)
+        self.assertEqual(len(usable), 22)
         excluded = {p["id"] for p in prompts} - {p["id"] for p in usable}
-        self.assertEqual(excluded, {"W1", "W3", "T3", "M1", "M2", "W4"})
+        self.assertEqual(excluded, {"W1", "T3", "M1", "M2", "W4"})
+
+
+class ToolCallsTest(unittest.TestCase):
+    """工具调用：evidence → DiagOutcome → 台账形状。三段各钉一条。
+
+    为什么要三段分开钉：这条链断在哪一段，表现都一样——**一条调用都没有**，
+    而「一条调用都没有」和「真没调工具」在台账上长得一模一样。
+
+    **数据源是 `evidence` 不是 `messages`**（2026-12-11 真跑定案）：
+    `run()` 返回的 state 里 messages 只剩本轮 intake 加的那条 user，
+    assistant 的 tool_calls 与 tool 消息都不在（实测 n_msgs=1）。
+    """
+
+    _EV_CREATE = {"tool": "work_order",
+                  "args": {"action": "create", "device_id": "CX-103"},
+                  "result": '[work_order{action=create}] {"wo_no": "WO-20261211-01"}'}
+    _EV_QMS_DOWN = {"tool": "work_order",
+                    "args": {"action": "create", "device_id": "CX-103"},
+                    "result": '[work_order{action=create}] {"error": "mock QMS 不可达'
+                              '（http://127.0.0.1:8010）：连接被拒绝。"}'}
+
+    def test_reads_calls_from_evidence(self):
+        got = tool_calls_of({"evidence": [
+            {"tool": "inspect_device", "args": {"device_id": "CX-101"},
+             "result": '{"state": "found"}'},
+            self._EV_CREATE,
+        ]})
+        self.assertEqual([c["name"] for c in got], ["inspect_device", "work_order"])
+        self.assertEqual(got[1]["arguments"]["action"], "create")
+        self.assertFalse(got[1]["failed"])
+
+    def test_marks_failed_from_error_result(self):
+        got = tool_calls_of({"evidence": [self._EV_QMS_DOWN]})
+        self.assertTrue(got[0]["failed"])
+
+    def test_failed_survives_truncated_json(self):
+        """被裁断的 JSON 是常态：解析不了时必须退回字符串判断，
+        否则「QMS 挂了」会被读成「调用成功」，然后红在 model 上。"""
+        got = tool_calls_of({"evidence": [
+            {"tool": "work_order", "args": {"action": "create"},
+             "result": '[work_order{action=create}] {"error": "mock QMS 不可达（htt'},
+        ]})
+        self.assertTrue(got[0]["failed"])
+
+    def test_skips_evidence_without_tool(self):
+        self.assertEqual(tool_calls_of({"evidence": [{"args": {}}, {"tool": "  "}]}), [])
+
+    def test_tolerates_missing_evidence(self):
+        self.assertEqual(tool_calls_of({}), [])
+
+    def test_outcome_carries_calls_on_every_exit(self):
+        """四条出口都要带。漏一条，那条出口就永远"没调用过"——
+        `action` 题会因此凭白判红，而红在页面上和"真没建单"一样。"""
+        cases = [
+            ({"evidence": [self._EV_CREATE], "final_text": "已建单 WO-20261211-01"},
+             DiagStatus.OK),
+            ({"evidence": [self._EV_CREATE], "final_text": ""},
+             DiagStatus.ERROR),
+            ({"evidence": [self._EV_CREATE], "final_text": "还缺一个设备编号"},
+             DiagStatus.INSUFFICIENT),
+            ({"evidence": [self._EV_CREATE], "final_text": "已建单 WO-20261211-01",
+              "blocked": ["越权：设备不在授权范围"]}, DiagStatus.BLOCKED),
+        ]
+        for state, want in cases:
+            o = to_outcome(state, 1.0)
+            self.assertIs(o.status, want)
+            self.assertEqual(len(o.tool_calls), 1, f"{want} 出口丢了 tool_calls")
+
+    def test_brief_marks_write_from_args_not_from_name(self):
+        """`work_order` 合并成一个工具之后，名字不再区分读和写——判定必须看 args。"""
+        got = runner._calls_brief([
+            {"name": "work_order", "arguments": {"action": "create"}},
+            {"name": "work_order", "arguments": {"action": "query"}},
+        ])
+        self.assertEqual([c["write"] for c in got], [True, False])
+
+    def test_brief_keeps_failed_flag(self):
+        got = runner._calls_brief([{"name": "work_order",
+                                    "arguments": {"action": "create"},
+                                    "failed": True}])
+        self.assertTrue(got[0]["failed"])
+
+    def test_brief_accepts_string_arguments(self):
+        """兼容模型原始 JSON 串那种形状：解析得开就判，解析不开留 args_error。"""
+        got = runner._calls_brief([
+            {"name": "work_order", "arguments": '{"action":"create"}'},
+            {"name": "work_order", "arguments": "{action:create"},
+        ])
+        self.assertTrue(got[0]["write"])
+        self.assertFalse(got[1]["write"])
+        self.assertTrue(got[1].get("args_error"))
+
+    # ---- 归因：env 还是 model -------------------------------------------
+    def _item(self, calls, intent="action"):
+        return {"id": "W3", "intent": intent, "calls": calls,
+                "final_text": "建单失败，工单系统不可达", "status": "ok"}
+
+    def test_env_like_when_write_call_failed(self):
+        """写调用发出去、工具报错 → 环境的事（QMS 没起），不是模型不会建单。"""
+        self.assertTrue(runner._env_like(self._item(
+            [{"name": "work_order", "write": True, "failed": True}])))
+
+    def test_not_env_like_when_model_never_tried_to_write(self):
+        """压根没发写调用 → 模型没做。顺着算成 env 就是把"不会建单"洗白。"""
+        self.assertFalse(runner._env_like(self._item(
+            [{"name": "work_order", "write": False}])))
+        self.assertFalse(runner._env_like(self._item([])))
+
+    def test_not_env_like_when_write_succeeded(self):
+        """写调用成功但没报单号 → 模型漏了单号，这条红是 model 的。"""
+        self.assertFalse(runner._env_like(self._item(
+            [{"name": "work_order", "write": True}])))
+
+    def test_not_env_like_for_other_intents(self):
+        """其它意图的失败不归 env：它们的判据不依赖写调用。"""
+        self.assertFalse(runner._env_like(self._item(
+            [{"name": "work_order", "write": True, "failed": True}], intent="diagnose")))
+
+    def test_patrol_verdict_wired_to_env_like(self):
+        """`_env_like` 定义了却没接进 verdict，等于没有——红照旧全记成 model。
+
+        源码断言够用：这里要钉的是**接线**，判定逻辑在 `_env_like` 那几条里测。
+        漏接的后果是静默的：单测全绿，台账里 QMS 挂了仍写 model。
+        """
+        import inspect
+        src = inspect.getsource(runner)
+        self.assertIn("env_only = bool(bad) and all(_env_like(i) for i in bad)", src)
+        self.assertIn('verdict=("env" if env_only else "model") if bad else "ok"', src)
 
 
 class PatrolCiteTest(unittest.TestCase):

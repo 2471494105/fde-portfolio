@@ -44,5 +44,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA gov TO qms_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA aud TO qms_app;
 
 -- 连库权限收回到具体账号：一个没被授权的账号连不上，这是"客户库"该有的样子
+-- gate_caller 也要 CONNECT（2026-12-12）：不给就连不上，连不上就敲不了阀门，
+-- 而它除了 gov.read_guarded 的 EXECUTE 之外没有任何东西。
 REVOKE ALL ON DATABASE fde_client FROM PUBLIC;
-GRANT CONNECT ON DATABASE fde_client TO qms_app, ro_reader, auditor;
+GRANT CONNECT ON DATABASE fde_client TO qms_app, ro_reader, auditor, gate_caller;

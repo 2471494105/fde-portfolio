@@ -333,14 +333,31 @@ def ls_audit(text, commits):
 
 
 def ls_read_commits(root=LS_ROOT):
-    """取最近的提交标题。返回 ([(sha, subject)], 读不出的原因)。
+    """取「改过代码」的提交标题。返回 ([(sha, subject)], 读不出的原因)。
 
     读不出时返回空列表 + 原因，**不抛错**：由调用方把「判据 3 未看守」说清楚，
     而不是让整条闸崩掉、被读成「有违反」。
+
+    为什么要排除 `docs/`（2026-12-12 补，起因见 DOC-168）：
+        判据 3 的语义是「状态说没做，但**代码里**已经有痕迹」。可「登记一条待做」
+        本身就是一次提交，提交标题里必然写着这个编号——于是闸把登记读成了实现，
+        新登记一条就立刻自证违反（D-87 在 cd50eff 上就是这样红起来的）。
+        排除文档目录后，只有动了 `app/`、`scripts/`、`tests/`、`AGENTS.md` 之类
+        东西的提交才算证据。
+
+    失效条件（宁可写在注释里也不留给下一个人猜）：
+        一条缺陷若**只靠改文档**就修完了（例如改 `AGENTS.md` 的规矩），它不会
+        被算作证据，状态写「未做」时不会再红。判断标准从「有没有痕迹」变成了
+        「有没有代码痕迹」，纯文档类条目要人自己看。
+        另有一条同族的漏判没修：判据 3 匹配**整条标题**，任何在标题里提到编号的
+        提交（哪怕只是「顺手提一句」）都算证据。今天靠「别在标题里写未做的编号」
+        这个习惯挡着；下次真被咬到，再按「编号打头才算」收一次（与 LS_ENTRY_RE
+        同一条直觉）。
     """
     try:
         out = subprocess.run(
-            ["git", "-C", str(root), "log", "--format=%h\t%s", "-n", "500"],
+            ["git", "-C", str(root), "log", "--format=%h\t%s", "-n", "500",
+             "--", ".", ":!docs"],
             capture_output=True, text=True, encoding="utf-8", timeout=20)
     except (OSError, subprocess.SubprocessError) as exc:       # 无 git / 超时
         return [], "调用 git 失败（%s）" % type(exc).__name__

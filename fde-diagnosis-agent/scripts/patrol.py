@@ -27,6 +27,9 @@ from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
+# 崩了要把这一轮落进台账（app/ds/runlog.py），脚本入口得能 import 到仓库根
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 CHECKS = [
     ("station_contract", "工位归属判据 I/J", "check_station_contract.py"),
@@ -115,11 +118,34 @@ def take_lock(path: str, ttl: int) -> tuple[bool, str]:
     return True, ""
 
 
+def _default_lock_ttl(check_timeout: int) -> int:
+    """最坏一轮的总耗时上界，用作锁的默认 TTL。
+
+    约束来源：每个 `CHECKS` 条目各卡满一次 `check_timeout`，再加最后那次
+    事件扫描（`run_one("raise_alerts.py")`）。`CHECKS` 里「data_contract+source_values」
+    是**一个脚本产两个 check_id**，所以按脚本数算，不按 check_id 数算。
+
+    为什么单独一个函数：原来 900 是硬编码，和「8×180」从来没有被写在一起对过，
+    最坏路径上锁先过期，第二个巡检能合法抢进来，两轮同时写台账
+    （《谁在看着闸》§5）。抽成函数后 `tests/test_patrol_lock.py` 能直接算它，
+    不用跑一遍 main 去反推。
+
+    失效条件（任一成立，这个乘法就不再覆盖最坏路径）：
+    ① 巡检改成并发跑判据——要按最长路径重算，不是求和；
+    ② `CHECKS` 里出现会自己 spawn 子进程的脚本；
+    ③ `_patrol` 里新增了 `run_one` 调用而这里没跟着 +1。
+    显式 `--lock-ttl=` 走另一条路，不与 `check_timeout` 联动（反证要用）。
+    """
+    return (len(CHECKS) + 1) * check_timeout
+
+
 def main(argv: list[str]) -> int:
     quiet = "--quiet" in argv
     extra: list[str] = []
     lock_file = os.path.join(ROOT, "logs", "patrol.lock")
-    lock_ttl = 900
+    # 默认 TTL 由 `_default_lock_ttl` 现算（见那里的约束与失效条件）；
+    # `--lock-ttl=` 显式给了就按给定的来。原来这里是硬编码 900，覆盖不了最坏一轮。
+    lock_ttl = None
     # 单条判据的超时。实测 8 道合计 12 s、最慢单条 14.2 s（edge 渲染那条在 mock-mes 侧，
     # 这里最快），180 s 约 12 倍余量；原来是 300 s（25 倍），人手动跑时卡住要干等 5 分钟。
     # 可配：`--check-timeout=1` 就是用来反证「超时会不会被正确报成 exit=2」的。
@@ -133,6 +159,8 @@ def main(argv: list[str]) -> int:
             lock_ttl = int(a.split("=", 1)[1])
         elif a.startswith("--check-timeout="):
             check_timeout = int(a.split("=", 1)[1])
+    if lock_ttl is None:
+        lock_ttl = _default_lock_ttl(check_timeout)
 
     got, why = take_lock(lock_file, lock_ttl)
     if not got:
@@ -145,6 +173,38 @@ def main(argv: list[str]) -> int:
         Path(lock_file).unlink(missing_ok=True)
 
 
+def _record_crash(check_ids: list[str], code: int, secs: float, tail: str) -> None:
+    """把「这一步跑挂了」写进运行台账。写不进去只说一句，不改这一轮的结论。
+
+    为什么必须写（2026-12-11 补）：`plan_transition` 早就有 `status == 'error'`
+    分支，标题就叫「判据自己跑挂了」。但巡检崩的时候**什么都不落库**，
+    那条分支从来没有被喂过一次数据。于是：
+
+    - 判据崩了 → 台账没有新行 → 它的 `ran_at` 只是变旧 → 24 小时后被报成
+      「N 小时没复跑」。**崩和迟到是两件事**，前者不会自己好，后者会。
+    - `raise_alerts.py` 自己崩了 → `alert_sweep` 那行没人写 → 而检测它的就是它自己。
+      哨兵的水位必须由看着它的人来写，否则哨兵一倒，水位就永远停在最后一次。
+
+    写失败（库不通）是允许的：那时本来就报不出去。但**不许静默**——打一行，
+    让人知道这一轮的"自身出错"只落在退出码里。
+    """
+    try:
+        from app.ds import red_items as dsred
+        from app.ds import runlog
+
+        for cid in check_ids:
+            runlog.record(
+                cid, "error", 0, int(secs * 1000), dataset=None,
+                details={"error": f"exit={code}", "tail": tail[-400:],
+                         # 逐项身份（K-20）：判据自己崩了，红 0 —— 这一维明确是空，
+                         # 不是「没写」。读侧据此才敢说「这一轮清了什么」。
+                         **dsred.payload([])},
+            )
+    except Exception as e:  # noqa: BLE001 —— 库不通时不能再把巡检弄挂一次
+        print(f"[!] 「{'+'.join(check_ids)}」的 error 没写进台账"
+              f"（{type(e).__name__}: {e}）——这一轮的自身出错只留在退出码里")
+
+
 def _patrol(quiet: bool, extra: list[str], timeout: int = 180) -> int:
     crashed = False
     for check_id, label, script in CHECKS:
@@ -153,6 +213,9 @@ def _patrol(quiet: bool, extra: list[str], timeout: int = 180) -> int:
         if code >= 2:
             crashed = True
             print(f"[崩] {check_id}（{label}） · {secs:.1f}s · exit={code}：{tail[-400:]}")
+            # 一个脚本产两个 check_id 的（data_contract+source_values）两个都记：
+            # 崩的是脚本，但它让两道判据都成了盲区。
+            _record_crash(check_id.split("+"), code, secs, tail)
             continue
         tag = "红" if code == 1 else "绿"
         # 接线那一步含两道判据：1 = 有红或有黄，不能只念「红」
@@ -166,6 +229,9 @@ def _patrol(quiet: bool, extra: list[str], timeout: int = 180) -> int:
     if code >= 2:
         crashed = True
         print(f"[崩] 事件扫描 · {secs:.1f}s · exit={code}：{tail[-400:]}")
+        # 哨兵的哨兵：`alert_sweep` 的正常水位是 raise_alerts 自己写的，
+        # 它一崩就永远不写。这里由巡检补一行，才破得掉这个自指。
+        _record_crash(["alert_sweep"], code, secs, tail)
     else:
         print(f"[·] 事件扫描 · {secs:.1f}s")
         new_events = 1 if code == 1 else 0

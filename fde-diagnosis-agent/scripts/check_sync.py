@@ -21,6 +21,12 @@ D3 域的四个入口收成一个，四节各带 `--only` 单独跑：
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import csv
 import hashlib
 import json
@@ -66,7 +72,7 @@ from app.tools.inspect import inspect_device  # noqa: E402
 #
 # 用法：python scripts/check_ds_delete.py
 
-DEL_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEL_DSN = admin(db="fde_sandbox")
 SQL = ROOT / "data" / "sandbox" / "delete_sync.sql"
 
 # 「未闭环」的口径必须和 mock_qms/reset.py 逐字一致：那边用它算「谁还占着幂等键」，
@@ -635,7 +641,7 @@ def del_main(argv=None) -> int:
 #
 # 用法：python scripts/check_ds_incremental.py
 
-INC_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+INC_DSN = admin(db="fde_sandbox")
 STG = "stg_defect_logs"
 COLS = [
     "id", "ts", "device_id", "station", "defect_type",
@@ -1136,7 +1142,7 @@ def inc_main(argv=None) -> int:
 #
 # 用法：python scripts/check_ds_matrix.py
 
-MTX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+MTX_DSN = admin(db="fde_sandbox")
 # 历史位置：`load_csv` 原本把 CSV 写在这里（仓库内），跑一次矩阵就留 1000 行 diff。
 # 现在它落临时目录。这个常量只为兼容 `check_ds_matrix.py` 薄壳的 import 而保留——
 # 本文件不写它，仓里也没有任何读点（DOC-125 记录了这条「被五份文档当成输入、实际无人读」的目录）。

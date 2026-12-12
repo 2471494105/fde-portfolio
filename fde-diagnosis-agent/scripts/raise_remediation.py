@@ -19,6 +19,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import sys
 import traceback
 from datetime import date, datetime
@@ -32,7 +38,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from app.ds import station_contract as sc  # noqa: E402
 import check_station_contract as csc  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+CLIENT_DSN = admin(db="fde_client")
 ORDERS_TABLE = "public.gov_remediation_order"
 
 

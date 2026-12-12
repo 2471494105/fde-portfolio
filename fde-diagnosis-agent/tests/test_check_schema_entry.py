@@ -11,9 +11,16 @@ ro_reader 两种角色），`prove_gates` 按自己的边界不收「需环境�
 这两种错法在报告里长得一模一样，所以单独留一条码。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import contextlib
 import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -130,10 +137,79 @@ class DbFloorRefusalIsUnrun(unittest.TestCase):
     """
 
     def test_refuses_on_fde_rag(self):
-        dsn = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+        dsn = admin(db="fde_rag")
         code, out = _quiet(check_schema.main, ["--only", "db_floor", f"--dsn={dsn}"])
         self.assertEqual(code, 2)
         self.assertIn("拒绝在 fde_rag 上跑", out)
+
+
+class SourceValuesPrintsDenominator(unittest.TestCase):
+    """S5 的分母要出现在跑的人眼前，不能只躺在 `--json-out` 里（DOC-155 §六）。
+
+    这两条钉的是「打印」而不是「计算」：计算那一半在 `test_value_domain`，
+    但如果没人把 `coverage` 打出来，那段统计就只是 JSON 里的一个没人读的键。
+    """
+
+    def _probe(self, rows):
+        d = Path(tempfile.mkdtemp()) / "probe.csv"
+        d.write_text("\n".join([",".join(["rec_id", "conf_pct"])]
+                               + [",".join(r) for r in rows]) + "\n", encoding="utf-8")
+        return d
+
+    def test_skipped_values_show_up_as_denominator(self):
+        p = self._probe([["1", "91"], ["2", ""]])
+        code, out = _quiet(check_schema.main_source_values,
+                           ["--client=client_a", "--table=defect_logs", f"--source={p}"])
+        self.assertIn("分母 conf_pct.range 1/2（empty=1）", out, out)
+
+    def test_clean_column_prints_nothing(self):
+        """全判过的不打——每列一条会把真正的跳过淹掉。"""
+        p = self._probe([["1", "91"], ["2", "88"]])
+        code, out = _quiet(check_schema.main_source_values,
+                           ["--client=client_a", "--table=defect_logs", f"--source={p}"])
+        self.assertNotIn("分母", out, out)
+
+
+class TableTagReadsStatus(unittest.TestCase):
+    """屏幕上那个方括号标签只读 payload 的 `status`，不许按 findings 另算一遍（K-17）。
+
+    旧写法 `{3:"FAIL-拒跑", 1:"FAIL", 0:"ok" if not findings else "warn"}[exit]` 与 payload 各算一遍，
+    于是同一张表「屏幕是 warn、JSON 是 skipped」。两把尺子判同一件事，必有一天只改一把。
+    """
+
+    def test_tag_covers_exactly_the_declared_vocabulary(self):
+        from app.ds import value_domain as vd
+        self.assertEqual(set(check_schema.TABLE_TAG), set(vd.TABLE_STATUSES))
+
+    @staticmethod
+    def _payload(status, findings):
+        return {"client": "client_a", "table": "devices", "rows_scanned": 5,
+                "domains_checked": ["equip_no"], "findings": findings, "coverage": [],
+                "profile": {"baseline": {"used": False, "reason": "no_baseline"}},
+                "status": status, "exit": 0}
+
+    def _run_with(self, payload):
+        from app.ds import value_domain as vd
+        saved = vd.analyze
+        vd.analyze = lambda *a, **k: payload
+        try:
+            return _quiet(check_schema.main_source_values,
+                          ["--client=client_a", "--table=devices", "--no-profile"])
+        finally:
+            vd.analyze = saved
+
+    def test_note_only_prints_skip(self):
+        r = self._payload("skipped", [{"column": "equip_no", "check": "empty",
+                                       "severity": "note", "message": "列可空", "samples": []}])
+        code, out = self._run_with(r)
+        self.assertIn("[skip] client_a/devices", out, out)
+        self.assertNotIn("[warn]", out, out)
+        self.assertEqual(code, 0)
+
+    def test_unknown_status_is_loud(self):
+        """值不认识就 KeyError：新档位不许顶着旧标签出场。"""
+        with self.assertRaises(KeyError):
+            self._run_with(self._payload("weird", []))
 
 
 if __name__ == "__main__":

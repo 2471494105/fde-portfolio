@@ -1,0 +1,104 @@
+{
+  "client": "client_mes",
+  "table": "biz_inspection_lot",
+  "label": "巡检批次",
+  "observed_via": "db_metadata",
+  "observed_at": "2026-12-12",
+  "source_path": "postgresql://localhost:5432/fde_client (public.biz_inspection_lot)",
+  "key_columns": [
+    "lot_no"
+  ],
+  "renames": {},
+  "columns": [
+    {
+      "name": "lot_no",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "line_no",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "equip_no",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "shift",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "started_at",
+      "type": "timestamp with time zone",
+      "required": true
+    },
+    {
+      "name": "ended_at",
+      "type": "timestamp with time zone",
+      "required": false
+    },
+    {
+      "name": "sample_qty",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "defect_qty",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "pass_rate",
+      "type": "numeric",
+      "required": false
+    }
+  ],
+  "limits": "库元数据给出类型与必填（is_nullable），列集合可信、空列也可见；值域取本文件 domains 段。此前这张表没有登记，因此它的 9 列从未被任何值域判据看过——最像百分比的那一列就在这张表里。",
+  "missing_encoding": {
+    "absent_token": "SQL NULL（ended_at / pass_rate 允许，其余列 NOT NULL）",
+    "uncomputable_tokens": [
+      "NaN",
+      "Infinity",
+      "-Infinity"
+    ],
+    "uncomputable_types": [
+      "numeric"
+    ],
+    "note": "pass_rate 是全表唯一能载非有限数的列（PG 的 numeric 接受 NaN/Infinity）；sample_qty 与 defect_qty 是 integer，存不了。pass_rate 又恰好登记了 [0,100] 值域——NaN 会让 nan<0 与 nan>100 同时为 False，越界与派生两条判据都会静默放过它，所以取值口必须先拒非有限数（F-17 已落）。"
+  },
+  "domains": {
+    "shift": {
+      "enum": [
+        "早",
+        "中",
+        "夜"
+      ]
+    },
+    "started_at": {
+      "format": "%Y-%m-%d %H:%M"
+    },
+    "ended_at": {
+      "format": "%Y-%m-%d %H:%M"
+    },
+    "pass_rate": {
+      "range": [
+        0,
+        100
+      ],
+      "severity": "yellow",
+      "unit": "percent",
+      "derived_from": {
+        "formula": "(sample_qty - defect_qty) * 100.0 / sample_qty",
+        "tolerance": 0.01
+      }
+    }
+  },
+  "unchecked_constraints": [
+    "sample_qty ≥ 1：未设判据。取到 0 时派生公式除零、_safe_eval 返回 None 直接跳过该行，是已知空洞。当前实测 min=20，尚未发作。",
+    "defect_qty ≤ sample_qty：未设判据。目前只靠 pass_rate ∈ [0,100] 间接兜——若缺陷数也同步被改成一致的正数，这层兜不住。",
+    "ended_at ≥ started_at：未设判据，同上，属跨列关系。"
+  ]
+}

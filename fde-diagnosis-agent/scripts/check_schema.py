@@ -43,6 +43,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 import re
@@ -61,7 +67,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.ds import field_checks as fc            # noqa: E402
+from app.ds import profile                      # noqa: E402
 from app.ds import runlog                        # noqa: E402
+from app.ds import red_items as dsred            # noqa: E402
 from app.ds import source_schema as ss           # noqa: E402
 from app.ds import station_contract as sc        # noqa: E402
 from app.ds import gate_states as gstate          # noqa: E402
@@ -312,7 +320,7 @@ stg_devices 上。跨源测试靠的就是这一点——换的是表，不是�
 # 「闭环」词表不再手抄：读 data/mapping/status_policy.json。索引谓词那份字面量
 # 由 scripts/check_status_policy.py 盯漂移（可索引表达式不能读 JSON）。
 
-DEFAULT_DSN_data_contract = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEFAULT_DSN_data_contract = admin(db="fde_sandbox")
 
 ASSERTIONS = [
     # ---------- B 类：DB 管不了的 ----------
@@ -507,18 +515,55 @@ def quarantine_rows(dsn: str, table: str = "stg_quarantine"):
     和 quarantine_report 的分工：那个按理由聚合、给终端读；这个要身份，因为
     「这一行是不是登记过的那一行」只能按身份判，按条数判就等于「有 1 条所以放行」。
 
+    2026-12-11 多取一列 `payload`：隔离行的**原样内容**只有这里有。自动诊断要
+    落到一台设备，而它不能自己来查——隔离区在 `fde_sandbox`，诊断的 conn 指向
+    `fde_client`；主键又是 `(src_table, row_id)` 复合的，读侧 `_pk_of` 只认单列。
+    所以这条行必须由产出方搬过去（`--json` 的 `quarantine.samples`），读侧不跨库。
+    多取一列不改变任何判定：`judge_quarantine` 只按 `src_table`/`row_id` 比身份，
+    终端也只打印这两列。
+
     表不存在 / 连不上 → None。调用方必须把「没有这张表」和「表是空的」分开说。
     """
     try:
         with psycopg.connect(dsn, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    f"SELECT src_table, row_id, reason, seen_at "
+                    f"SELECT src_table, row_id, reason, payload, seen_at "
                     f"FROM {table} ORDER BY seen_at DESC"
                 )
                 return cur.fetchall()
     except Exception:
         return None
+
+
+def quarantine_samples(rows, per_reason: int = 1) -> dict:
+    """按 reason 各带 `per_reason` 条**原始行**出去，给读侧定位设备用。
+
+    只搬行，不解析：设备号在哪一列、是不是形状合法、在不在主数据——全是
+    `app/autodiag/sample.py` 的事。这里顺手抽一次就是两份真相，改一处漏一处。
+    """
+    out: dict[str, list[dict]] = {}
+    for r in rows or []:
+        reason = str(r.get("reason") or "")
+        if not reason:
+            continue
+        bucket = out.setdefault(reason, [])
+        if len(bucket) >= per_reason:
+            continue
+        payload = r.get("payload")
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                payload = None
+        if not isinstance(payload, dict):
+            continue
+        bucket.append({
+            "src_table": r.get("src_table"),
+            "row_id": r.get("row_id"),
+            "payload": payload,
+        })
+    return {k: v for k, v in out.items() if v}
 
 
 # 隔离区允许存在的行必须来自注册表 eval/quarantine_fixtures.json。规则逐条都有理由：
@@ -740,6 +785,9 @@ def main_data_contract(argv=None) -> int:
     q = None
     q_judge = None
     q_fail = False
+    # 提前绑定：`q` 非 None 但为空（表在、没行）时不会走下面那句赋值，
+    # 而落盘那段要用 `rows`。原来它靠「只在 else 分支里用」活着，加 samples 就破了。
+    rows: list = []
     if only:
         # 只验某一条断言时不查隔离区：否则「隔离区有 1 条造出来的脏行」
         # 会让 B12 的结果根本看不到，退出码也不是 B12 的结论。
@@ -799,6 +847,9 @@ def main_data_contract(argv=None) -> int:
                 q_detail["unregistered"] = len(q_judge["unregistered"])
                 q_detail["expired"] = len(q_judge["expired"])
                 q_detail["strict_mode"] = q_judge["strict"]
+            # 谁产出谁搬行（K-9 的范式，换成隔离区这个载体）：读侧要定位到设备，
+            # 但它既不该跨库、也拿不到复合主键。写侧手上就有行，搬一条 per reason。
+            q_detail["samples"] = quarantine_samples(rows)
         payload = {
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "db": dsn.rsplit("/", 1)[-1],
@@ -895,7 +946,7 @@ def main_data_contract(argv=None) -> int:
 
 CHECK_ID_source_schema = "source_schema"
 
-DEFAULT_DSN_source_schema = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEFAULT_DSN_source_schema = admin(db="fde_sandbox")
 
 
 def mapping_consumed(client: str, table: str) -> list:
@@ -1042,12 +1093,23 @@ def main_source_schema(argv: list) -> int:
     if record_run:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         drifted = [r for r in results if r["exit"] >= 1]
-        items = 0
+        # 逐项身份（K-20）：一表一列一项，键写 `表.列:漂移类`。`ids` 只到表级，
+        # 「同一张表上周红 A 列、这周红 B 列」在表级看起来一模一样。
+        keys = []
         for r in drifted:
-            d = r["s1_drift"]
-            items += (len(d["added"]) + len(d["removed"]) + len(d["type_changed"])
-                      + len(d["required_changed"]) + len(d["rename_suspect"]))
-            items += len(r["s3_breaking"])
+            d, t = r["s1_drift"], r["table"]
+            keys += [f"{t}.{c}:added" for c in d["added"]]
+            keys += [f"{t}.{c}:removed" for c in d["removed"]]
+            keys += [f"{t}.{x['column']}:type" for x in d["type_changed"]]
+            keys += [f"{t}.{x['column']}:required" for x in d["required_changed"]]
+            sus = d["rename_suspect"] or {}
+            keys += [f"{t}.{c}:rename?" for c in
+                     (sus.get("added") or []) + (sus.get("removed") or [])]
+            keys += [f"{t}:breaking:{b}" for b in r["s3_breaking"]]
+        # 漂移项数就是键的个数。原先这里写 `len(d["rename_suspect"])`——那是 dict 的
+        # 键数（恒为 2：`added` / `removed`），「加了 3 列、减了 1 列」会被数成 2。
+        # 一个数只有一个来源，才不会和逐项清单各说各话（K-20 顺手修的）。
+        items = len(keys)
         ids = [f"{CHECK_ID_source_schema}#{client}/{r['table']}" for r in drifted]
         details = {
             "red_metric": "drift_items",
@@ -1056,6 +1118,7 @@ def main_source_schema(argv: list) -> int:
             "observed_via": sorted({r["observed_via"] for r in results}),
             "drifted_tables": [r["table"] for r in drifted],
             "ids": ids,
+            **dsred.payload(keys),
         }
         status = "fail" if worst >= 1 else "ok"
         try:
@@ -1084,7 +1147,7 @@ def main_source_schema(argv: list) -> int:
 #       python scripts/check_source_values.py
 #       python scripts/check_source_values.py --table=defect_logs --source=<另一份 CSV> --limit=50
 #       python scripts/check_source_values.py --client=client_mes \
-#           --dsn=postgresql://postgres:postgres@localhost:5432/fde_client
+#           --dsn=postgresql://<用户>:<口令>@localhost:5432/fde_client
 #       python scripts/check_source_values.py --json=eval/source_values.json
 # ============================================================================
 
@@ -1102,7 +1165,7 @@ S1 只看得到「列还在不在」。量纲从百分制改成小数、日期�
     python scripts/check_source_values.py
     python scripts/check_source_values.py --table=defect_logs --source=<另一份 CSV> --limit=50
     python scripts/check_source_values.py --client=client_mes \\
-        --dsn=postgresql://postgres:postgres@localhost:5432/fde_client
+        --dsn=postgresql://<用户>:<口令>@localhost:5432/fde_client
     python scripts/check_source_values.py --json=eval/source_values.json
 """
 
@@ -1111,9 +1174,23 @@ S1 只看得到「列还在不在」。量纲从百分制改成小数、日期�
 
 
 
+# 表级档位 → 屏幕上那个方括号标签（K-17，2026-12-12）。**只此一张表**：
+# 原来这里写的是 `{0: "ok" if not r["findings"] else "warn"}`，即按 findings「有没有」又算了一遍，
+# 与 payload 里的 `r["status"]` 各算一遍——同一张表「屏幕是 warn、JSON 是 skipped」。
+# 两把尺子判同一件事，必有一天只改一把。现在标签只读 `r["status"]`，值不认识就 KeyError（宁可炸，
+# 也不让新档位悄悄顶着旧标签出场）。
+# 词面区别是有意的：`warn` 保留英文小写表示「有值越线但没到红」，`skipped` 印成 `skip` 免得
+# 跟旁边那行「warn」混成一个词；`breaking` 印成 `FAIL-拒跑` 是因为它伴随 exit=3。
+# 失效条件：若哪天 status 改成不止这五个值，这里必须同步——`tests/test_value_domain.py`
+# 里有一条断言两张表的值集合相等，不同步会直接红。
+TABLE_TAG = {"breaking": "FAIL-拒跑", "red": "FAIL", "warn": "warn",
+             "skipped": "skip", "ok": "ok"}
+
+
 def main_source_values(argv: list) -> int:
     client, only_table, source, json_out, dsn = "client_a", "", "", "", ""
     limit = vd.DEFAULT_LIMIT
+    no_profile = False
     for a in argv:
         if a.startswith("--client="):
             client = a.split("=", 1)[1]
@@ -1127,6 +1204,8 @@ def main_source_values(argv: list) -> int:
             json_out = a.split("=", 1)[1]
         elif a.startswith("--dsn="):
             dsn = a.split("=", 1)[1]
+        elif a == "--no-profile":
+            no_profile = True
 
     reg_dir = ss.REGISTRY_DIR
     tables = sorted(p.stem[len(client) + 1:] for p in reg_dir.glob(f"{client}_*.json"))
@@ -1135,17 +1214,56 @@ def main_source_values(argv: list) -> int:
 
     results, worst = [], 0
     for t in tables:
-        r = vd.analyze(client, t, source or None, limit, dsn or None)
+        dataset = f"{client}/{t}"
+        # 探头文件（--source）与库里的基线是**两份不同的语料**，比出来的"变化"必然是假的：
+        # 11-25 那次 `b_consistent` 假红就是这么来的（拿客户脏样本比库里干净数据）。
+        # `--no-profile` 同理：**读和写要一起关**（只关一半时屏幕上还印着「基线 …」，旗子却写着 no-profile）。
+        use_profile = profile.usable(no_profile, bool(source))
+        prev = profile.load_latest(dataset) if use_profile else None
+        r = vd.analyze(client, t, source or None, limit, dsn or None, prev=prev)
         results.append(r)
         worst = max(worst, r["exit"])
-        tag = {3: "FAIL-拒跑", 1: "FAIL", 0: "ok" if not r["findings"] else "warn"}[r["exit"]]
+        tag = TABLE_TAG[r["status"]]
         print(f"[{tag}] {client}/{t}  rows={r['rows_scanned']}  列={r['domains_checked']}")
+        # 基线有两种"没有"：从没跑过、和上次的列集合对不上。两种都要说出来，
+        # 因为「这次没跟过去比」和「比过且没变化」在输出里必须长得不一样。
+        base = r["profile"]["baseline"]
+        if base["used"]:
+            # run_at 是 ISO 串（见 `value_domain._iso`）：按字符取到分钟，不再用 %Y-%m-%d 格式符。
+            print(f"        基线 上一次画像 {str(base.get('run_at') or '')[:16]}")
+        elif not use_profile:
+            why = "--source 探头文件不是同一条语料" if source else "--no-profile 关了（既没读历史也没落库）"
+            print(f"        基线 未使用（{why}）——本轮只有绝对判据，漂移判据空转")
+        else:
+            why = {"no_baseline": "第一次跑，没有过去的自己",
+                   "schema_changed": "列集合或类型变了，历史已断代"}.get(
+                       base["reason"], base["reason"])
+            print(f"        基线 未使用（{why}）——本轮只有绝对判据，漂移判据空转")
+        # 分母要打在跑的人眼前，不能只躺在 --json-out 里（DOC-155）。
+        # 只打「有跳过」的那几条：全量列出来会淹掉上面那行，而没跳过的判据本来就没什么要说。
+        # 为什么逐条打而不是加总：`coverage` 判据的分母是「声明取值数」，`range` 的是「值数」，
+        # 加起来会得出一个没有意义的数（44 + 200 说明不了任何事）。
+        for c in r["coverage"]:
+            if c["checked"] == c["considered"]:
+                continue
+            why = "，".join(f"{k}={v}" for k, v in c["skipped"].items() if v)
+            print(f"        分母 {c['column']}.{c['check']} "
+                  f"{c['checked']}/{c['considered']}" + (f"（{why}）" if why else ""))
         for f in r["findings"]:
             mark = {"breaking": "S5 拒跑", "red": "S5", "yellow": "S5 黄", "note": "S5 记"}[f["severity"]]
             print(f"        {mark} {f['column']}：{f['message']}"
                   + (f"  样本 {f['samples']}" if f["samples"] else ""))
         if r["rows_scanned"] >= limit:
             print(f"        注意：样本只抽了前 {limit} 行（--limit 可调），不是全表结论")
+
+        # 这一次的画像就是下一次的「过去的自己」。关掉时读和写一起关（`profile.usable`），
+        # 写失败只打 WARN：**观测缺一条不能把结论变绿，也不能假装写成功了**（同 runlog）。
+        if use_profile:
+            try:
+                profile.save(r["profile"]["snapshot"], dataset, r["source"])
+            except Exception as exc:            # noqa: BLE001 —— 任何原因都不许中断判定
+                print(f"        [WARN] 画像没写进去（{type(exc).__name__}: {exc}）"
+                      f"——下一次仍会报「没有基线」", file=sys.stderr)
 
     if json_out:
         out = Path(json_out)
@@ -1229,11 +1347,27 @@ def main_source_values(argv: list) -> int:
 
 CHECK_ID_ref_integrity = "ref_integrity"
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_ref_integrity = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_ref_integrity = runlog.RO_DSN
 
+# 为什么业务区不建外键，只在这里比对
+# ------------------------------------
+# 全库 4 条外键全在治理区与主数据区（md_device→md_line、md_device→md_station、
+# md_station→md_line、gov.approval→gov.change_request），`biz_*` 一条都没有。
+# 这是分工，不是漏做：
+#   - 主数据是「本来就该齐」的，缺一条属于配置错误，写不进去才是对的；
+#   - 业务数据天生会先到（设备刚上线还没建档）、会重放（ETL 重跑），
+#     外键会把合法流量挡在门外。
+# 约束管「能不能写」，判据管「写进去了对不对」——这一层要的是后者。
+#
+# 现成方案不是没有：PG 的 ADD CONSTRAINT ... NOT VALID → 清存量 → VALIDATE
+# 就是官方给大表加约束的标准路径，Rails / Django 都封装了。不用它是因为
+# 它会把 `defect_equip#9001` 这类演示反例直接挡在门外——那条反例是资产，
+# 挡住它，这条判据就永远绿，等于把「看得见的断点」换成「看不见的通过」。
+# 详见 docs/20261211_154 的 A-6。
+#
+# 若将来真要加：先 NOT VALID，再决定 #9001 是清掉还是转成隔离区样本
+# （K-12 那条路），最后 VALIDATE。顺序不能反，先 VALIDATE 会在存量孤儿上失败。
+#
 # (引用名, 子表, 子表列, 主表, 主表列, 定位键列)
 REFS = [
     ("defect_equip", "biz_defect_record", "equip_no", "md_device", "equip_no", "rec_id"),
@@ -1260,15 +1394,20 @@ def judge_one(conn, name: str, child: str, col: str, parent: str, pcol: str, key
     )
     stat = dict(conn.execute(sql).fetchone())
     ids = []
+    locs = []
     if stat["orphans"]:
         rows = conn.execute(
             f"SELECT {key} AS k, {col} AS v FROM {child}"
             f" WHERE {col} IS NOT NULL AND {col}::text NOT IN (SELECT {pcol}::text FROM {parent})"
             f" ORDER BY {key}").fetchall()
         ids = [f"{name}#{r['k']}" for r in rows]
+        # 行级定位（K-9）：`REFS` 的最后那列就是子表主键，已用 information_schema 核过
+        # （biz_defect_record.rec_id、biz_repair_order.ro_no 都是 PK）。子表都在 public 下。
+        # 这里不给 `pk` 加前缀：前缀是 `ids` 的事（跨运行比集合用），两个键一个语义就退回 K-9。
+        locs = [{"table": f"public.{child}", "pk": str(r["k"])} for r in rows]
     return {"name": name, "left": f"{child}.{col}", "right": f"{parent}.{pcol}",
             "rows": stat["total"], "nulls": stat["nulls"], "orphans": stat["orphans"],
-            "ids": ids}
+            "ids": ids, "locate": locs}
 
 
 def main_ref_integrity(argv: list[str]) -> int:
@@ -1313,7 +1452,10 @@ def main_ref_integrity(argv: list[str]) -> int:
     # 改字段名得同时动台账消费者，不属这一批。
     summary = {"dsn": dsn, "status": status, "red_rows": red_rows,
                "red_ids": total_ids, "ids": total_ids,
-               "refs": [{k: v for k, v in r.items() if k != "ids"} for r in refs],
+               # 行级定位（K-9）：`ids` 里 `defect_equip#9001` 的前缀是判据名，不能当表名；
+               # `locate` 才是能 join 回去的那个（表 + 裸主键）。
+               "locate": [x for r in refs for x in r["locate"]],
+               "refs": [{k: v for k, v in r.items() if k not in ("ids", "locate")} for r in refs],
                "not_compared": [{"pair": p, "why": w} for p, w in NOT_COMPARED]}
 
     if json_out:
@@ -1326,9 +1468,12 @@ def main_ref_integrity(argv: list[str]) -> int:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         details = {
             "red_metric": "orphan_rows",
-            "refs": [{k: v for k, v in r.items() if k != "ids"} for r in refs],
+            "refs": summary["refs"],
             "ids": total_ids,
+            "locate": summary["locate"],
             "not_compared": [{"pair": p, "why": w} for p, w in NOT_COMPARED],
+            # 逐项身份（K-20）：`ids` 本来就是孤儿行的稳定编号，直接复用。
+            **dsred.payload(total_ids),
         }
         try:
             run_id = runlog.record(CHECK_ID_ref_integrity, status, red_rows, duration_ms,
@@ -1400,10 +1545,7 @@ def main_ref_integrity(argv: list[str]) -> int:
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_defect_fields = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_defect_fields = runlog.RO_DSN
 SPEC_PATH = ROOT / "data" / "mapping" / "field_rules.json"
 
 
@@ -1512,6 +1654,11 @@ def main_defect_fields(argv: list[str]) -> int:
             "table": table,
             # 行编号入库：中控台按编号比集合，才能说出「新增 1 行、消失 3 行」
             "ids": summary["red_ids"],
+            # 行级定位（K-9）：`ids` 本来就是这张表的裸主键，可以直接当 pk 用。
+            "locate": [{"table": table, "pk": pk} for pk in summary["red_ids"]],
+            # 逐项身份（K-20）：一行一个主键。K-15 的判据级差分在这里永远显示
+            # 「持续」——上周红 A 行、这周红 B 行，行数一样，人看不出换行了。
+            **dsred.payload(summary["red_ids"]),
         }
         try:
             run_id = runlog.record(
@@ -1597,10 +1744,7 @@ id 重复、16 行变了——契约坏了，下游再对也没意义。
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_station_contract = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_station_contract = runlog.RO_DSN
 
 
 def load_tables(registry: dict, dsn: str = CLIENT_DSN_station_contract) -> tuple[dict[str, list[dict]], list[dict]]:
@@ -1647,6 +1791,29 @@ def check_registry(registry: dict) -> list[str]:
         except ValueError:
             problems.append(f"缺口 {g.get('id')!r} 的 due 不是日期：{g.get('due')!r}")
     return problems
+
+
+def _locate_of_contracts(contracts: list[dict] | None) -> list[dict]:
+    """契约违约行 → 行级定位（K-9）：`{"table": "public.<表>", "pk": "<裸主键>"}`。
+
+    三个决定，写在这里免得下次又被「顺手合并」：
+    - 缺 `table` 的契约跳过。宁可少给一条，也不拼出一个 `public.None`——
+      假主键比没有主键更坏，它会让读侧「恰好」匹配到别的行。
+    - 表名一段式时补 `public.`，因为 `sample._TABLE_RE` 只认两段式；
+      这是补全而不是猜：`public` 是本库唯一的业务 schema（见 5.11 的 search_path 那段）。
+    - `pk` 不带上标识（`wo_station_identity#`）——那个前缀在 `details.ids` 里管比集合，
+      两个键一个语义就退回 K-9。
+    """
+    out: list[dict] = []
+    for c in contracts or []:
+        t = c.get("table")
+        if not t:
+            continue
+        if "." not in t:
+            t = f"public.{t}"
+        for k in c.get("keys") or []:
+            out.append({"table": t, "pk": str(k)})
+    return out
 
 
 def main_station_contract(argv: list) -> int:
@@ -1737,8 +1904,13 @@ def main_station_contract(argv: list) -> int:
             "rows": {c["id"]: c["violations"] for c in summary.get("contracts") or []},
             # 行编号单独存：中控台要靠它比「哪几行新增、哪几行消失」，只存条数比不出来
             "ids": [f"{c['id']}#{k}" for c in summary.get("contracts") or [] for k in (c.get("keys") or [])],
+            # 行级定位（K-9）：见 `_locate_of_contracts` 的三条理由。
+            "locate": _locate_of_contracts(summary.get("contracts")),
             "gaps": {g["id"]: g["state"] for g in summary.get("gaps") or []},
             "today_override": today.isoformat() if today != date.today() else None,
+            # 逐项身份（K-20）：`契约#键` 一行的身份，复用上面那份 `ids`。
+            **dsred.payload([f"{c['id']}#{k}" for c in summary.get("contracts") or []
+                             for k in (c.get("keys") or [])]),
         }
         try:
             run_id = runlog.record(
@@ -1831,12 +2003,9 @@ B 的观测面默认是 `fde_rag.work_orders`（本家库）；换客户时用 `
 
 
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN = admin(db="fde_rag")
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_status_policy = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_status_policy = runlog.RO_DSN
 SCHEMA = ROOT / "data" / "schema.sql"
 
 
@@ -2090,7 +2259,9 @@ def main_status_policy(argv: list) -> int:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         fails = [k for k, v in checks.items() if v["status"] == "fail"]
         red = len(fails)
-        details = {"red_metric": "failed_checks", "fails": fails, "skip_db": skip_db}
+        details = {"red_metric": "failed_checks", "fails": fails, "skip_db": skip_db,
+                   # 逐项身份（K-20）：一项 = 一条没过的子判据名。
+                   **dsred.payload(fails)}
         try:
             run_id = runlog.record(
                 "status_policy",
@@ -2179,10 +2350,7 @@ DOC-60 记过的「同一条规则写四遍」——两套口径各自走，页�
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_freshness = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_freshness = runlog.RO_DSN
 MAP_PATH = ROOT / "data" / "mapping" / "freshness_map.json"
 CHECK_ID_freshness = "freshness"
 
@@ -2286,6 +2454,8 @@ def main_freshness(argv: list[str]) -> int:
             "static_skipped": [r["table"] for r in rows if r["static"] and r["time_col"]],
             "threshold_hours": max_age,
             "map": str(map_path.name),
+            # 逐项身份（K-20）：一项 = 一张过旧/未来时间的表（`ids` 就是表名）。
+            **dsred.payload(res["ids"]),
         }
         try:
             run_id = runlog.record(CHECK_ID_freshness, status, red, duration_ms,
@@ -2356,10 +2526,7 @@ def main_freshness(argv: list[str]) -> int:
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_alarm_ack = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_alarm_ack = runlog.RO_DSN
 DEFAULT_TABLE = "biz_alarm"
 COLS = ["alarm_id", "equip_no", "raised_at", "code", "level", "acked_by", "cleared_at"]
 
@@ -2388,11 +2555,14 @@ def judge_alarm_ack(rows: list[dict]) -> dict:
         "cleared_missing": sorted({r["alarm_id"] for r in cleared_missing}),
         "both_missing": sorted(both),
         "red_ids": [f"alarm:{i}" for i in sorted(red)],
+        # 裸主键另存一份（K-9 契约）：`red_ids` 是给「前后两次比集合」用的稳定标识，
+        # 带 `alarm:` 前缀；join 回表要的是裸 `alarm_id`，两者不许混用。
+        "red_pks": [str(i) for i in sorted(red)],
         "red_rows": len(red),
     }
 
 
-DSN_device_station = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_device_station = admin(db="fde_rag")
 
 
 def judge_device_station(dev_rows, log_rows):
@@ -2520,7 +2690,7 @@ def main_device_station(argv: list[str]) -> int:
 # 第十三节之二：device_projection —— 消费面必须等于中间层投影后的结果
 # ---------------------------------------------------------------------------
 
-DSN_device_projection = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_device_projection = admin(db="fde_rag")
 
 # 中间层里属于这条链路的来源标记。取值由 `scripts/load_stg_devices.py` 写死为
 # `_src='md_device'`（它就是 MES 台账 `fde_client.md_device` 的落地名）。
@@ -2741,6 +2911,14 @@ def main_alarm_ack(argv: list[str]) -> int:
             "cleared_missing": res["cleared_missing"],
             "both_missing": res["both_missing"],
             "ids": res["red_ids"],
+            # 行级定位（K-9）：表名补到两段式。依据是库里业务表都在 public 下
+            # （见 `app/autodiag/sample.py` 的 `_TABLE_RE` 注释）；已经带 schema 的原样保留。
+            "locate": [
+                {"table": table if "." in table else f"public.{table}", "pk": pk}
+                for pk in res["red_pks"]
+            ],
+            # 逐项身份（K-20）：一行一个主键（`red_ids` 与 `red_pks` 同源同序）。
+            **dsred.payload(res["red_ids"]),
         }
         try:
             run_id = runlog.record("alarm_ack", status, res["red_rows"], duration_ms,
@@ -2786,7 +2964,7 @@ def main_alarm_ack(argv: list[str]) -> int:
 
 
 
-DEFAULT_DSN_db_floor = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEFAULT_DSN_db_floor = admin(db="fde_sandbox")
 
 # (场景说明, SQL, 期望)
 # 期望 block = 业务上明显是脏的，预期 DB 应该拒绝
@@ -3009,8 +3187,8 @@ def main_db_floor(argv=None) -> int:
 sys.path.insert(0, str(ROOT))
 
 
-PROD_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
-SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+PROD_DSN = admin(db="fde_rag")
+SBX_DSN = admin(db="fde_sandbox")
 SQL = ROOT / "data" / "facts.sql"
 
 # 两个租户必须分开，这是这一层最容易犯的错。
@@ -4137,11 +4315,8 @@ TIME_ALIGNMENT_PATH = ROOT / "data" / "mapping" / "time_alignment.json"
 
 # 判据只读：fde_client 走 ro_reader（与多数节同口径）；fde_rag 没有只读账号，
 # 沿用本节族既有做法（device_station / device_projection 都直连 postgres）。
-DSN_TIME_CLIENT = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
-DSN_TIME_RAG = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_TIME_CLIENT = runlog.RO_DSN
+DSN_TIME_RAG = admin(db="fde_rag")
 DSN_BY_KIND = {"fde_client": DSN_TIME_CLIENT, "fde_rag": DSN_TIME_RAG}
 
 # 表名/列名来自本地登记表，仍做一次标识符校验：这条 SQL 是拼出来的，配置一旦
@@ -4320,7 +4495,11 @@ def main_time_alignment(argv: list[str]) -> int:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         details = {"red_metric": "rows_outside_window", "red_ids": disjoint + partial,
                    "states": {r["id"]: r["state"] for r in rows},
-                   "window": [ref_lo.isoformat(), ref_hi.isoformat()]}
+                   "window": [ref_lo.isoformat(), ref_hi.isoformat()],
+                   # 逐项身份（K-20）：这一道的红单位是**行**，台账里能说清身份的只有
+                   # 库对（`disjoint + partial`，真库 2 个）。所以如实写「列不出来」——
+                   # 拿 2 个库名冒充 30 行的身份，差集会算出「清了 28 行」这种假结论。
+                   **dsred.payload(None, total=red_rows)}
         try:
             run_id = runlog.record("time_alignment", status, red_rows, duration_ms,
                                    dataset=f"{ref['dsn']} @ {ref['table']}",

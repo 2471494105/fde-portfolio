@@ -18,6 +18,11 @@ Thumbs.db
 
 # 数据与密钥（别提交）
 data/raw_secrets/
+# 2026-12-12 实测补：`data/raw_secrets/` 中间带斜杠，git 会把它锚定到**仓库根**，
+# 于是 `fde-diagnosis-agent/data/raw_secrets/` 一直没被挡住（`git check-ignore` 返回 1，
+# `git status` 直接列出 `?? fde-diagnosis-agent/data/raw_secrets/`）。B-4 修明文口令时
+# 才发现「注释里写着已 gitignore」是假的。这条用 `**/` 让任意层级都生效。
+**/data/raw_secrets/
 *.pem
 *.key
 *.env.local
@@ -158,3 +163,8 @@ fde-diagnosis-agent/.coverage
 fde-diagnosis-agent/htmlcov/
 # 盲投的答案与还原状态：属于一次运行的现场，不入库
 fde-diagnosis-agent/.blind/
+
+# 破坏性动作的审计留痕：本机 append-only，不入库（2026-12-12，S3）。
+# 理由同 eval/history.jsonl：每跑一次就多一行，入库会让工作区每跑一次就脏一次。
+# 它证明「某次动作为什么被放行/被拒」，按 ts 到本机取；CI 上的自检写临时目录。
+fde-diagnosis-agent/data/audit/

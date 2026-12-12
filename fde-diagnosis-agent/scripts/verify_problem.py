@@ -17,6 +17,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import sys
 import traceback
@@ -25,7 +31,7 @@ import urllib.request
 import psycopg
 from psycopg.rows import dict_row
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 BASE = "http://127.0.0.1:8021"
 EXTERNAL = ("data_contract", "source_values", "source_schema")
 

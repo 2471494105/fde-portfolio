@@ -15,6 +15,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 import sys
@@ -27,7 +33,7 @@ if str(ROOT) not in sys.path:
 
 from app.ds import issues  # noqa: E402
 
-DSN = os.environ.get("FDE_CLIENT_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client")
+DSN = os.environ.get("FDE_CLIENT_DSN", admin(db="fde_client"))
 COLS = ("issue_id", "sort_no", "short", "name", "check_id", "owner", "scope", "first_step", "evidence", "note", "targets")
 
 

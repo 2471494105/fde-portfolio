@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -26,10 +27,11 @@ except ImportError:  # 直接 python api/app.py 的旧用法
     import obs  # type: ignore
     import problems  # type: ignore
 
-DSN = os.environ.get(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+# 口令不在代码里（2026-12-12，B-4 后续）：env → data/raw_secrets/dsn.json → 无口令兜底。
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+DSN = _dsn.dsn("ro")
 
 # 集合名 -> (表名, 排序键, 可搜索列)
 TABLES = {
@@ -247,6 +249,154 @@ def jsonable(v: Any) -> Any:
     return v
 
 
+# ── 设备自检看板 ─────────────────────────────────────────────────────────────
+# 为什么不走 /v1/{name}：那一套是「一张表翻页」，而这一页要的是跨表聚合
+# （设备 × 点检 × 报警 × 检查项，另加诊断结论）。聚合拆成几次翻页交给前端拼，
+# 「48 台里有几台报警没销」就会由浏览器自己数，前后端各有一套数法。
+#
+# 台账里没有「上次保养」这张表，所以下次保养只能按 安装日 + n×周期 推：
+# 页面必须写明这是推算值，不能当台账事实用，也不能据此报「保养超期」。
+_SC_DEVICES = """
+    select d.equip_no, d.prod_line, d.work_station, d.cam_model, d.lens_spec, d.lamp_type,
+           d.install_dt, d.maint_cycle,
+           (current_date - d.install_dt) as days_in_service,
+           d.install_dt + (ceil((current_date - d.install_dt)::numeric
+                                / nullif(d.maint_cycle, 0)) * d.maint_cycle)::int as next_maint
+    from md_device d
+    order by d.prod_line, d.equip_no
+"""
+
+# 合格率两种数法都给：avg_pass 是每批简单平均，KPI 用「总缺陷/总抽样」加权，
+# 两者不同（批次大小差很多），页面上分开写，不合并成一个数。
+_SC_LOTS = """
+    select l.equip_no, count(*) as lots, sum(l.sample_qty) as samples, sum(l.defect_qty) as defects,
+           round(avg(l.pass_rate), 2) as avg_pass, min(l.pass_rate) as min_pass,
+           max(l.ended_at) as last_end
+    from biz_inspection_lot l
+    group by l.equip_no
+    order by avg_pass asc, l.equip_no
+"""
+
+_SC_ALARM_DEV = """
+    select equip_no, count(*) as total,
+           count(*) filter (where acked_by is null) as unacked,
+           count(*) filter (where cleared_at is null) as uncleared,
+           max(raised_at) as last_raised
+    from biz_alarm
+    group by equip_no
+    order by total desc, equip_no
+"""
+
+_SC_ALARM_CODE = """
+    select code, level, count(*) as n,
+           count(*) filter (where cleared_at is null) as open_n
+    from biz_alarm
+    group by code, level
+    order by code, level
+"""
+
+_SC_ITEMS = """
+    select item_no, item_name, unit, lower_limit, upper_limit, is_active
+    from md_check_item
+    order by item_no
+"""
+
+# 诊断结论只取自己那批（check_id='autodiag'），不掺数据治理的事件：
+# 这正是分页的目的——设备侧的结论不占数据治理的事件流。
+_SC_DIAGS = """
+    select alert_id, title, severity, state, first_seen, last_seen, seen_count,
+           detail->'autodiag'->>'device' as device,
+           detail->'autodiag'->>'device_evidence' as evidence,
+           detail->'autodiag'->>'derived_from_kind' as derived_from_kind
+    from gov_alert
+    where check_id = 'autodiag'
+    order by last_seen desc
+"""
+
+
+_SC_RUNS = """
+    select check_id, max(ran_at) as last_run, count(*) as runs
+    from gov_check_run
+    where check_id in ('autodiag', 'autodiag_patrol')
+    group by check_id
+"""
+
+
+@app.get("/v1/selfcheck/summary")
+def selfcheck_summary(response: Response):
+    """设备自检看板：只读聚合，**不判据、不产生事件**。
+
+    路径写成两段是有原因的：`/v1/selfcheck` 会被上面的 `/v1/{name}` 当成集合名
+    收走（TABLES 里没有它，直接 404）。这是路由遮蔽，不是命名风格。
+
+    这一页回答「设备本身什么样」，不回答「数据对不对」——后者在 /console。
+    凡是需要判断「超没超阈值」的东西，这里只给原始值和条数，判断留在判据里，
+    免得同一件事有两个结论。
+    """
+    try:
+        with psycopg.connect(DSN, row_factory=dict_row) as conn:
+            devices = conn.execute(_SC_DEVICES).fetchall()
+            lots = conn.execute(_SC_LOTS).fetchall()
+            alarms_dev = conn.execute(_SC_ALARM_DEV).fetchall()
+            alarms_code = conn.execute(_SC_ALARM_CODE).fetchall()
+            items = conn.execute(_SC_ITEMS).fetchall()
+            diags = conn.execute(_SC_DIAGS).fetchall()
+            runs = conn.execute(_SC_RUNS).fetchall()
+            as_of = conn.execute("select now() as t").fetchone()["t"]
+    except Exception as e:
+        response.status_code = 503
+        return {"status": "down", "reason": f"{type(e).__name__}: {e}"}
+
+    def rows(rs):
+        return [{k: jsonable(v) for k, v in r.items()} for r in rs]
+
+    devs, lot_rows = rows(devices), rows(lots)
+    ad, ac = rows(alarms_dev), rows(alarms_code)
+    its, dgs = rows(items), rows(diags)
+
+    samples = sum(r["samples"] or 0 for r in lot_rows)
+    defects = sum(r["defects"] or 0 for r in lot_rows)
+    alarm_total = sum(r["total"] for r in ad)
+
+    return {
+        "as_of": jsonable(as_of),
+        "account": "ro_reader",
+        "kpi": {
+            "devices": len(devs),
+            "lines": len({r["prod_line"] for r in devs}),
+            "stations": len({r["work_station"] for r in devs}),
+            "lots": sum(r["lots"] for r in lot_rows),
+            "samples": samples,
+            "defects": defects,
+            # 加权：总缺陷 / 总抽样。不是各批合格率的简单平均。
+            "pass_rate": round(100.0 * (samples - defects) / samples, 2) if samples else None,
+            "min_pass": min((r["min_pass"] for r in lot_rows if r["min_pass"] is not None), default=None),
+            "alarms": alarm_total,
+            "alarms_unacked": sum(r["unacked"] for r in ad),
+            "alarms_uncleared": sum(r["uncleared"] for r in ad),
+            "check_items": len(its),
+            "diagnoses": len(dgs),
+        },
+        "devices": devs,
+        "inspection": lot_rows,
+        "alarms_by_device": ad,
+        "alarms_by_code": ac,
+        "check_items": its,
+        # 台账时点：只给「最后一次什么时候跑的、跑过几轮」，**不在这里判静默**。
+        # 静默的判据在 fde-diagnosis-agent 的 app/ds/alerts.py（SILENT_HOURS=24），
+        # 由 raise_alerts 出事件送到 /console。这里再判一次就会出现两把尺子：
+        # 页面说超时、事件流却没报，读的人不知道该信谁。
+        "scheduler": {
+            r["check_id"]: {
+                "last_run": jsonable(r["last_run"]),
+                "runs": r["runs"],
+            }
+            for r in runs
+        },
+        "diagnoses": dgs,
+    }
+
+
 @app.get("/v1/{name}")
 def list_rows(
     name: str,
@@ -379,6 +529,18 @@ def console():
     from fastapi.responses import FileResponse
 
     return FileResponse(STATIC / "console.html")
+
+
+@app.get("/selfcheck", include_in_schema=False)
+def selfcheck_page():
+    """设备自检看板：与中控台同一个进程、同端口、同一套只读账号。
+
+    分两页不是把服务拆开，是让每页只回答一个问题：这一页答「设备本身什么样」，
+    /console 答「数据对不对」。放在一个站里，现场不用记两个地址。
+    """
+    from fastapi.responses import FileResponse
+
+    return FileResponse(STATIC / "selfcheck.html")
 
 
 @app.get("/problem", include_in_schema=False)

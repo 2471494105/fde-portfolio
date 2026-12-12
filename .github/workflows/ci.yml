@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 1396 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2110 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 1396 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2110 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -402,6 +402,79 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_dual_rulers.py
+      # 班次归属：每条判据都要能回答「它多久跑一次」。答不上来的必须显式登记成
+      # 「设计上没有班次」并写清理由——不登记就是漏登记，运行期会变成
+      # coverage:unregistered 事件，但事件要等下一轮扫描才出，这里当场红。
+      # 副本没有 gov_check_run，第 4 条（台账归属）只能本地跑，CI 证静态三条。
+      - name: 判据班次归属
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_coverage_declared.py --no-db
+
+      # 依赖锁自洽（2026-12-12，F-11 的前一半）。锁文件 11-30 就进了仓库，
+      # 但**没有任何东西读它**：每个 job 仍按 requirements.txt 的区间装，于是
+      # 「三个月后还能不能装出同一套」这个问题锁答了、没人问——它退化成文档。
+      # 这一节只判「锁与声明自洽」四条（都钉死 / 同名不重复 / 直接依赖不缺 / 落在区间内），
+      # 不判「装出来的是不是锁」：后者要把全部 job 的安装源换成锁，而锁只在 Windows
+      # 上验过，Linux 未知（锁头注释自己写着"未验证"）。先把那件事留着，别拿全绿去赌。
+      # 反证：锁里 openai 改成 4.1.0（声明 `<4`）→ 退 1；改成 `>=3.60.0` → 退 1。
+      - name: 依赖锁自洽
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_lock.py
+
+      # 出口字段白名单（2026-12-12，F-16）。原判据是「PII 不过闸」，复查时去测：
+      # 客户库 40 张表里没有一张人员表，339 份报告里没有一条真手机号/邮箱/身份证。
+      # 也就是这条"没发生"而不是"发生过"。但它会怎么坏很清楚——模型把工单备注里的
+      # 电话复述进 claims[].text，或有人在 meta 里加个 operator_phone 方便排查。
+      # 所以闸不做全文扫描：第一版这么做时假红三份，因为某份 meta.code_hash 的前
+      # 11 位恰好是合法号段，纯十六进制串被当成了号码。改做结构白名单——报告能长
+      # 什么样写在 egress_allowlist.json 里，长出表外就红。
+      # 只判 1-3 条（顶层键 / meta 键 / 值里的证件号形状）。第 4 条查 gov_alert.detail
+      # 要 fde_client，本机跑；CI 上只有入库的 8 份报告，所以第 5 条（死名单）也不开，
+      # 开了必红。反证：往入库报告 meta 塞 operator_phone → 退 1，红在那个键名上。
+      - name: 出口字段白名单
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_egress_fields.py
+
+      # 基线必须跑全（2026-12-12，F-18）。F-18 原写的是「无金丝雀」，但找一个能放量
+      # 的东西找了半天没找到：这个项目没有部署、没有灰度，DOC-145 自己写着
+      # `I6 金丝雀 = 无部署、无灰度`。所以闸落在它唯一有意义的等价物上——
+      # **README 首页那些数字挂在哪份报告上，那份就必须是跑全的**。
+      # 具体坏法有实例：`--only=H1` 跑完写出的报告，文件名与手工全量一模一样，
+      # 只差 meta.evaluated 一个数，2026-12-02 两次顶掉首页数字（见
+      # check_readme_numbers 的注释）。run_eval 已经把 scope 记对了，缺的是没人查。
+      # 只读 README 与一份 json，不连库。反证：把基线 evaluated 改成 5 → 退 1。
+      - name: 基线必须跑全
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_baseline_full.py
+
+      # 权限读数（2026-12-12，S2）：agent 的权限只能读，不能声明。
+      # 三件事一起判：策略文件自身可信（mode/来源/版本/时间齐，过期即红）、
+      # 三条关键动作仍在 deny 里（fs.delete / perm.escalate / git.force-push）、
+      # 仓库里没有把权限写成常量的形状（这次事故的原始形状）。
+      # 纯标准库 + 读 json，不连库；反证见 scripts/prove_gates.py 的 permissions_* 三条。
+      - name: 权限读数
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_permissions.py
+
+      # 破坏性动作入口（2026-12-12，S3）：S2 让「我被授予了什么」有地方可查，但没有任何
+      # 执行路径去问它——判据存在、拦截不存在。这一步跑入口自检六条：deny 不执行、
+      # unknown 不认、ask 要人给的令牌、仓外目标不代跑、未接入的动作只判不跑、拒绝也留痕。
+      # 反证见 prove_gates 的 act_judge_bypassed（把拒绝分支短路，自检必红）。
+      - name: 破坏性动作入口自检
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/act.py --selftest
 
   # 闸覆盖（2026-12-03 补）：批 B/C/D 把 20 多节并进四个聚合入口，但入口一次
   # 都没进过 CI —— CI 里跑的还是那几个散装薄壳。于是"CI 连续十几轮全绿"与

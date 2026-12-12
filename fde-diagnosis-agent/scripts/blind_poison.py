@@ -33,6 +33,12 @@ legal_change：改完仍然合法，只是语义可疑（型号换了、寿命�
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import hashlib
 import json
@@ -48,7 +54,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE_DIR = Path(os.environ.get("BLIND_DIR", str(ROOT / ".blind")))
 STATE = STATE_DIR / "answer.json"
 DSN = os.environ.get(
-    "FDE_RAG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
+    "FDE_RAG_DSN", admin(db="fde_rag")
 )
 
 # 池子。pk_val 是固定对象，不随机——随机的是「这次抽哪几条」。

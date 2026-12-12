@@ -16,6 +16,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import hashlib
 import json
 import os
@@ -31,7 +37,7 @@ if str(ROOT) not in sys.path:
 
 from app.ds import station_contract as sc  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+CLIENT_DSN = admin(db="fde_client")
 PY = sys.executable
 FAILS: list[str] = []
 

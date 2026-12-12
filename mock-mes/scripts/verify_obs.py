@@ -18,9 +18,15 @@ import json
 import sys
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# 口令不在代码里（B-4 后续）：超级用户那条也从 dsn.py 来，别写默认密码
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
 
 BASE = "http://127.0.0.1:8021"
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = _dsn.admin_dsn(db="fde_client")
 AGENT = r"E:\fde工程师学习指南\06_GitHub作品仓库\fde-diagnosis-agent\venv\Scripts\python.exe"
 
 ok = True

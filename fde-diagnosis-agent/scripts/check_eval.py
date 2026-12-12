@@ -42,6 +42,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse  # noqa: F401  节里用，统一头部保持一份
 import ast
 import importlib.util
@@ -2249,7 +2255,7 @@ def _boot_idempotency() -> None:
 
 PY_idempotency = sys.executable
 
-DSN = os.getenv("FDE_PG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag")
+DSN = os.getenv("FDE_PG_DSN", admin(db="fde_rag"))
 
 MOCK_HEALTH = "http://127.0.0.1:8010/health"
 

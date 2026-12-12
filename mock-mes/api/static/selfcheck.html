@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<meta name="description" content="设备自检看板试看版：今天怎么样、货合格不合格、哪台报了警没人管、机器摆在车间哪个位置。">
+<title>设备自检看板</title>
+<style>
+  /* 与 selfcheck.html / console.html 同一套变量与组件类：三张皮是一个站的三块看板。
+     值相同但各写一遍——改一档要三处一起改（这条债没消除，只是记在这里）。 */
+  :root{
+    --bg:#f5f6f8; --panel:#fff; --panel-2:#f4f4f5; --line:#e6e8ec; --line-2:#d4d4d8;
+    --ink:#18181b; --ink-2:#52525b; --ink-3:#6b6b74;
+    --brand:#18181b; --accent:#1c4b45; --brand-soft:#f0f0f2; --brand-line:#d4d4d8;
+    --r-sm:5px; --r-md:8px; --r-lg:12px;
+    --ok:#2f6b4f; --ok-soft:#e8f2ec;
+    --warn:#9a5a08; --warn-soft:#fbf1df;
+    --danger:#a32b2b; --danger-soft:#faeceb;
+    --sh-sm:0 1px 2px rgba(17,24,39,.05);
+    --mono:"Cascadia Mono","Consolas",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  :focus:not(:focus-visible){outline:none}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  code{font:12px var(--mono);background:var(--brand-soft);color:var(--accent);padding:1px 4px;border-radius:var(--r-sm)}
+  header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;
+    padding:18px 28px 15px;background:var(--panel);border-bottom:1px solid var(--line);border-top:3px solid var(--brand)}
+  h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.2px}
+  h1 em{font-style:normal;color:var(--accent)}
+  .sub{color:var(--ink-2);font-size:12.5px;margin-top:5px;max-width:820px}
+  .right{text-align:right;font-size:12px;color:var(--ink-3);white-space:nowrap;padding-top:3px}
+  .right a{color:var(--accent);text-decoration:none;border-bottom:1px solid var(--brand-line)}
+  main{padding:16px 28px 30px;max-width:1440px;margin:0 auto}
+
+  /* 预览标记：这一页还没接线进导航，颜色用品牌灰不用红——它不是问题 */
+  .preview{margin:0 0 12px;padding:8px 14px;background:var(--panel-2);border:1px dashed var(--line-2);
+    border-radius:var(--r-lg);font-size:12px;color:var(--ink-2)}
+  .preview b{color:var(--ink)}
+
+  /* ① 一句话结论：像车间大屏最底下那条提醒，固定在最上面，回答「今天怎么样」 */
+  .hl{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px;background:var(--panel);
+    border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r-lg);
+    padding:11px 16px;box-shadow:var(--sh-sm);font-size:13px;color:var(--ink-2)}
+  .hl b{color:var(--ink);font-weight:600}
+  .hl .sep{color:var(--line-2)}
+  .hl .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+  /* ② 主数字 + 三个并列事实 + 产线对比 */
+  .hero{display:grid;grid-template-columns:300px 1fr 1.25fr;gap:12px;margin-top:12px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
+    padding:14px 18px;box-shadow:var(--sh-sm)}
+  .panel h2{margin:0 0 3px;font-size:13px;font-weight:700}
+  .panel .hint{font-size:11.5px;color:var(--ink-3);margin:0 0 10px;line-height:1.55}
+  .big{font:600 54px/1.05 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-2px;margin-top:6px}
+  .big small{font-size:16px;letter-spacing:0;color:var(--ink-3);margin-left:2px}
+  .big .u{font-size:24px;letter-spacing:0;color:var(--ink-2)}
+  .calc{margin-top:8px;font:12px var(--mono);color:var(--ink-3)}
+
+  /* 三个事实并列，不做乘法：乘积会把「报警没销完」混进「点检合格」，那是另一件事 */
+  .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .fact{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;background:var(--panel-2)}
+  .fact .k{font-size:11.5px;color:var(--ink-3)}
+  .fact .v{font:600 20px/1.2 var(--mono);font-variant-numeric:tabular-nums;margin-top:4px}
+  .fact .d{font-size:11px;color:var(--ink-3);margin-top:4px;line-height:1.45}
+  .fact.ok .v{color:var(--ok)} .fact.warn .v{color:var(--warn)} .fact.bad .v{color:var(--danger)}
+
+  /* 产线对比条：基准是全厂当日值，不是目标值——库里没有登记产线合格率目标 */
+  .barrow{display:grid;grid-template-columns:64px 1fr 112px;align-items:center;gap:10px;margin:7px 0}
+  .barrow .lbl{font:12px var(--mono);color:var(--ink-2)}
+  .track{position:relative;height:16px;background:var(--panel-2);border-radius:3px;overflow:hidden}
+  .fill{position:absolute;left:0;top:0;bottom:0;background:#c9cdd4;border-radius:3px}
+  .fill.low{background:#e6c9a8}
+  .tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}   /* 全厂平均 */
+  .barrow .val{font:12px var(--mono);font-variant-numeric:tabular-nums;text-align:right;color:var(--ink-2);white-space:nowrap}
+  .barrow .diff{color:var(--ink-3);margin-left:5px;font-size:11px}
+
+  /* ③ 设备格阵：位置即布局（产线 × 工位），每格一台。颜色只编码两个事实，不设阈值。 */
+  .matrix .row{display:grid;grid-template-columns:56px 1fr;align-items:center;gap:10px;margin-top:8px}
+  .matrix .line{font:12px var(--mono);color:var(--ink-3);text-align:right}
+  .cells{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .station{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;background:var(--panel-2);border-radius:var(--r-sm)}
+  .cell{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line-2);
+    border-radius:4px;padding:4px 6px;font:11px/1.35 var(--mono);cursor:default}
+  .cell .no{font-weight:600;color:var(--ink)}
+  .cell .pct{color:var(--ink-2);font-variant-numeric:tabular-nums}
+  .cell .dots{display:flex;gap:3px;margin-top:2px;height:6px}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--line-2)}
+  .dot.r{background:var(--danger)} .dot.a{background:#c9982f} .dot.n{background:#c9cdd4}
+  .cell.s-red{border-left-color:var(--danger)} .cell.s-amber{border-left-color:#c9982f}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{font-size:11.5px;color:var(--ink-3);font-weight:600;background:var(--panel-2);
+    border-bottom:1px solid var(--line-2);white-space:nowrap}
+  td.num,td.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--ink-2)}
+  td.num,th.num{text-align:right}
+  td.nowrap,th.nowrap{white-space:nowrap}
+  .legend{display:flex;flex-wrap:wrap;gap:16px;font-size:11.5px;color:var(--ink-3);margin-top:10px}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:1px 7px;border-radius:var(--r-sm);
+    font-size:11px;border:1px solid;white-space:nowrap}
+  .chip.red{background:var(--danger-soft);color:var(--danger);border-color:#e2b3b0}
+  .chip.amber{background:var(--warn-soft);color:var(--warn);border-color:#e8d3ab}
+  .chip.open{background:var(--panel-2);color:var(--ink-2);border-color:var(--line-2)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  .grid2 .panel{margin-top:0}
+  .scroll{max-height:260px;overflow:auto;scrollbar-width:thin}
+  .scroll thead th{position:sticky;top:0;z-index:2}
+  .diag{line-height:1.5;min-width:300px}
+  .diag .plain{font-size:11px;color:var(--ink-3);margin-top:3px}
+  .empty{padding:16px 10px;color:var(--ink-3);font-size:12.5px}
+  .err{color:var(--danger);font-size:12px;margin-top:8px}
+  footer{margin-top:16px;font-size:11px;color:var(--ink-3);line-height:1.85}
+  footer code{background:var(--panel-2);color:var(--ink-2)}
+  .sec{margin-top:12px}
+  /* 明细折叠区：默认收起，不跟上面几块抢注意力 */
+  .drill{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);
+    box-shadow:var(--sh-sm);overflow:hidden}
+  .drill>summary{cursor:pointer;padding:11px 18px;font-size:12.5px;font-weight:600;color:var(--ink-2);
+    background:var(--panel-2);list-style:none}
+  .drill>summary::-webkit-details-marker{display:none}
+  .drill>summary::before{content:"▸";display:inline-block;width:14px;color:var(--ink-3)}
+  .drill[open]>summary::before{content:"▾"}
+  .drill .panel{border:0;box-shadow:none;border-top:1px solid var(--line);border-radius:0;margin:0}
+  @media (max-width:1180px){ .hero{grid-template-columns:1fr} .grid2{grid-template-columns:1fr}
+    .cells{grid-template-columns:repeat(2,1fr)} }
+  @media print{ @page{margin:12mm 10mm} body{background:#fff} .panel,.cell,tr{page-break-inside:avoid}
+    .scroll{max-height:none;overflow:visible} thead{display:table-header-group}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact} }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>设备自检<em>看板</em></h1>
+    <p class="sub">这一页只讲车间里的事：机器好不好、哪台报了警还没人管。数字怎么来的，跟原来一样。</p>
+  </div>
+  <div class="right">
+    数据时间 <span id="ts">—</span><br>
+    <a href="/app/">← 作业五页</a> · <a href="/app/console.html">数据中控台</a> · <a href="#" id="reload">重新取一次</a>
+  </div>
+</header>
+<main>
+  <!-- ① 一句话结论（事实链，不是判定） -->
+  <div class="hl" id="hl"><span>正在读…</span></div>
+
+  <!-- ② 主数字 + 三个并列事实 + 产线对比 -->
+  <div class="hero">
+    <section class="panel">
+      <h2>抽检合格率</h2>
+      <p class="hint">怎么算的：不合格件数 ÷ 一共抽检的件数。跟原来一样，没换算法。</p>
+      <div class="big" id="pass">—</div>
+      <div class="calc" id="pass-calc">—</div>
+    </section>
+
+    <section class="panel">
+      <h2>另外三件要分开看的事</h2>
+      <p class="hint">三件事分开摆，<b>不揉成一个数</b>：货好不好、最差那批多差、报警处理完没有——本来就互不相干。</p>
+      <div class="facts" id="facts"></div>
+    </section>
+
+    <section class="panel">
+      <h2>每条产线 跟 全厂比</h2>
+      <p class="hint">黑竖线是<b>全厂今天的平均</b>，不是目标线——厂里没定过这个目标，所以不自己编一条线画上去。</p>
+      <div id="bars"></div>
+    </section>
+  </div>
+
+  <!-- ③ 设备格阵 -->
+  <section class="panel sec">
+    <h2>机器摆位图 <span class="hint" style="margin:0" id="grid-sum">—</span></h2>
+    <p class="hint">一行一条产线，三台一组那个小框就是一个工位——摆法跟车间里一样，所以「一片机器一起出事」和「就一台出事」能分开看。</p>
+    <div class="matrix" id="matrix"></div>
+    <div class="legend">
+      <span><i class="dot r"></i>红点 = 报了警，还没人接</span>
+      <span><i class="dot a"></i>黄点 = 有人接了，还没处理完</span>
+      <span>没有点 = 没事，不用看</span>
+      <span>格子里的小数字 = 这台比全厂今天平均差，才写出来</span>
+      <span>左边那道竖条，出事了才变色</span>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <h2>报警都报了什么 <span class="hint" style="margin:0" id="code-sum">—</span></h2>
+      <p class="hint">一样的原因归在一起数；同一个原因，急的和不急的分开记。右边那个 1/2/3 是系统里的级别编号，这页不替它解释，按厂里的报警规范看。</p>
+      <div class="scroll">
+        <table><thead><tr><th>报警编号</th><th class="num">几级</th><th class="num">报了几次</th><th class="num">还没处理完</th></tr></thead>
+        <tbody id="codes"><tr><td colspan="4" class="empty">正在读…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>系统自己查到什么 <span class="hint" style="margin:0" id="diag-sum">—</span></h2>
+      <p class="hint">查完问题，系统自己找了一遍原因。原话照抄，一个字没删。</p>
+      <div class="scroll">
+        <table><thead><tr><th>什么时候</th><th>要不要紧</th><th>处理到哪</th><th>哪台机器</th><th>系统怎么说</th></tr></thead>
+        <tbody id="diags"><tr><td colspan="5" class="empty">正在读…</td></tr></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <!-- 明细：默认收起。上面那几块是给人扫一眼的，这里是不想扫、要逐条核的时候用 -->
+  <details class="drill">
+    <summary>明细：按机器的抽检 · 机器台账 · 检查项标准（点开看）</summary>
+    <section class="panel">
+      <h2>按机器的抽检 <span class="hint" style="margin:0" id="lot-sum">—</span></h2>
+      <p class="hint">「每批平均」和「按件算」是两个数：批大小不一样时，两个数不会相等，都摆出来。</p>
+      <div class="scroll">
+        <table><thead><tr><th>机器</th><th class="num">批数</th><th class="num">抽检件</th><th class="num">不合格</th><th class="num">每批平均</th><th class="num">最差一批</th><th>最后一批</th></tr></thead>
+        <tbody id="inspection"><tr><td colspan="7" class="empty">正在读…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>机器台账 <span class="hint" style="margin:0" id="dev-sum">—</span></h2>
+      <p class="hint">谁在哪条线、哪个工位，装了什么镜头什么灯，什么时候该保养。</p>
+      <div class="scroll">
+        <table><thead><tr><th>机器</th><th>产线</th><th>工位</th><th>相机</th><th>镜头</th><th>光源</th><th>投运日</th><th class="num">用了</th><th class="num">周期</th><th>下次保养</th></tr></thead>
+        <tbody id="devices"><tr><td colspan="10" class="empty">正在读…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>检查项标准 <span class="hint" style="margin:0" id="item-sum">—</span></h2>
+      <p class="hint">每项检查的上下限和单位。表里没有的，就是还没登记标准，不是没标准。</p>
+      <div class="scroll">
+        <table><thead><tr><th>编号</th><th>检查什么</th><th>单位</th><th class="num">下限</th><th class="num">上限</th><th>用不用</th></tr></thead>
+        <tbody id="items"><tr><td colspan="6" class="empty">正在读…</td></tr></tbody></table>
+      </div>
+    </section>
+  </details>
+
+  <footer>
+    这一页的数字一次取全，页面上不再自己算。<br>
+    三条规矩：① 合格率 = 不合格件数 ÷ 抽检件数，按<span style="white-space:nowrap">件</span>算，不是按批次平均（明细里两个数都给）；② 产线对比那条黑线是全厂今天平均，不是目标；③ 格子只在有报警时变色——这一页只摆事实，红黄判定还在数据中控台那边做，不在这里再判一遍。<br>
+    「下次保养」是按投运日 + n×周期推算的，库里没有保养记录，所以只能写「推」，不能当作事实。<br>
+    给技术同事的一点说明：数据库里这套叫「点检」（inspection），这一页按车间叫法写成「抽检」，指同一件事，字段一个没改。
+  </footer>
+</main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (s) { return document.querySelector(s); };
+  var esc = function (v) {
+    return String(v === null || v === undefined ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  };
+  var n = function (v) { return (v === null || v === undefined) ? "—" : String(v); };
+  var pct = function (v) { return (v === null || v === undefined) ? "—" : (Math.round(v * 100) / 100) + "%"; };
+  var stamp = function (v) {
+    if (!v) return "—";
+    var s = String(v).replace("T", " ");
+    return s.length >= 16 ? s.slice(0, 16) : s;
+  };
+  // 「多久以前」的基准用服务端 as_of，不用本机时钟（现场机器时间没人校）
+  var ago = function (v, base) {
+    if (!v) return "";
+    var t = Date.parse(v);
+    if (isNaN(t)) return stamp(v);
+    var h = (base - t) / 3600000;
+    if (!(h >= 0)) return stamp(v);
+    if (h < 1) return Math.max(1, Math.round(h * 60)) + " 分钟前";
+    if (h < 48) return Math.round(h) + " 小时前";
+    return Math.round(h / 24) + " 天前";
+  };
+  var tag = function (v, cls) {
+    var k = (v === 0 || v === null || v === undefined) ? "chip open" : ("chip " + cls);
+    return '<span class="' + k + '">' + esc(n(v)) + "</span>";
+  };
+
+  var S = { devices: [], inspection: [], alarmsByDev: [], codes: [], diags: [], kpi: {}, base: 0 };
+
+  function byLine() {
+    // 设备号 → 产线：产线合格率要按设备档案归属汇总，不能按工位名前缀猜
+    var line = {};
+    S.devices.forEach(function (d) { line[d.equip_no] = d.prod_line || "—"; });
+    var agg = {};
+    S.inspection.forEach(function (r) {
+      var L = line[r.equip_no] || "—";
+      var a = agg[L] || (agg[L] = { samples: 0, defects: 0, lots: 0, device: null, min: null });
+      a.samples += r.samples || 0;
+      a.defects += r.defects || 0;
+      a.lots += r.lots || 0;
+      if (r.min_pass !== null && r.min_pass !== undefined && (a.min === null || r.min_pass < a.min)) {
+        a.min = r.min_pass; a.device = r.equip_no;
+      }
+    });
+    return agg;
+  }
+
+  function renderHeadline(k, d) {
+    var sched = d.scheduler || {};
+    var auto = sched.autodiag, patrol = sched.autodiag_patrol;
+    var parts = [
+      "<b>" + n(k.devices) + "</b> 台机器在册",
+      "抽检 <b>" + n(k.lots) + "</b> 批 / " + n(k.samples) + " 件，不合格 <b>" + n(k.defects) + "</b> 件，合格率 <b>" + pct(k.pass_rate) + "</b>",
+      "报警 <b>" + n(k.alarms) + "</b> 条（没人接 <b>" + n(k.alarms_unacked) + "</b> · 接了没处理完 <b>" + n(k.alarms_uncleared) + "</b>）",
+      "系统自己找原因 <b>" + n(auto ? auto.runs : 0) + "</b> 次" + (auto ? "，最近 " + ago(auto.last_run, S.base) : "（还没跑过）"),
+      "人工巡检 <b>" + n(patrol ? patrol.runs : 0) + "</b> 遍" + (patrol ? "，最近 " + ago(patrol.last_run, S.base) : "")
+    ];
+    $("#hl").innerHTML = parts.map(function (p) { return "<span>" + p + "</span>"; })
+      .join('<span class="sep">·</span>');
+  }
+
+  function renderHero(k) {
+    $("#pass").innerHTML = (k.pass_rate === null ? "—" : (Math.round(k.pass_rate * 100) / 100)) + '<span class="u">%</span>';
+    $("#pass-calc").textContent = "= " + n(k.defects) + " 件不合格 ÷ " + n(k.samples) + " 件抽检 · 最差那批只有 " + pct(k.min_pass);
+
+    var covered = S.inspection.length;
+    var fact1 = {
+      k: "有多少机器抽过",
+      v: covered + " / " + n(k.devices),
+      d: "一共 " + n(k.lots) + " 批。没抽过的机器不算进合格率，单独摆这儿，免得看不见",
+      cls: covered === k.devices ? "ok" : "warn"
+    };
+    var fact2 = {
+      k: "最差的那一批", v: pct(k.min_pass),
+      d: "同一天里最差的一批。平均分好看的时候，它先露馅",
+      cls: (k.min_pass !== null && k.min_pass < 80) ? "warn" : "ok"
+    };
+    var cleared = (k.alarms || 0) - (k.alarms_uncleared || 0);
+    var fact3 = {
+      k: "报警处理完的", v: cleared + " / " + n(k.alarms),
+      d: "没人接 " + n(k.alarms_unacked) + " 条 · 接了没处理完 " + n(k.alarms_uncleared) + " 条；接了不处理，等于没处理",
+      cls: (k.alarms_uncleared || 0) > 0 ? "bad" : "ok"
+    };
+    $("#facts").innerHTML = [fact1, fact2, fact3].map(function (f) {
+      return '<div class="fact ' + f.cls + '"><div class="k">' + esc(f.k) + "</div>" +
+        '<div class="v">' + esc(f.v) + "</div><div class=\"d\">" + esc(f.d) + "</div></div>";
+    }).join("");
+    return fact1.v;
+  }
+
+  function renderBars(k) {
+    var agg = byLine();
+    var lines = Object.keys(agg).sort();
+    if (!lines.length) { $("#bars").innerHTML = '<div class="empty">今天还没有抽检</div>'; return; }
+    // 全厂基准用同一个 kpi.pass_rate，保证竖线和主数字是同一个数
+    var ref = k.pass_rate === null ? 0 : k.pass_rate;
+    $("#bars").innerHTML = lines.map(function (L) {
+      var a = agg[L];
+      var p = a.samples ? (a.samples - a.defects) / a.samples * 100 : null;
+      var w = p === null ? 0 : Math.max(0, Math.min(100, p));
+      // 差值比绝对值直观：差 1 个点在一根长条上根本看不出来
+      var diff = (p === null || ref === null) ? "" :
+        ('<span class="diff">' + (p < ref ? "−" : "+") + Math.abs(Math.round((p - ref) * 100) / 100) + "</span>");
+      return '<div class="barrow"><div class="lbl">' + esc(L) + "</div>" +
+        '<div class="track"><div class="fill' + (p !== null && p < ref ? " low" : "") + '" style="width:' + w + '%"></div>' +
+        '<div class="tick" style="left:' + Math.max(0, Math.min(100, ref)) + '%" title="全厂 ' + pct(ref) + '"></div></div>' +
+        '<div class="val">' + pct(p) + diff + "</div></div>";
+    }).join("") +
+      '<div class="legend"><span>黑竖线 = 全厂今天 ' + pct(ref) + "（是平均，不是目标）</span><span>浅棕条 = 比全厂差</span></div>";
+  }
+
+  function renderMatrix(k) {
+    if (!S.devices.length) { $("#matrix").innerHTML = '<div class="empty">系统里没有登记过机器</div>'; return; }
+    var alarm = {};
+    S.alarmsByDev.forEach(function (r) { alarm[r.equip_no] = r; });
+    var lot = {};
+    S.inspection.forEach(function (r) { lot[r.equip_no] = r; });
+    var refVal = (k.pass_rate === null || k.pass_rate === undefined) ? null : k.pass_rate;
+
+    // 按产线 → 工位 → 设备号排序：位置就是车间位置
+    var lines = {};
+    S.devices.forEach(function (d) {
+      var L = d.prod_line || "—";
+      (lines[L] || (lines[L] = {})), (lines[L][d.work_station] || (lines[L][d.work_station] = [])).push(d);
+    });
+    var html = Object.keys(lines).sort().map(function (L) {
+      var stations = Object.keys(lines[L]).sort();
+      var cells = stations.map(function (st) {
+        var inner = lines[L][st].sort(function (a, b) { return a.equip_no < b.equip_no ? -1 : 1; })
+          .map(function (d) {
+            var al = alarm[d.equip_no] || {};
+            var lo = lot[d.equip_no];
+            var red = (al.unacked || 0) > 0, amb = (al.uncleared || 0) > 0;
+            var cls = red ? " s-red" : (amb ? " s-amber" : "");
+            var p = lo && lo.samples ? (lo.samples - lo.defects) / lo.samples * 100 : null;
+            var tip = d.equip_no + " · " + st + "\n" +
+              (lo ? "抽检 " + lo.lots + " 批，合格 " + pct(p) + "，最差的一批 " + pct(lo.min_pass) : "这批没抽过") +
+              "\n报警 " + n(al.total || 0) + " 条：没人接 " + n(al.unacked || 0) + "，接了没处理完 " + n(al.uncleared || 0);
+            // 点只在「确实有」的时候画：没有报警就不画点，画一个灰点等于给每台都加一句「我很好」
+            var dots = (red ? '<i class="dot r"></i>' : "") + (amb ? '<i class="dot a"></i>' : "");
+            // 数字只在「低于全厂当日值」时出现——那是事实对比，不是阈值判断；否则一格一个百分号就是噪声
+            var showPct = (p !== null && refVal !== null && p < refVal);
+            return '<div class="cell' + cls + '" title="' + esc(tip) + '">' +
+              '<div class="no">' + esc(d.equip_no) + "</div>" +
+              (showPct ? '<div class="pct">' + pct(p) + "</div>" : "") +
+              (dots ? '<div class="dots">' + dots + "</div>" : "") +
+              "</div>";
+          }).join("");
+        return '<div class="station">' + inner + "</div>";
+      }).join("");
+      return '<div class="row"><div class="line">' + esc(L) + '</div><div class="cells">' + cells + "</div></div>";
+    }).join("");
+    $("#matrix").innerHTML = html;
+    var redDev = S.alarmsByDev.filter(function (r) { return (r.unacked || 0) > 0; }).length;
+    var unclearedDev = S.alarmsByDev.filter(function (r) { return (r.uncleared || 0) > 0; }).length;
+    // 两个数各数各的、不互斥：一台机器可能既没人接、也没处理完，只报一个数会把它藏起来
+    $("#grid-sum").textContent = S.devices.length + " 台 · 报了警没人接 " + redDev + " 台 · 报警没处理完 " + unclearedDev + " 台";
+  }
+
+  function renderCodes(list) {
+    var codes = {};
+    list.forEach(function (r) { codes[r.code] = 1; });
+    $("#code-sum").textContent = "共 " + Object.keys(codes).length + " 种原因";
+    if (!list.length) { $("#codes").innerHTML = '<tr><td colspan="4" class="empty">还没报过警</td></tr>'; return; }
+    $("#codes").innerHTML = list.map(function (r) {
+      return "<tr><td>" + esc(r.code) + '</td><td class="num">' + esc(n(r.level)) + '</td><td class="num">' +
+        esc(n(r.n)) + '</td><td class="num">' + tag(r.open_n, "red") + "</td></tr>";
+    }).join("");
+  }
+
+  // 显示层注解：把系统原话翻成车间话。这是翻译，不是判断——原文照旧完整显示在上面一行。
+  // 匹配不上就不显示（宁可没有，不许猜一个）。键取的是这一版诊断输出的稳定片段，
+  // 诊断措辞一改，这里就只是少一行灰字，不会显示错的意思。
+  var PLAIN = [
+    ["定期回归", "昨天例行自查的那批项目，全部正常。"],
+    ["无法唯一归属工位", "有一批工单和不良记录只写了机器、没写工位，出了事找不准是哪个工位干的。"],
+    ["字段越界或空批次", "有几条不良记录填得不规矩（数量超范围、日期不对、批次空着），系统不敢拿它们算数。"]
+  ];
+  function plainOf(title) {
+    var t = String(title || "");
+    for (var i = 0; i < PLAIN.length; i++) { if (t.indexOf(PLAIN[i][0]) >= 0) return PLAIN[i][1]; }
+    return "";
+  }
+
+  function renderDiags(list) {
+    $("#diag-sum").textContent = list.length ? (list.length + " 条") : "还没查过";
+    if (!list.length) { $("#diags").innerHTML = '<tr><td colspan="5" class="empty">系统还没查过</td></tr>'; return; }
+    $("#diags").innerHTML = list.map(function (r) {
+      var sev = r.severity === "red" ? "red" : "amber";
+      var sevCn = r.severity === "red" ? "急" : "留意";
+      var st = r.state === "open" ? "还没人管" : (r.state === "acked" ? "正在处理" : "处理完了");
+      var plain = plainOf(r.title);
+      return "<tr><td class=\"nowrap\">" + esc(stamp(r.last_seen)) + '</td><td><span class="chip ' + sev + '">' + sevCn + "</span></td>" +
+        '<td><span class="chip open">' + st + '</span></td><td class="nowrap">' + esc(r.device || "—") + "</td>" +
+        '<td class="diag">' + esc(r.title) +
+        (plain ? '<div class="plain">人话：' + esc(plain) + "</div>" : "") + "</td></tr>";
+    }).join("");
+  }
+
+  // ---- 明细三张表（默认收起，不占首页注意力）----
+  var dash = function (v) { return (v === null || v === undefined || v === "") ? "—" : String(v); };
+
+  function renderInspection(list) {
+    var lots = list.reduce(function (a, r) { return a + (r.lots || 0); }, 0);
+    $("#lot-sum").textContent = list.length + " 台抽过 · 共 " + lots + " 批";
+    if (!list.length) { $("#inspection").innerHTML = '<tr><td colspan="7" class="empty">今天还没有抽检</td></tr>'; return; }
+    $("#inspection").innerHTML = list.map(function (r) {
+      return "<tr>" +
+        '<td class="mono nowrap">' + esc(r.equip_no) + "</td>" +
+        '<td class="num">' + esc(n(r.lots)) + "</td>" +
+        '<td class="num">' + esc(n(r.samples)) + "</td>" +
+        '<td class="num">' + esc(n(r.defects)) + "</td>" +
+        '<td class="num nowrap">' + esc(r.avg_pass === null ? "—" : r.avg_pass + "%") + "</td>" +
+        '<td class="num nowrap">' + esc(r.min_pass === null ? "—" : r.min_pass + "%") + "</td>" +
+        '<td class="mono nowrap">' + esc(stamp(r.last_end)) + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
+  function renderDevices(list) {
+    $("#dev-sum").textContent = list.length + " 台";
+    if (!list.length) { $("#devices").innerHTML = '<tr><td colspan="10" class="empty">系统里没有登记过机器</td></tr>'; return; }
+    $("#devices").innerHTML = list.map(function (d) {
+      return "<tr>" +
+        '<td class="mono nowrap">' + esc(d.equip_no) + "</td>" +
+        "<td>" + esc(dash(d.prod_line)) + "</td>" +
+        '<td class="mono">' + esc(dash(d.work_station)) + "</td>" +
+        "<td>" + esc(dash(d.cam_model)) + "</td>" +
+        '<td class="mono">' + esc(dash(d.lens_spec)) + "</td>" +
+        "<td>" + esc(dash(d.lamp_type)) + "</td>" +
+        '<td class="mono nowrap">' + esc(dash(d.install_dt)) + "</td>" +
+        '<td class="num nowrap">' + esc(n(d.days_in_service)) + " 天</td>" +
+        '<td class="num nowrap">' + esc(n(d.maint_cycle)) + " 天</td>" +
+        '<td class="mono nowrap">' + esc(dash(d.next_maint)) +
+          '<span class="calc" title="按投运日 + n×周期 推算，库里没有保养记录，所以标「推」">推</span></td>' +
+        "</tr>";
+    }).join("");
+  }
+
+  function renderItems(list) {
+    $("#item-sum").textContent = list.length + " 项";
+    if (!list.length) { $("#items").innerHTML = '<tr><td colspan="6" class="empty">检查项还没登记</td></tr>'; return; }
+    $("#items").innerHTML = list.map(function (r) {
+      var on = r.is_active === true || r.is_active === "True" || r.is_active === "t";
+      return "<tr>" +
+        '<td class="mono nowrap">' + esc(r.item_no) + "</td>" +
+        "<td>" + esc(r.item_name) + "</td>" +
+        '<td class="mono">' + esc(dash(r.unit)) + "</td>" +
+        '<td class="num">' + esc(dash(r.lower_limit)) + "</td>" +
+        '<td class="num">' + esc(dash(r.upper_limit)) + "</td>" +
+        '<td class="nowrap">' + (on ? '<span class="chip ok">在用</span>' : '<span class="chip open">停用</span>') + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
+  function load() {
+    var err = $("#err"); if (err) err.remove();
+    fetch("/v1/selfcheck/summary", { headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
+      .then(function (res) {
+        if (!res.ok) throw new Error("这一页没接通");
+        var d = res.body;
+        S.kpi = d.kpi || {};
+        S.devices = d.devices || [];
+        S.inspection = d.inspection || [];
+        S.alarmsByDev = d.alarms_by_device || [];
+        S.codes = d.alarms_by_code || [];
+        S.diags = d.diagnoses || [];
+        S.base = Date.parse(d.as_of || "") || Date.now();
+        $("#ts").textContent = stamp(d.as_of);
+        renderHeadline(S.kpi, d);
+        renderHero(S.kpi);
+        renderBars(S.kpi);
+        renderMatrix(S.kpi);
+        renderCodes(S.codes);
+        renderDiags(S.diags);
+        renderInspection(S.inspection);
+        renderDevices(S.devices);
+        renderItems(d.check_items || []);
+      })
+      .catch(function (e) {
+        var box = document.createElement("div");
+        box.className = "err"; box.id = "err";
+        box.textContent = "现在读不到数（" + e.message + "）。系统掉线不等于机器坏了，先别照着这张表做决定。";
+        $("main").prepend(box);
+      });
+  }
+
+  $("#reload").addEventListener("click", function (e) { e.preventDefault(); load(); });
+  load();
+})();
+</script>
+</body>
+</html>

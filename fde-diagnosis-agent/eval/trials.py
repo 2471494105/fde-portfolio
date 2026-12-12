@@ -38,6 +38,12 @@
 退出码：0 = 跑完且聚合成功；1 = 某一轮跑挂；3 = 复位失败（起点不确定，不许继续）。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import json
 import re
@@ -53,7 +59,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN = admin(db="fde_rag")
 SEED_SQL = ROOT / "data" / "seed" / "002_data.sql"
 REPORT_DIR = ROOT / "eval"
 

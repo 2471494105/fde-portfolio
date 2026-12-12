@@ -7,7 +7,9 @@ D1 页面能开，且明写「演示脚手架，不是产品功能」+ 四个动
 D2 白名单外动作 404
 D3 互斥：连点两次 → 202 + 409（第二次不是排队，是明确拒绝）
 D4 只给本机：非 loopback 403；`FDE_DEMO_OFF=1` 时整页 403
-D5 「开始巡检」真跑：exit 0、日志含「判据 8 道」、台账最近一次 alert_sweep 是 ok
+D5 「开始巡检」真跑两次：第一次 exit ∈ {0,1}（1 = 有新事件要推，按设计如此）、
+   日志含「巡检完成：判据 N 道」；**紧接着再跑一次必须 exit 0**（同一份数据不该再有新事件）；
+   台账最近一次 alert_sweep 是 ok。断的是不崩与幂等，不是「exit==0」——后者依赖上一轮已推过。
 D6 8021 读面没变：DSN 仍是 ro_reader，`demo.py` 里没有任何写 SQL
 D7 「处置清单」真出文件：exit 0 且 fde 侧 out/actions 里有新 csv
 D8 日志接口按偏移续读：since=0 有内容、since=next 为空
@@ -28,10 +30,15 @@ from pathlib import Path
 import httpx
 import psycopg
 
+# 口令不在代码里（B-4 后续）：超级用户那条也从 dsn.py 来，别写默认密码
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]  # mock-mes
 FDE = ROOT.parent / "fde-diagnosis-agent"
 BASE = "http://127.0.0.1:8021"
-ADMIN_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+ADMIN_DSN = _dsn.admin_dsn(db="fde_client")
 ACTIONS_DIR = FDE / "out" / "actions"
 
 
@@ -80,14 +87,27 @@ def main() -> int:
           "D3 连点两次：202 + 409（拒绝而不是排队）", f"{a.status_code} / {b.status_code}")
     s = wait_idle()
 
-    # D5 巡检真跑
+    # D5 巡检真跑：连跑两次，断的是「不崩」与「幂等」，不是「exit==0」。
+    # 第一次在「有新事件要推」时按设计退 1（patrol.py 末行：return 1 if new_events else 0），
+    # 所以断言 exit==0 等于要求「上一轮已经推过」——那是外部状态，不是被测行为（F-66）。
+    # 第二次同一份数据必须 0 条新事件；这一条不依赖任何历史，才是这条用例该钉的东西。
+    # 「判据 8 道」也不再写死数字：8 是 patrol.CHECKS 的长度，写死等于让两处说同一件事。
     log = httpx.get(f"{BASE}/demo/api/log?since=0", timeout=10).json()
-    check(s.get("exit") == 0 and "判据 8 道" in log.get("chunk", ""),
-          "D5a 巡检按钮真跑：exit 0，日志里有「判据 8 道」",
-          f"exit={s.get('exit')} log={s.get('log')}")
-    check((s.get("last_patrol") or {}).get("status") == "ok" and last_sweep_status() == "ok",
+    chunk = log.get("chunk", "")
+    m = re.search(r"判据 (\d+) 道", chunk)
+    check(s.get("exit") in (0, 1) and "巡检完成" in chunk and m,
+          "D5a 巡检真跑不崩：exit ∈ {0 无新事件, 1 有新增}，日志有「巡检完成：判据 N 道」",
+          f"exit={s.get('exit')} 判据={m.group(1) if m else '?'} 道 log={s.get('log')}")
+
+    # 紧接着再跑一次：同一份数据不该再有新事件。这条是幂等，不是状态。
+    r2 = httpx.post(f"{BASE}/demo/api/run/patrol", timeout=10)
+    s2 = wait_idle()
+    check(r2.status_code == 202 and s2.get("exit") == 0,
+          "D5a2 同一份数据紧接着再跑一次：exit 0（没有新事件要推，推送幂等）",
+          f"HTTP {r2.status_code} exit={s2.get('exit')}")
+    check((s2.get("last_patrol") or {}).get("status") == "ok" and last_sweep_status() == "ok",
           "D5b 台账最近一次 alert_sweep 是 ok（页面那盏灯不再误报红）",
-          f"page={ (s.get('last_patrol') or {}).get('status') } db={last_sweep_status()}")
+          f"page={ (s2.get('last_patrol') or {}).get('status') } db={last_sweep_status()}")
 
     # D8 日志偏移
     nxt = log.get("next", 0)
@@ -122,8 +142,15 @@ def main() -> int:
     # D6 读面没变
     app_src = (ROOT / "api" / "app.py").read_text(encoding="utf-8")
     demo_src = (ROOT / "api" / "demo.py").read_text(encoding="utf-8")
-    check("ro_reader:roreader2026pw" in app_src,
-          "D6a 8021 的读面仍是 ro_reader", "FDE_CLIENT_RO_DSN 默认值")
+    # 断言改的是「读面还是只读角色」，不是「源码里还有口令」（2026-12-12，B-4 后续）。
+    # 旧写法 `"ro_reader:<口令>" in app_src` 把「明文口令」写成了验收条件——那样一来
+    # 任何一次口令清理都会让这条自检变红，等于闸在保护漏洞。
+    # 现在查两件事：① 读面走 dsn("ro")；② 源码里不再出现带口令的连接串。
+    check('_dsn.dsn("ro")' in app_src,
+          "D6a 8021 的读面仍是 ro_reader", "api/app.py 走 mock-mes/dsn.py")
+    leaks = re.findall(r"[a-z]+://[^\s:/]+:[^\s/@]+@", app_src)
+    check(not leaks,
+          "D6c app.py 里没有带口令的连接串", "口令只从 env / data/raw_secrets/dsn.json 来")
     writes = re.findall(r"\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", demo_src.upper())
     check(not writes, "D6b demo.py 里没有任何写 SQL（动库的是被 spawn 的脚本）",
           f"命中 {writes}")

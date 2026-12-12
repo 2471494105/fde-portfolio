@@ -22,6 +22,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 import re
@@ -30,6 +36,7 @@ import traceback
 import urllib.request
 from datetime import date, datetime, time as dtime, timezone
 from pathlib import Path
+from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -37,8 +44,14 @@ if str(ROOT) not in sys.path:
 
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
+from app.ds import red_items as dsred  # noqa: E402
+from app.ds.coverage import (  # noqa: E402
+    SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
+)
+from app.autodiag import schedule  # noqa: E402
+from app.autodiag.schedule import modes as schedule_modes  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+CLIENT_DSN = admin(db="fde_client")
 QUIET_ENV = "FDE_ALERT_QUIET"
 
 
@@ -92,15 +105,42 @@ def _load_dotenv(path: Path) -> None:
 
 
 
+# 每个判据只读最新两行：`plan()` 只用 `runs[0]`（本轮）和 `runs[1]`（上一轮），
+# 第三行往后一行都没被用过。
+#
+# 上一版是全表 `SELECT ... FROM gov_check_run ORDER BY ran_at DESC` 拉进内存：
+# 台账 2026-12-11 已 4900+ 行，每 30 分钟涨 8 行，`details` 里还存着每轮的
+# `patrol_items` 全量——读的量随时间线性长，而巡检自己有 180 s 的 check_timeout，
+# 长到最后会变成「巡检超时 → 巡检自己红」，比它要看的那些问题更吵。
+#
+# 为什么不用 `LIMIT`：`ORDER BY ran_at DESC LIMIT N` 砍掉的是**最老的判据**。
+# 被砍掉的判据从 `last` 里消失，静默检测就悄悄少报一条，而且不报错——
+# 和 F-26 是同一个坏法，只是入口换成了"读多少"。
+#
+# `run_id DESC` 是必须的：两行 `ran_at` 相同时（同一秒里跑完两个 check）
+# 不加破平键，返回顺序不定，`cur`/`prev` 会随机颠倒——红变绿会被读成绿变红。
+#
+# 失效条件：`plan()` 开始用到 `runs[2]` 或更早的行（比如要算「连续几轮红」），
+# 那时把 `rn <= 2` 改成常量 N，并由 plan 侧断言用的是同一年的 N。
+LATEST_TWO_SQL = (
+    "SELECT check_id, run_id, ran_at, status, red_count, yellow_count, details"
+    " FROM ("
+    "   SELECT *, row_number() OVER ("
+    "     PARTITION BY check_id ORDER BY ran_at DESC, run_id DESC) AS rn"
+    "   FROM gov_check_run"
+    " ) t"
+    " WHERE rn <= 2"
+    " ORDER BY check_id, rn"
+)
+
+
 def load_rows(dsn: str) -> list[dict]:
+    """读每个判据最新的两行。全表拉取是上一版的写法，见 `LATEST_TWO_SQL` 的注释。"""
     import psycopg
     from psycopg.rows import dict_row
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT run_id, check_id, ran_at, status, red_count, details"
-            " FROM gov_check_run ORDER BY ran_at DESC"
-        )
+        cur.execute(LATEST_TWO_SQL)
         return [dict(r) for r in cur.fetchall()]
 
 
@@ -113,6 +153,40 @@ def load_orders(dsn: str) -> list[dict]:
         return [dict(r) for r in cur.fetchall()]
 
 
+def load_open_keys(dsn: str) -> list[str]:
+    """库里当前**开着**（非 closed）的全部事件 dedup_key。
+
+    与 `load_open_order_keys` 的分工：那个回答「上一轮开着的整改单还在不在」，
+    用来判「单子消失了没有」；这个回答「这条关闭指令打不打得到东西」，用来保证
+    `plan()` 说出口的就是 `apply` 会做的。
+
+    连不上库要往外抛，不许退化成空集：空集会让所有关闭指令被过滤掉，
+    页面看起来「本轮无事」，而实际上是一条都没关——比多打几行字坏得多。
+    """
+    import psycopg
+
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT dedup_key FROM gov_alert WHERE state <> 'closed'"
+                    " ORDER BY dedup_key")
+        return [r[0] for r in cur.fetchall()]
+
+
+def load_open_order_keys(dsn: str) -> list[str]:
+    """当前开着的逾期事件 dedup_key。
+
+    逾期事件的关闭需要「上一轮开着什么」，而这不能从 `gov_remediation_order`
+    推出来：单子被删掉之后，`orders` 里根本没有它，看起来就像「一直没开过」。
+    只有库里的 `gov_alert` 记得它曾经开着。
+    """
+    import psycopg
+
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SELECT dedup_key FROM gov_alert"
+                    " WHERE kind = 'order_overdue' AND state <> 'closed'"
+                    " ORDER BY dedup_key")
+        return [r[0] for r in cur.fetchall()]
+
+
 def as_run(row: dict) -> dict:
     d = row.get("details") or {}
     return {
@@ -120,21 +194,42 @@ def as_run(row: dict) -> dict:
         "ran_at": row["ran_at"],
         "status": row["status"],
         "red_count": row["red_count"],
+        # 黄单列（K-16）：`plan()` 里的「件数」是红+黄（`runlog.issue_count`）。
+        # 这里不带过去，`issue_count` 会把只有黄的一轮读成零件。
+        "yellow_count": row.get("yellow_count") or 0,
         # 没有 ids 键就留 None：老台账只存了条数，不能当成「空集合」参与比对
         "ids": d["ids"] if "ids" in d else None,
         "error": d.get("error"),
     }
 
 
-def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict], list[dict], dict]:
-    """纯函数部分全在 app/ds/alerts.py；这里只负责把库里的形状喂进去。"""
+def plan(rows: list[dict], orders: list[dict], now: datetime,
+         open_order_keys: Iterable[str] = (),
+         open_keys: Iterable[str] | None = None,
+         on_demand: Iterable[str] | None = None,
+         external: Iterable[str] | None = None) -> tuple[list[dict], list[dict], dict]:
+    """纯函数部分全在 app/ds/alerts.py；这里只负责把库里的形状喂进去。
+
+    `open_order_keys` 是库里当前开着的逾期事件（见 `load_open_order_keys`）；
+    不给就是空集，行为与旧版一致（只产不关）。
+
+    `open_keys` 是库里当前**所有**开着的事件（见 `load_open_keys`），用来把
+    「按推导该关、但其实没开着」的那些从结果里剔掉。不给就不过滤。
+    这两个不能合并：前者判「单子消失了没有」，后者判「关闭指令打不打得到东西」。
+
+    `on_demand` / `external` 是「哪些判据属于按需 / 班次在外部任务」，默认由
+    `app.autodiag.schedule.modes()` 从环境变量现算。**显式传参是为了可重放**：
+    plan 被当成规格用（"它说出口的就是 apply 会做的"），而读环境变量意味着
+    同一份 rows 在不同环境里给出不同结果——重放旧账本时会得到另一份事件清单。
+    `main()` 传这一份，测试也能钉住"传进来的就是唯一真相"。
+    """
     by_check: dict[str, list[dict]] = {}
     for r in rows:
         by_check.setdefault(r["check_id"], []).append(r)
 
     events: list[dict] = []
     closes: list[dict] = []
-    for check_id in al.TITLES:
+    for check_id in al.RED_FROM_LEDGER:
         # 扫描自己的 red_count 是「本次新增推送数」，不是违约行；拿它做红事件会自指造噪音
         if check_id == "alert_sweep":
             continue
@@ -154,11 +249,88 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
         events.extend(out["events"])
         closes.extend(out["closes"])
 
-    last = {cid: as_run(rs[0]) for cid, rs in by_check.items()
-            if rs and not al.is_external(cid)}
-    # 只对「已经跑过的判据」查静默：从没跑过的判据属于上线问题，不该混进数据问题里
-    events.extend(al.silent_events(last, now, expected=list(last.keys()) or []))
-    events.extend(al.overdue_events(orders, now.date()))
+    # 判据自己跑挂了：单独扫一遍，不看它在不在红通道里。
+    #
+    # 上面那个循环看不见三种情况：`freshness` / `ref_integrity` 这类**故意不进
+    # 事件流**的判据；`alert_sweep`（它的红是自指的，被显式跳过）；以及任何还没
+    # 登记进 `RED_FROM_LEDGER` 的新判据。而这三种恰恰最需要「自己跑挂了」这条
+    # ——它们平时不吭声，崩了更没人知道。
+    #
+    # 这里不排除任何一道：`self_error` 的 dedup_key 与 `:red` 不同，撞不上；
+    # 万一被两遍都产出，最后那道 `seen` 会去重。
+    # 这里也**不筛 `is_external`**，和静默同一个理由：`external` 说的是「这条判据
+    # 的结果算不算客户库的数据」，而「它崩了」是运行健康。`source_values` 崩了
+    # 既不在红通道、又会被 external 排除，那就是彻底沉默。
+    # 报出来也不会被误读成客户数据问题——`plan_transition` 给它固定的是
+    # 「判据自己跑挂了 / amber」，不是数据红。
+    for cid, runs in by_check.items():
+        cur = as_run(runs[0])
+        if cur.get("status") != "error":
+            continue
+        events.extend(al.plan_transition(cid, None, cur)["events"])
+
+    # 哨兵自己发不出消息：单独一支。它既不是数据红（`red_count` 的口径是推送数）、
+    # 也不是 error（那表示脚本崩了）——它表示「跑完了，但没送到人手上」。
+    # 上面那个循环对它整条 continue，`status='fail'` 因此曾经零事件。
+    delivery = al.delivery_events(by_check.get("alert_sweep") or [])
+    events.extend(delivery["events"])
+    closes.extend(delivery["closes"])
+
+    # `last` 只喂静默判定，所以**不按 `is_external` 过滤**：那个过滤是给 `:red`
+    # 事件用的（外部自检的结果不进客户库事件流），跟「它多久没跑」是两件事。
+    # 剔了会有个很难看的假事件：source_values 明明刚跑过，因为被剔出 last，
+    # 题面里找不到它的 ran_at，于是被报成「从没跑过」。
+    last = {cid: as_run(rs[0]) for cid, rs in by_check.items() if rs}
+    # 静默的题面 = 「清单里该跑的全部」∪「台账里跑过的」。
+    #
+    # 用清单当权威、历史只作补充。只用历史的话，一个**从没写过台账**的判据
+    # （新加的、库重建后的第一轮、check_id 拼错了的）永远进不了题面：
+    # 它停一辈子也不会有人知道，而这正是 F-26 那一类坏法换个入口。
+    #
+    # 这里**故意不剔 `is_external`**，与上面 `last` 的过滤不一致，是有意的：
+    # external 说的是「这条判据的结果算不算客户库的数据」，而静默问的是
+    # 「有没有人在跑它」。`source_values` 跑的是源端样本、结果不进客户事件流，
+    # 但它仍然是巡检的一步，停了照样得报——只是报成「没人复跑」这一类
+    # （`silent_events` 的 issue_fields 固定归 alert_sweep），不混进数据类。
+    #
+    # 五档都进题面，靠 `_mode_of` 分说法：
+    #   - SCHEDULED / EXTERNAL 要报（后者班次在别的计划任务里，停了同样是事故）；
+    #   - ON_DEMAND 认识它但不报（`silent_events` 里直接跳过）——并进来是为了让
+    #     「按需触发」那条分支真的可执行；以前 autodiag 从不进题面，那段代码一行都没跑过；
+    #   - `last` 里冒出来的陌生 id → unregistered，必须报。
+    #
+    # `autodiag_patrol` 归哪一档**跟着开关走**（`app.autodiag.schedule.modes`）：
+    # 开关 off（常态）→ 按需，不报；开关 on（计划任务已挂）→ external，判静默。
+    # 不这么切的话，任务挂上后它仍算「按需」，停摆就没人知道——刚接上的监测自己摘掉。
+    on_demand_ids, external_ids = (
+        schedule_modes() if on_demand is None or external is None
+        else (set(on_demand), set(external)))
+    expected = sorted(set(last) | set(SCHEDULED_CHECK_IDS)
+                      | set(external_ids) | set(on_demand_ids))
+    # 剩下的两种说法靠 scheduled/on_demand 传下去：在清单里是「迟到了」，
+    # 不在清单里是「没有班次」——后者等多久都不会绿（time_alignment 挂在页面上 163 小时那次）。
+    #
+    # 它同时负责关 `:silent`（2026-12-11）：一场判据在跑，就是「静默不成立」的全部证据。
+    # 这个判断必须留在这里——上面那个按 check_id 循环有两处 `continue`（`alert_sweep`
+    # 自指的 `:red`、外部自检），它们跳过的是整条 `plan_transition`，曾经把
+    # `:silent` 的关闭一起跳掉，`#12 alert_sweep:silent` 因此挂了 12 天。
+    silent = al.silent_events(last, now, expected=expected,
+                              scheduled=SCHEDULED_CHECK_IDS,
+                              external=external_ids,
+                              on_demand=on_demand_ids,
+                              unmanned=UNMANNED_CHECK_IDS)
+    events.extend(silent["events"])
+    closes.extend(silent["closes"])
+    # 谁都没登记班次：汇总成一条。`unmanned` 那档不报（设计如此），这一档必须报——
+    # 否则漏登记的判据停了永远不会有人知道（N-12 换了个入口）。
+    if silent["unregistered"]:
+        events.append(al.unregistered_event(silent["unregistered"]))
+    else:
+        closes.append({"dedup_key": al.UNREGISTERED_KEY,
+                       "reason": "所有判据都已登记班次"})
+    over = al.overdue_events(orders, now.date(), previous=open_order_keys)
+    events.extend(over["events"])
+    closes.extend(over["closes"])
 
     # 同一个 dedup_key 一次只能出一条，去重放在最后一道
     seen: dict[str, dict] = {}
@@ -166,13 +338,57 @@ def plan(rows: list[dict], orders: list[dict], now: datetime) -> tuple[list[dict
         if e["dedup_key"] in seen:
             continue
         seen[e["dedup_key"]] = e
-    return list(seen.values()), closes, al.summarize([{"state": "open", **e} for e in events])
+    # 汇总必须用去重后的那份：`events` 里同一条可能来两遍（`:self_error` 会被
+    # 红通道和下面的 error 扫描各产一次，注释里就写了「靠 seen 去重」），
+    # 用它统计会把「事件 6 条」说成 7 条，而真正写进库的只有 6 条。
+    final = list(seen.values())
+
+    # 只留「真的开着」的那几条关闭指令。
+    #
+    # 为什么必须过这一道：`plan()` 是纯函数，它不知道库里现在是开是关，于是把
+    # 「按推导该关」的全列了出来。`--dry-run` 因此每次都打「待关 20+ 条」，
+    # 而真正执行时 `UPDATE ... WHERE state<>'closed'` 只命中一两行——**计划说的
+    # 和做的事不是一件事**。这种偏差最坏的地方不是多打几行字：它会让人以为
+    # 「这一轮关掉了十几条」，于是下次真有一批事件该关而没关时，没人会注意。
+    #
+    # 一手对照 terraform：`plan` 的第一步就是 "Reads the current state of any
+    # already-existing remote objects to make sure that the Terraform state is
+    # up-to-date"，然后才 compare / propose；文档还专门写了 `-refresh=false`
+    # 会让 plan **"incomplete or incorrect"**。我改之前那版就是 `-refresh=false` 的效果。
+    #   https://developer.hashicorp.com/terraform/cli/commands/plan
+    # 不给 `open_keys` = 不断言当前状态（老调用点、纯逻辑测试），行为与旧版一致。
+    if open_keys is not None:
+        live = set(open_keys)
+        closes = [c for c in closes if c["dedup_key"] in live]
+
+    return final, closes, al.summarize([{"state": "open", **e} for e in final])
+
+
+def needs_redelivery(old_dl: dict | None) -> bool:
+    """上轮**建了事件但没送到人手上**的那条，这一轮要补推。
+
+    两种没送到：撞上静默窗口被压住（`deferred`），或者真的推了但失败（`ok is False`）。
+    原先只认 `deferred`——那等于说「被压住的不许丢，推失败的可以丢」。而推失败更常见：
+    通道抖动一次、webhook 换了个错的、飞书限流，都会走到这一支。
+
+    只认 `deferred` 的后果不是「少推一条」，是**那条消息永久消失**：下一轮 `is_new=False`、
+    `new_ids` 空 → 不推；红消了 → 事件被关，更不会推。页面上事件还在、`delivery.ok=false`
+    也留着，但通知链路断了就断了，页面没人盯的时候没人知道。
+
+    成功那一轮由 `_mark_delivery` 写 `ok: True`，所以补推一次成功后就不再重复。
+    """
+    d = old_dl or {}
+    return bool(d.get("deferred")) or d.get("ok") is False
 
 
 def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> dict:
-    """开/更新事件，关掉已归零的事件。返回本次真正推出去的条数。
+    """开/更新事件，关掉已归零的事件。返回本次真正推出去的条数与级联关掉的条数。
 
     更新也涨 seen_count：它回答的是「这件事存在了几轮」，不是「推了几次」。
+
+    `cascaded` 是「跟着目标一起归档的自动诊断结论」条数。单独计数是因为它
+    和 `closes` 不是一回事：`closes` 是计划要关的，`cascaded` 是库里真有的——
+    多数时候是 0（那条红从没被诊断过），打印出来能看出差别，不必猜。
     """
     import psycopg
     from psycopg.rows import dict_row
@@ -194,11 +410,19 @@ def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> d
                 merged["delivery"] = old_dl
             payload = json.dumps(merged, ensure_ascii=False, default=str)
             if hit:
+                # owner 也要跟着刷。原来只在 INSERT 时写，于是「登记表补了责任人」
+                # 对已经存在的事件无效——#15 的 owner 改完代码还是「待指派」，
+                # 页面上看起来像改了没生效。用 COALESCE 而不是直接覆盖：
+                # 算出「待指派」时不写（保留库里可能已经人工指过的值），
+                # 算出了具体人时才纠正。
                 cur.execute(
                     "UPDATE gov_alert SET last_seen = %s, seen_count = seen_count + 1,"
-                    " title = %s, severity = %s, detail = %s::jsonb"
+                    " title = %s, severity = %s, detail = %s::jsonb,"
+                    " owner = COALESCE(%s, owner)"
                     " WHERE alert_id = %s",
-                    (now, e["title"], e["severity"], payload, hit["alert_id"]),
+                    (now, e["title"], e["severity"], payload,
+                     None if (e.get("owner") or "待指派") == "待指派" else e["owner"],
+                     hit["alert_id"]),
                 )
                 alert_id = hit["alert_id"]
                 is_new = False
@@ -217,16 +441,32 @@ def upsert(dsn: str, events: list[dict], closes: list[dict], now: datetime) -> d
             # 「同一批红再跑一次」只涨 seen_count，不推——刷屏等于没有告警。
             # 第三类：上轮撞上静默窗口、被压住的那条。不补推，静默就变成丢消息。
             new_ids = (e.get("detail") or {}).get("new_ids") or []
-            owed = bool((old_dl or {}).get("deferred"))
+            owed = needs_redelivery(old_dl)
             if (e.get("notify") and (is_new or new_ids)) or owed:
                 pushed.append({**e, "alert_id": alert_id, "is_new": is_new, "owed": owed})
+        cascaded = 0
+        # 级联（2026-12-11）：被诊断的那条红关了，诊断结论要跟着归档。
+        # 不关的后果不是「结论多留一会儿」，是**重诊断被永久挡住**：
+        # `source.PICK_SQL` 用 NOT EXISTS(autodiag:<key> 未关) 排候选，
+        # 那条红修好再坏也不会再被看第二眼。挑哪些键见 al.cascade_keys。
+        # 关的是**结论**不是问题——问题为什么关，下面第一条的 reason 写在它自己身上。
         for c in closes:
             cur.execute(
                 "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
                 " WHERE dedup_key = %s AND state <> 'closed'",
                 (now, c["reason"], c["dedup_key"]),
             )
-    return {"pushed": pushed}
+        for k in al.cascade_keys(closes):
+            # 第二道锁：`cascade_keys` 已经只产 `autodiag:` 前缀的键，但前缀匹配
+            # 写错一个字符就会关到别人。SQL 上再钉一次 check_id，见
+            # 《定时自动诊断》7.1「能关的只有自己」。
+            cur.execute(
+                "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                " WHERE dedup_key = %s AND check_id = %s AND state <> 'closed'",
+                (now, "目标红已关闭，诊断结论随之归档", k, al.AUTODIAG_CHECK_ID),
+            )
+            cascaded += cur.rowcount
+    return {"pushed": pushed, "cascaded": cascaded}
 
 
 def deliver(pushed: list[dict], webhook: str, channel: str, dsn: str,
@@ -329,6 +569,11 @@ def record_sweep(dsn: str, t0: float, events: list[dict], closes: list[dict],
         "quiet": quiet,
         "error": errs[0] if errs else None,
         "open": int(open_n),
+        # 逐项身份（K-20）：这一道的红单位是**推送事件**，身份就是 `alert_id`。
+        # 于是「这一轮新推了哪几条」可以和上一轮比：推过的不会重复推，
+        # 差集里的 `new` 只可能是新事件，`cleared` 只可能是被关掉的。
+        **dsred.payload([dsred.key("alert", e["alert_id"]) for e in pushed
+                         if e.get("alert_id") is not None], total=len(pushed)),
     }
     try:
         return runlog.record(
@@ -376,19 +621,47 @@ def cmd_state(dsn: str, alert_id: int, state: str, by: str | None, reason: str |
         print("[error] 关闭要写原因；且不能写「已修复」，修复由复跑归零证明", file=sys.stderr)
         return 2
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        # 先取 dedup_key：关闭时要靠它算出「这条红的诊断结论是哪个键」。
+        # 不取就只能按 alert_id 关自己，人工关掉红之后结论还 open，
+        # 重诊断继续被 `NOT EXISTS` 挡着——巡检那条路径修了，人工这条没修。
+        cur.execute("SELECT dedup_key FROM gov_alert WHERE alert_id = %s", (alert_id,))
+        row = cur.fetchone()
+        if row is None:
+            print(f"[warn] #{alert_id} 不存在（没有改动）", file=sys.stderr)
+            return 2
+        key = row[0]
+
+        own = 0
         if state == "acked":
             cur.execute(
                 "UPDATE gov_alert SET state = 'acked', acked_by = %s, acked_at = %s"
                 " WHERE alert_id = %s AND state = 'open'",
                 (by, now, alert_id),
             )
+            own = cur.rowcount
         else:
-            cur.execute(
-                "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
-                " WHERE alert_id = %s AND state <> 'closed'",
-                (now, reason, alert_id),
-            )
-        got = cur.rowcount
+            # 自己 + 级联结论。第一条用人的 reason，级联用固定说法——
+            # 「谁为什么关的」只有人说得清；结论那条只是跟着归档。
+            # 只拿第一条的 rowcount 判断「这次到底改了没有」：后面几条是顺手
+            # 归档，它们不存在也不该把这次操作说成失败。
+            for i, k in enumerate(al.close_targets(key)):
+                # i==0 是用户点的那条（check_id 是判据名，不能钉）；
+                # i>0 是跟着归档的诊断结论，SQL 上钉死 check_id —— 同 upsert 的理由。
+                if i == 0:
+                    cur.execute(
+                        "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                        " WHERE dedup_key = %s AND state <> 'closed'",
+                        (now, reason, k),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE gov_alert SET state = 'closed', closed_at = %s, closed_reason = %s"
+                        " WHERE dedup_key = %s AND check_id = %s AND state <> 'closed'",
+                        (now, "目标红已手动关闭，诊断结论随之归档", k, al.AUTODIAG_CHECK_ID),
+                    )
+                if i == 0:
+                    own = cur.rowcount
+        got = own
     if not got:
         print(f"[warn] #{alert_id} 不存在或状态已不是预期（没有改动）", file=sys.stderr)
         return 2
@@ -456,8 +729,27 @@ def main(argv: list[str]) -> int:
         print(f"[配置错] {e}", file=sys.stderr)
         return 2
 
+    # 开关值写错时**不能把整条扫描打掉**（2026-12-12 实测：=true 时整份脚本
+    # 崩在 `modes()` 的 ValueError 上，走"中控台自身崩了"分支，全部判据的告警
+    # 一起停摆一轮）。按 off 继续 + 把原因打出来；定时入口那边仍会 exit 2 拒跑。
+    #
+    # 这段话留在 `main()` 而不是 `plan()`：`plan()` 是纯函数（同样的入参给同样的
+    # 出参、不碰 stdout），审计时它被当成可重放的规格用。往纯函数里塞 print，
+    # 重放时会重复打日志，测试里也得 redirect_stdout 才敢调。
+    sw_state, sw_problem = schedule.state()
+    print(f"  定时开关 {schedule.ENV_KEY}={os.environ.get(schedule.ENV_KEY) or '（未设=off）'}"
+          f" → 生效 {sw_state}：autodiag_patrol 归 "
+          f"{'有班次（判静默）' if sw_state == 'on' else '按需（不报静默）'}")
+    if sw_problem:
+        print(f"  [!] {sw_problem}；中控台按 off 继续跑（定时入口那边会 exit 2）。"
+              f"写错的值不该让整条扫描停摆。")
+
     rows = load_rows(dsn)
-    events, closes, summary = plan(rows, load_orders(dsn), now)
+    sw_modes = schedule_modes()
+    events, closes, summary = plan(rows, load_orders(dsn), now,
+                                   open_order_keys=load_open_order_keys(dsn),
+                                   open_keys=load_open_keys(dsn),
+                                   on_demand=sw_modes[0], external=sw_modes[1])
     print(f"判据运行 {len(rows)} 条 · 事件 {len(events)} 条（红 {summary['red']} / 黄 {summary['amber']}）· 待关 {len(closes)} 条")
     if quiet_spec:
         print(f"静默窗口 {quiet_spec} · 现在{'在' if deferred else '不在'}窗口内（门口 {now.strftime('%H:%M')}）")
@@ -471,6 +763,8 @@ def main(argv: list[str]) -> int:
         return 0
 
     res = upsert(dsn, events, closes, now)
+    if res["cascaded"]:
+        print(f"级联归档 {res['cascaded']} 条自动诊断结论（目标红已关闭，见 upsert 注释）")
     errs = deliver(res["pushed"], webhook, channel, dsn, deferred=deferred)
     if record:
         run_id = record_sweep(dsn, t0, events, closes, res["pushed"], errs, channel,

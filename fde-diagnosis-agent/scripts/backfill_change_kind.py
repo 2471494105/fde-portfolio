@@ -21,6 +21,12 @@
     python -X utf8 scripts/backfill_change_kind.py --apply
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import os
 import sys
@@ -31,7 +37,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 DSN = os.environ.get(
-    "FDE_RAG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
+    "FDE_RAG_DSN", admin(db="fde_rag")
 )
 TENANT = os.environ.get("FDE_FACT_TENANT", "client_a")
 

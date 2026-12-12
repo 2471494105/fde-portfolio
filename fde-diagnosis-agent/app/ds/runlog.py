@@ -15,13 +15,82 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 from datetime import datetime
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+CLIENT_DSN = admin(db="fde_client")
 # 台账写入单独一条：判据读客户库走只读账号，写台账走治理表账号，两者不得共用同一条连接
-WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client")
+WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", admin(db="fde_client"))
+
+# 展示层专用只读连接（2026-12-12 补，A-10）。
+#
+# 为什么要它：`CLIENT_DSN` 是**超级用户**（postgres），而 `board.board()` →
+# `GET /api/data-health` 整条读路径默认就用它——「只读接口」四个字当时靠的是
+# 每条 SQL 都写 SELECT，账号那一层零约束。真出事的形状很具体：有人在读路径上
+# 顺手加一句写、或者把 details 回写，机器不拦，而页面还叫「只读」。
+#
+# 依据（PostgreSQL 21.5 Predefined Roles）：
+#   "`pg_read_all_data` allows reading all data (tables, views, sequences, large
+#    objects), as if having `SELECT` rights on those objects and `USAGE` rights on
+#    all schemas."——PG 自己把「只读」做成了一个角色，那就该用角色，而不是用约定。
+#
+# 失效条件：① 只读账号在别的机器上不存在 → 页面直接连不上（宁可报错，不要静默降级回
+# 超级用户）；② 只读账号没有某张表的 SELECT → 报 `permission denied`，补授权而不是换账号；
+# ③ 走的是 `pg_read_all_data` 角色而不是逐表 GRANT 时，新增表会自动可读——这不是漏洞，
+# 但若将来要「某张表不许给展示层」，必须改成逐表授权。
+# 口令不许进源码（2026-12-12，B-4）：这个仓是 PUBLIC，原来的默认值里硬编码了
+# `ro_reader:<口令>`——等于把口令写进公开 Git 历史，改代码也撤不回来。
+# 依据（The Twelve-Factor App, III. Config）：“Apps sometimes store config as constants
+# in the code. This is a violation of twelve-factor, which requires **strict separation
+# of config from code**.” 同节给的判据更直接：“A litmus test for whether an app has all
+# config correctly factored out of the code is whether the codebase could be made open
+# source at any moment, without compromising any credentials.”——本仓就是 open source，
+# 所以这条不是风格问题，是判据本身。
+#
+# 取值顺序：环境变量 `FDE_CLIENT_RO_DSN` → 本机私密文件 `<repo>/data/raw_secrets/ro_dsn.txt`
+# （整文件一行，已 gitignore）→ 不含口令的 `ro_reader@localhost` 兜底（连不上就报错，
+# 不静默降级回超级用户）。
+# 失效条件：① 换了机器却没有 `data/raw_secrets/ro_dsn.txt` 也没设环境变量 → 页面连不上，
+# 报 `password authentication failed`，那是**正确行为**（说明配置没到位，不是代码坏了）；
+# ② 已有公开历史里的旧口令必须在库侧轮换（本文件只能保证「以后不再写进去」，撤不回历史）。
+_SECRET_RO = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), "data", "raw_secrets", "ro_dsn.txt")
+
+
+def _read_secret(path: str) -> str:
+    """读一行私密配置；读不到返回空串（**不抛**：文件不存在是常见部署形态）。"""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+RO_DSN = (os.getenv("FDE_CLIENT_RO_DSN")
+          or _read_secret(_SECRET_RO)
+          or "postgresql://ro_reader@localhost:5432/fde_client")
+
+# 台账的五态（2026-12-12 加第五态，K-14）。
+#   ok      这一轮判过，没发现越界
+#   warn    有越界但没到拒跑
+#   fail    到了拒跑档
+#   error   判据自己没跑成（崩了/连不上）
+#   skipped 判据跑完了，但**这一轮一条结论都没下**——能说的只有「我没判」
+# 依据：DataHub `AssertionResultType` 除 SUCCESS/FAILURE/ERROR 外还有 INIT（"assertion
+# 尚未完整求值"），`AssertionResultErrorType` 有 INSUFFICIENT_DATA（"数据不足，无法评估"）；
+# Soda 把「判据自己跑不成」记 error、与 warn/fail 分开。三家都不把「没判」写成成功。
+# 本项目原先只有四态，于是「全空转/只有 note」的一轮落到 ok，读的人以为「都过了一遍」。
+# 失效条件：若下游（中控台、告警、报表）一处都不显示 skipped，它就是只进不出的死状态——
+# 那时应当撤回这一态，而不是留在枚举里显得完整。判据：`grep -r '"skipped"' app scripts`
+# 的消费点数 ≥ 2（页面 + 告警），少于 2 就视为没人看。
+STATUSES = ("ok", "warn", "fail", "error", "skipped")
 
 
 def record(
@@ -33,12 +102,25 @@ def record(
     details: dict | None = None,
     dsn: str = WRITE_DSN,
     code_hash: str | None = None,
+    yellow_count: int = 0,
 ) -> int:
-    """写一行运行记录，返回 run_id。status 只认 ok / warn / fail / error。"""
-    if status not in ("ok", "warn", "fail", "error"):
-        raise ValueError(f"status 只认 ok/warn/fail/error，收到 {status!r}")
+    """写一行运行记录，返回 run_id。status 只认 STATUSES 里的五态（见常量注）。
+
+    `red_count` / `yellow_count` 分开（K-16，2026-12-12）：原先红和黄挤在
+    `red_count` 一个列里，444 行逐行比 `red_count` 与 `details->>'red'`，相等的
+    0 行——列名说的是一件事，装的是两件事。要「这一轮报了多少件问题」请用
+    `issue_count(row)`，不要把两个列名当成两种严重度。
+
+    表结构以 `data/schema_gov_check_run.sql` 为准（那份文件里写了为什么这张表
+    一直没有建表语句、以及 `skipped` 曾被库约束挡在门外的事）。改 STATUSES
+    必须同时改那份 SQL，`tests/test_runlog.py` 有测试逐个比对。
+    """
+    if status not in STATUSES:
+        raise ValueError(f"status 只认 {'/'.join(STATUSES)}，收到 {status!r}")
     if red_count < 0:
         raise ValueError("red_count 不能为负")
+    if yellow_count < 0:
+        raise ValueError("yellow_count 不能为负")
     if code_hash is None:
         try:
             from app import meta
@@ -52,12 +134,30 @@ def record(
     payload = json.dumps(details or {}, ensure_ascii=False)
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO gov_check_run (check_id, duration_ms, status, red_count, dataset, code_hash, details)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING run_id",
-            (check_id, int(duration_ms), status, int(red_count), dataset, code_hash, payload),
+            "INSERT INTO gov_check_run (check_id, duration_ms, status, red_count, yellow_count,"
+            " dataset, code_hash, details)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING run_id",
+            (check_id, int(duration_ms), status, int(red_count), int(yellow_count),
+             dataset, code_hash, payload),
         )
         run_id = cur.fetchone()[0]
     return int(run_id)
+
+
+def issue_count(row: dict) -> int:
+    """这一轮报出来多少**件**问题 = 红 + 黄（两者都是违约）。
+
+    为什么不让调用方直接读 `red_count`：K-16 之后 `red_count` 只数红，只读它会
+    把「只有黄」的一轮读成「零问题」——那正是 `warn` 被当成没事的老毛病。
+    为什么不让它叫 `total`：`red_count` 在别的 check 里是各自口径（推送条数、
+    `len(issues)`、漂移项数），只有红黄这一族需要相加；名字写成「件」才不误导。
+
+    局限：本表里 `yellow_count` 只有 `source_values` 会写；其余 check 恒为 0，
+    相加 == `red_count`，行为不变。失效条件：若某个 check 的黄不是违约而是
+    「没判成」，它必须走 `details.not_judged`，不许进 `yellow_count`。
+    """
+    return int(row.get("red_count") or 0) + int(row.get("yellow_count") or 0)
+
 
 
 def latest(check_id: str, dsn: str = CLIENT_DSN) -> dict | None:
@@ -66,7 +166,8 @@ def latest(check_id: str, dsn: str = CLIENT_DSN) -> dict | None:
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, dataset, code_hash"
+            "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, yellow_count,"
+            " dataset, code_hash"
             " FROM gov_check_run WHERE check_id = %s ORDER BY ran_at DESC LIMIT 1",
             (check_id,),
         )

@@ -294,5 +294,25 @@
   "prod_span_hours": 194.5,
   "selftest_tenant": "fcheck",
   "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-12 12:00:33",
+  "prod_tenant": "client_a",
+  "prod_rows": 75,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 2,
+  "prod_span_hours": 194.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
+ },
+ {
+  "checked_at": "2026-12-12 16:09:18",
+  "prod_tenant": "client_a",
+  "prod_rows": 75,
+  "prod_first_valid_from": "2026-11-26 14:15:35",
+  "prod_ingested_batches": 2,
+  "prod_span_hours": 194.5,
+  "selftest_tenant": "fcheck",
+  "selftest_rows": 44
  }
 ]

@@ -1,0 +1,70 @@
+{
+  "client": "client_mes",
+  "table": "md_check_item",
+  "label": "点检项主数据",
+  "observed_via": "db_metadata",
+  "observed_at": "2026-12-12",
+  "source_path": "postgresql://localhost:5432/fde_client (public.md_check_item)",
+  "key_columns": [
+    "item_no"
+  ],
+  "renames": {},
+  "columns": [
+    {
+      "name": "item_no",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "item_name",
+      "type": "text",
+      "required": true
+    },
+    {
+      "name": "unit",
+      "type": "text",
+      "required": false
+    },
+    {
+      "name": "lower_limit",
+      "type": "numeric",
+      "required": false
+    },
+    {
+      "name": "upper_limit",
+      "type": "numeric",
+      "required": false
+    },
+    {
+      "name": "is_active",
+      "type": "boolean",
+      "required": true
+    }
+  ],
+  "limits": "库元数据给出类型与必填（is_nullable），列集合可信、空列也可见；值域取本文件 domains 段。",
+  "missing_encoding": {
+    "absent_token": "SQL NULL（unit / lower_limit / upper_limit 允许，其余列 NOT NULL）",
+    "uncomputable_tokens": [
+      "NaN",
+      "Infinity",
+      "-Infinity"
+    ],
+    "uncomputable_types": [
+      "numeric"
+    ],
+    "note": "lower_limit / upper_limit 是 numeric，能载非有限数；item_no / unit 是 text，'NaN' 会以字符串身份合法存在，但那不是数值缺失，是两个不同的问题。is_active 是 boolean，三态里 null 与 NOT NULL 声明冲突，出现即说明表被改过。"
+  },
+  "domains": {
+    "is_active": {
+      "expected_values": [
+        "false",
+        "true"
+      ]
+    }
+  },
+  "unchecked_constraints": [
+    "unit 量纲未设判据：实测 pct×4 / mm×3 / 次×3 / kPa×1 / 秒×1。单位有标准词表（UN/CEFACT 计量单位码、QUDT），本次没查一手，编不出来；登记一份自造词表等于把「客户新增一个单位」变成一次假红。TODO 查表后再补 enum。",
+    "lower_limit ≤ upper_limit 未设判据：实测 lower 0~80、upper 0.3~120，两者量纲随 unit 变（pct 与 mm 不可比），跨行比较必须先按 unit 分组，属独立的判据设计。",
+    "lower_limit / upper_limit 未设 range：上下限本身就是判据的边界来源，它没有自己的边界；数值合法性只能靠「能否转成数」这一层（已由 check_range 的 unparsed 分支覆盖，但前提是该列登记了 range）。"
+  ]
+}

@@ -5,7 +5,7 @@
 --
 -- 用法：
 --   psql -U postgres -d fde_sandbox -f data\sandbox\probe_params.sql
---   python scripts\check_data_contract.py --dsn=postgresql://postgres:postgres@localhost:5432/fde_sandbox --only=B12
+--   python scripts\check_data_contract.py --dsn=postgresql://<用户>:<口令>@localhost:5432/fde_sandbox --only=B12
 --   psql -U postgres -d fde_sandbox -c "TRUNCATE device_manual_chunks"
 --
 -- 预期结果：断言 1 条 PASS 0 / FAIL 1，坏行只有 T-BAD。

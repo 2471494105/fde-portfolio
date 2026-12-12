@@ -39,6 +39,18 @@
     }
   ],
   "limits": "CSV 表头只给列名，给不出类型与必填；这两维标记为未观测，不参与判定。",
+  "missing_encoding": {
+    "absent_token": "空字段（`,,`），csv 读成空串，不是 None",
+    "uncomputable_tokens": [
+      "nan",
+      "NaN",
+      "inf",
+      "Infinity",
+      "-inf"
+    ],
+    "uncomputable_types": null,
+    "note": "uncomputable_types 是 null（未知），不是空集：表头给不出类型，没法按类型收窄，所以每个数值列都得当作能载非有限数。空串与字面 nan 是两件事——float('') 抛异常会被看见，float('nan') 不抛，后者才是静默的。"
+  },
   "domains": {
     "conf_pct": {
       "unit": "percent",

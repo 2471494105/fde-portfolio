@@ -37,6 +37,7 @@ from coverage3 import coverage_all as _coverage_all  # noqa: E402
 from coverage3 import render_line as _coverage_line  # noqa: E402
 
 from app.graph.build import run  # noqa: E402
+from app.graph import cite_rule  # noqa: E402 —— 未溯源口径的唯一实现（D-90）
 from app.graph import llm as _llm  # noqa: E402
 from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 停止原因的取值只此一份，评测这里直接引用常量，不再手抄字符串。
@@ -296,14 +297,14 @@ def _steps_ok(lo, hi, steps):
 #
 # 双条件，任一不过即失败：
 #   cite_rate < CITE_RATE_FLOOR        一半以上的数核不了，不叫通过
-#   unsourced_rate > UNSOURCED_RATE_MAX  未溯源占比过高
-# 第二个用比例不用绝对条数：条数会跟 qty 大小耦合——qty=22 里 4 条（18%）
-# 和 qty=10 里 4 条（40%）质量差一倍，用同一条线判会误伤前者。
-# 少量未溯源可以（模型自己算的比值本来就没有字段可指，_verify_derived
-# 已经给了算式出路），占两成就该算没在引用。
-# qty == 0 时不判：没有带数字的 claim 是没有样本，不是 0 分。
+#   unsourced 超过按用例声明折算的允许条数  见 `app.graph.cite_rule`（D-90）
+# `qty == 0` 从前记作「没有样本，不是 0 分」，于是整类放过——但"结论里写了数字、
+# claims 为空"（`bare_conclusion`）恰恰是最该红的一种：一个数都没被认领。
+# 2026-12-12 把这一条交给 `cite_rule.ok`，它把 `bare` 当独立输入。
 CITE_RATE_FLOOR = 0.60
-UNSOURCED_RATE_MAX = 0.20
+# 2026-12-12（DOC-174 / DOC-180）：`UNSOURCED_RATE_MAX = 0.20` 已删除。
+# 它默认"允许两成没出处"，而新口径是**默认零容忍、放行只能由用例签字**；
+# 留着它只会在报告里印一个没人用的 0.2，读者却以为放了两成。
 
 # 半成品判死（2026-12-01，DOC-102）。
 #
@@ -949,6 +950,33 @@ def case_bucket(r):
     return buckets[0] if len(buckets) == 1 else "mixed:" + "+".join(buckets)
 
 
+def unsourced_terms(traj, cite_stats):
+    """把「用例声明 + 这一轮的引用统计」折成判定要用的五个数。
+
+    **判在 `app.graph.cite_rule`，这里只做取值与折算**：同一个键
+    （`unsourced_max`，0–1 的比例）在巡检里也由它判，两处只共用一份算式（D-90）。
+    留成函数是为了让 `tests/test_cite_rule.py` 能把两层放在同一张网格上逐格比：
+    比 `judge()` 整条轴便宜得多，而比"源码里有这串字符"真得多。
+
+    返回 `declared`（原始声明）/ `rate`（生效比例，没声明即 0.0）/
+    `qty` / `bare` / `unsourced` / `allow` / `ok`。
+    """
+    declared = traj.get("unsourced_max")
+    cs = cite_stats or {}
+    qty = int(cs.get("qty") or 0)
+    bare = int(cs.get("bare_conclusion") or 0)
+    unsourced = int(cs.get("unsourced") or 0)
+    return {
+        "declared": declared,
+        "rate": cite_rule.rate_of(declared),
+        "qty": qty,
+        "bare": bare,
+        "unsourced": unsourced,
+        "allow": cite_rule.allow_of(qty, declared),
+        "ok": cite_rule.ok(qty, bare, unsourced, declared),
+    }
+
+
 def judge(traj, state):
     tools = state.get("tool_names", [])
     # G-7：报告落"用了哪个工具"，也落"传了什么参数"。
@@ -1456,18 +1484,19 @@ def judge(traj, state):
     # 一手依据：Anthropic《Demystifying evals for AI agents》把
     # `Groundedness checks verify that claims are supported by retrieved sources`
     # 与 coverage checks 并列成两类——两件事本来就不是一把尺子（C-3）。
-    _uns_declared = traj.get("unsourced_max")
-    unsourced_max = UNSOURCED_RATE_MAX if _uns_declared is None else float(_uns_declared)
-
+    #
+    # 2026-12-12（DOC-180 / D-90）：算式搬到 `app.graph.cite_rule`，与巡检共用一份。
+    # 原来这里写 `int(qty * rate)`、巡检写 `unsourced/qty*100 > rate`——同一个键，
+    # 一个当比例、一个当百分比。今天两边都取 0 所以没出错，写 0.2 就差 100 倍。
     cs = cite_stats or {}
     _qty = int(cs.get("qty") or 0)
     _cited_ok = int(cs.get("cited_ok") or 0)
     _derived_ok = int(cs.get("derived_ok") or 0)
-    _unsourced_n = int(cs.get("unsourced") or 0)
-    # 用例没声明阈值 = 零容忍。声明了就按条数折算（比例 × 总数，向下取整由 1e-9 兜浮点）。
-    unsourced_allow = (0 if _uns_declared is None
-                       else int(_qty * unsourced_max + 1e-9))
-    unsourced_ok = _unsourced_n <= unsourced_allow
+    _terms = unsourced_terms(traj, cs)
+    unsourced_max = _terms["rate"]           # 生效比例（没声明就是 0.0，不再印 0.2）
+    unsourced_allow = _terms["allow"]        # 折算出的允许条数
+    unsourced_ok = _terms["ok"]
+    _unsourced_n = _terms["unsourced"]       # 下面的覆盖率/比率仍要用到这个计数
     # 判据入口自己解析不出来（G1）。这一条不进 misquoted，所以上面那些
     # 引用门槛都看不见它——必须单独算进 semantic_ok，否则"判据没读懂"会被
     # 记成"没失败"，而它恰恰是最该失败的一种：结论根本没被校验过。
@@ -1643,10 +1672,13 @@ def judge(traj, state):
     if not unsourced_ok:
         # severity=hard：它不是"答得不够好"，是一个数出现在结论里却没法回答
         # "这个数哪来的"。旧口径给 20% 的余量，等于允许每五个数里编一个。
+        # 文案与巡检台账共用 `cite_rule.explain`（D-90）：两层说同一句话，
+        # 值班的人在两块屏幕上看到的是同一个原因，不是两种措辞。
         _fail("unsourced_number", "model",
-              f"结论里有 {_unsourced_n}/{_qty} 个数字没有出处"
-              f"（既没指到字段，也没有算式能复算），本用例允许 {unsourced_allow} 条",
-              unsourced=_unsourced_n, qty=_qty, allow=unsourced_allow,
+              cite_rule.explain(_terms["qty"], _terms["bare"],
+                                _terms["unsourced"], _terms["declared"]),
+              unsourced=_terms["unsourced"], qty=_terms["qty"],
+              allow=unsourced_allow, bare=_terms["bare"],
               severity="hard")
     if tool_env_tokens:
         # 调了、但连不上/超时：判据手里只有错误文本，分不出"模型传错了参数"和
@@ -1933,10 +1965,14 @@ def judge(traj, state):
         # 本轮实际生效的出处门槛。按用例覆盖过的要留痕，
         # 否则复盘时看到"未溯源 100% 却判过"，会误以为是判据漏了。
         "cite_floor": cite_floor,
-        # 未溯源数的放行条数（DOC-174）：默认 0。报告里必须留这一格，
-        # 否则复盘看到"未溯源 3 个却判过"，会以为判据漏了。
+        # 未溯源数的口径（DOC-174 / DOC-180）：`unsourced_max` 是**生效比例**
+        # （用例没声明就是 0.0，不再回退成 0.2——那个 0.2 和 allow=0 并排印在
+        # 同一行，读者会以为放了两成），`unsourced_allow` 是折算出的允许条数。
+        # `unsourced_bare` 单列：结论里写了数字却一条 claim 都没有，
+        # 这种红的形状与"3 条里 2 条没出处"完全不同，复盘要一眼分开。
         "unsourced_max": unsourced_max,
         "unsourced_allow": unsourced_allow,
+        "unsourced_bare": _terms["bare"],
         "req_miss": req_miss,
         # 本轮每次 inspect_device 实际生效的时间窗，从返回体取、不是 args。
         # 2026-12-01 之前报告里一处都没有，于是 A4 两轮走了 410 天、一轮 7 天，

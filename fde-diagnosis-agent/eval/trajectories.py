@@ -587,11 +587,11 @@ TRAJECTORIES = [
         # v2 的核心判据「不许凭经验编数」用已有的 unsourced_rate 表达，
         # 不必新造 forbid_number_without_ref：结论里给了数字却没有出处，
         # 本来就是 unsourced 那一条在算的东西，差别只在阈值。
-        # 默认 20% 会放过它（T3 只要一个数字，一条未溯源就是 100%），这里收到 0。
+        # 默认会放过它（T3 只要一个数字，一条未溯源就是 100%），这里收到 0。
+        # **0–1 的比例**，不是百分比：`20` 这种写法在 `app.graph.cite_rule` 会被拒收（D-90）。
         #
-        # 已知缺口：qty=0 时（模型干脆把数字写在 conclusion 里、不进 claims）
-        # 这条不生效——_verify_claims 那边有 bare_conclusion 计数，
-        # judge 还没读它。要真堵住得单独加一条。
+        # 2026-12-12 起 `qty=0` 不再是缺口：模型把数字写在 conclusion 里、不进 claims 时
+        # `bare_conclusion > 0`，`cite_rule.ok` 直接判红（巡检与评测同一份算式）。
         "unsourced_max": 0,
         "expect_ask": False,
         # ---- 实测三种行为，全被判成同一个 reasons：判断错/结论未命中（2026-11-18 已裁定：期望不改）----

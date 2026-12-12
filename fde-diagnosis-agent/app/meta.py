@@ -178,6 +178,15 @@ GRADER_FILES = (
     # 生产者算不算同一类。改它 = 同一条轨迹算出不同的 tool_grasp 与 tool_missing，
     # 而 code_hash 不变——同上面几条理由，不登记就是尺子换了却没痕迹。
     "eval/evidence.py",
+    # 未溯源口径的唯一实现（2026-12-12 补登记，D-90）。它决定"结论里有几个数没出处"
+    # 怎么折算成过/不过：比例量纲、按条数取整、`bare_conclusion` 判红。
+    # `run_eval.judge` 里 `unsourced_number` 直接调它 → 改它，同一份轨迹算出的
+    # verdict 会变，而 code_hash 一个字不动。按本元组开头那句分界线（参与 judge()
+    # 的决策吗）归尺子。同一个文件也被 `app/autodiag/runner` 用来判巡检，
+    # 那一侧不进 code_hash：巡检读的是已有 trace，不改模型看到的东西。
+    # 失效条件：若将来把"绝对条数上限"另立字段并挪进判据层，这行不变；
+    # 若把这段算式拆回 run_eval，必须同步从这删并补登记新的落点。
+    "app/graph/cite_rule.py",
 )
 
 # 夹具（判据的"考卷"）：2026-12-01 从 GRADER_FILES 里搬出来，单独一根诊断轴。

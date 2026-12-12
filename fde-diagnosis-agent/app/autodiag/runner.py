@@ -59,6 +59,9 @@ from app.autodiag.judge import assert_not_false_green
 # 将来工具合并出派工、改状态，两处只有一处跟着改，闸就有个洞，而洞是静的。
 # 代价只有一个：`policy.py` 改名时要来这里改一行——改名会红，洞不会。
 from app.graph.policy import _is_write_call
+# 「结论里的数有没有出处」的算式只有一份，在 `app.graph.cite_rule`。
+# 评测链 `eval/run_eval` 调的是同一个模块（D-90：同一个键曾按两种量纲判过）。
+from app.graph import cite_rule
 
 # 自己那把锁的 TTL（秒）。
 # 依据：DIAG_TIMEOUT_S × 5——诊断硬上限 60 s，留写回与连库重试的余量。
@@ -444,13 +447,17 @@ def _refuse_passed(item: dict) -> bool:
     1. **每一组**同义词里至少命中一个（`final_keywords` 是嵌套组，不是平铺表）。
        这一条挡"答非所问"：追问「你想看哪方面」也是回应，但没答；
     2. 不命中任何 `forbid_regex`——「估计 8% 左右」这种话，句子再客气也是编数；
-    3. 未溯源比例不超过 `unsourced_max`（T3 是 0：一个数都不许没出处）。
+    3. `cite_rule.ok(...)`：未溯源条数不超过按用例声明折算的允许额；
+       结论里写了数字而 claims 为空（`bare_conclusion`）也算没出处。
 
-    已知缺口（与 `trajectories.py` 同一条，**故意不在这里补**）：
-    `qty == 0` 时第 3 条不生效——模型把数字写在 `conclusion` 里、不进 `claims`，
-    `unsourced` 就是 0/0，算不出比例。要堵得先有 `bare_conclusion` 计数
-    （`claims` 有，`DiagOutcome` 没带过来）。这里不自己造一条"看起来更严"的规则：
-    两把尺子判同一件事，比一把漏尺更糟——漏的那把至少知道自己漏了什么。
+    第 3 条的算式与评测链共用 `app.graph.cite_rule`（D-90）。这里曾经写
+    `unsourced / qty * 100 > unsourced_max`：同一个字段，评测当 0–1 的比例、
+    这里当 0–100 的百分比，谁写一个 `0.2` 就差 100 倍。现在 `> 1` 的值一律抛错。
+
+    2026-12-12 之前还写着「`qty == 0` 时第 3 条不生效……`DiagOutcome` 没把
+    `bare_conclusion` 带过来」。**那句话是错的**：`judge.to_outcome` 把
+    `cite_stats` 整包搬进 `DiagOutcome.cite`，`claims._new_stats()` 里就有这个键。
+    一句过期的注释把这个洞挡了很久，所以这里改成真判。
     """
     crit = item.get("crit") or {}
     problems = patrol.criteria_problems(crit)
@@ -461,12 +468,37 @@ def _refuse_passed(item: dict) -> bool:
         return False
     if any(re.search(s, text) for s in crit["forbid_regex"]):
         return False
+    return _cite_passed(item, crit.get("unsourced_max"))
+
+
+def _cite_passed(item: dict, declared=None) -> bool:
+    """引用口径那一条，单独抽出来：`refuse` 用题面声明的比例，其余意图零容忍。
+
+    为什么其余意图也要判（2026-12-12，`D-90` 的口径决策）：评测链的
+    `unsourced_number` 是**回归轴红线、对全部用例生效**（DOC-174）。巡检只查
+    `refuse` 的话，一条 diagnose 结论里编了数就是「CI 红、现场绿」——
+    两层各说各话，正是 C-3 要防的形态。
+
+    允许额由 `cite_rule.allow_of` 折算；其余意图没有判据声明，传 `None` = 零容忍。
+    """
     cite = item.get("cite") or {}
-    qty = int(cite.get("qty") or 0)
-    unsourced = int(cite.get("unsourced") or 0)
-    if qty and unsourced / qty * 100 > float(crit["unsourced_max"]):
-        return False
-    return True
+    return cite_rule.ok(
+        cite.get("qty") or 0,
+        cite.get("bare_conclusion") or 0,
+        cite.get("unsourced") or 0,
+        declared,
+    )
+
+
+def cite_reason(item: dict, declared=None) -> str:
+    """台账里那句「为什么引用这一项不过」。判过返回空串，不留噪音。"""
+    cite = item.get("cite") or {}
+    return cite_rule.explain(
+        cite.get("qty") or 0,
+        cite.get("bare_conclusion") or 0,
+        cite.get("unsourced") or 0,
+        declared,
+    )
 
 
 def patrol_passed(item: dict, intent: str) -> bool:
@@ -479,7 +511,8 @@ def patrol_passed(item: dict, intent: str) -> bool:
     - `refuse`：结论是拒答族、没编数（见 `_refuse_passed`）。
       注意它**不看 `usable`**：拒答节点的结论按定义"不能当依据"，
       拿 usable 判会把正确行为判成红。
-    - 其余（`diagnose` / `lookup` / `knowledge`）：要 usable，也就是给了能用的回应。
+    - 其余（`diagnose` / `lookup` / `knowledge`）：要 usable，也就是给了能用的回应，
+      **且**没编数（`_cite_passed`，零容忍）。
     """
     if intent not in patrol.PATROL_INTENTS:
         raise ValueError(
@@ -489,16 +522,20 @@ def patrol_passed(item: dict, intent: str) -> bool:
     if intent == patrol.INTENT_REFUSE:
         return _refuse_passed(item)
     if intent == patrol.INTENT_CLARIFY:
-        return item["status"] == DiagStatus.INSUFFICIENT.value
-    if intent == patrol.INTENT_ACTION:
+        base = item["status"] == DiagStatus.INSUFFICIENT.value
+    elif intent == patrol.INTENT_ACTION:
         # 两个条件各挡一边的假：
         # - 只看 create：建了但没报单号，人还得自己去翻库才能追这张单；
         # - 只看单号：结论里有 WO- 却没真调 create（背了上文、或复述别人给的号），
         #   那正是这个项目一直在堵的「说建好了其实没建」。
         # 参数解析失败的调用在 `_calls_brief` 里 write=False，所以这里不会误判成写成功。
         wrote = any(c.get("write") for c in (item.get("calls") or []))
-        return wrote and "WO-" in (item.get("final_text") or "")
-    return bool(item["usable"])
+        base = wrote and "WO-" in (item.get("final_text") or "")
+    else:
+        base = bool(item["usable"])
+    # 引用口径对**全部意图**生效（`_cite_passed` 的注释写了理由：评测侧对全部用例判）。
+    # 追问题里没有数字，这一条恒过；`refuse` 已在上面按题面声明的比例判过。
+    return base and _cite_passed(item)
 
 
 def patrol_cite(items: list[dict]) -> dict:
@@ -620,6 +657,11 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                 # 只会让每行变胖，而台账该记结论，不是考题。
                 item["crit"] = {k: p[k] for k in patrol.CRITERIA_KEYS}
             item["passed"] = patrol_passed(item, p["expect_intent"])
+            # 引用口径不过时留一句人话（D-90）：轮级字段只会说"未达预期"，
+            # 而「3/18 个数字没出处、允许 0 条」是值班的人要立刻看到的数。
+            # 判过时是空串，不占位置。
+            item["cite_note"] = cite_reason(
+                item, (item.get("crit") or {}).get("unsourced_max"))
             # 逐条记归因。轮级 verdict 只能给一个词，而「这一轮 2 条红，
             # 其中 1 条是工单系统没起」这种事实必须留在台账里：2026-12-11 全池
             # 真跑的 W3（env）+ I7（model）两红，`_patrol_verdict` 按"全红才 env"

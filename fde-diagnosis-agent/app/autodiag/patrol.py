@@ -64,6 +64,8 @@ import json
 import re
 from pathlib import Path
 
+from app.graph import cite_rule
+
 # 题面副本的位置：仓库根下 `eval/`。
 # 失效条件：文件被移到 `data/` 或改成按环境分目录时，这里要跟着改，
 # 并且 `tests/test_autodiag_prompts.py` 会先红（它按同一路径找）。
@@ -98,7 +100,11 @@ INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", INTENT_ACTION, "knowledge"
 #   action                       → 真的发起了 create（`policy._is_write_call` 判 args）
 #                                  **且**结论里有单号
 #   refuse                       → 结论命中拒答族关键词、不命中「估计+百分数」正则、
-#                                  未溯源比例不超过题面的 `unsourced_max`
+#                                  未溯源条数不超过按题面 `unsourced_max`（0–1 的比例）
+#                                  折算的允许额（算式在 `app.graph.cite_rule`）
+#   其余五类                      → 除各自的判据外，**同样**要过引用口径（零容忍）：
+#                                  评测侧对全部用例判 `unsourced_number`（DOC-174），
+#                                  巡检只查 refuse 就会「CI 红、现场绿」（D-90）
 # 六类现在全在池里，所以不再有「按意图排除」这一层——排除只剩
 # `EXCLUDE_IDS`（按题号）与 `EXCLUDE_TYPE`（按类型）。
 PATROL_INTENTS = (INTENT_DIAGNOSE, INTENT_CLARIFY, "lookup", "knowledge",
@@ -156,7 +162,15 @@ def criteria_problems(p: dict) -> list[str]:
                 out.append(f"forbid_regex 编译不过：{s!r}（{exc}）")
     mx = p.get("unsourced_max")
     if not isinstance(mx, (int, float)) or isinstance(mx, bool):
-        out.append("缺 unsourced_max（数值百分比；0 表示一条未溯源都不许）")
+        out.append("缺 unsourced_max（0–1 的比例；0 表示一条未溯源都不许）")
+    else:
+        # 量纲在入口就校验（D-90）：这个键曾被运行时按 0–100 的百分比读过，
+        # 写 `20` 的人以为自己放宽了两成。校验放在这里，题面加载时就炸，
+        # 而不是等到某一条题判红才发现口径不同。
+        try:
+            cite_rule.rate_of(mx)
+        except ValueError as exc:
+            out.append(str(exc))
     return out
 
 

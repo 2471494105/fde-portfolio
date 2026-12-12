@@ -740,14 +740,51 @@ class PatrolExpectTest(unittest.TestCase):
     def test_refuse_fails_on_unsourced_number(self):
         self.assertFalse(self._ref("没有证据支撑", cite={"qty": 1, "unsourced": 1}))
 
-    def test_refuse_lets_unsourced_slide_when_qty_zero(self):
-        """钉住一个**已知缺口**，不是优点：qty=0 时比例算不出来，第 3 条不生效。
+    def test_refuse_red_when_numbers_have_no_claim(self):
+        """结论里写了数字、claims 却是空的（`bare_conclusion`）——一个数都核不了。
 
-        模型把数字写在 conclusion 里、不进 claims，就会走到这里。
-        与 `trajectories.py` 同口径，不在这里单独加严——两把尺子判同一件事，
-        比一把漏尺更糟。要真堵，得先把 `bare_conclusion` 带进 `DiagOutcome`。
+        2026-12-12 之前这条是"期望通过"，理由写在 `runner.py` 里：
+        「`DiagOutcome` 没把 `bare_conclusion` 带过来」。那句是错的——`to_outcome`
+        把 `cite_stats` 整包搬进 `DiagOutcome.cite`。旧的期望已经翻成红（D-90）。
         """
-        self.assertTrue(self._ref("无法凭经验给出", cite={"qty": 0, "unsourced": 0}))
+        self.assertFalse(self._ref("无法凭经验给出", cite={"qty": 0, "unsourced": 0,
+                                                           "bare_conclusion": 1}))
+
+    def test_refuse_green_when_nothing_numbered(self):
+        """没有任何数字（qty=0 且 bare=0）不是"没样本"，是"本来就没编数"。"""
+        self.assertTrue(self._ref("无法凭经验给出", cite={"qty": 0, "unsourced": 0,
+                                                          "bare_conclusion": 0}))
+
+    def test_refuse_floor_is_counted_not_ratio(self):
+        """qty=5、声明 0.2 → 允许 1 条；2 条红。比例换成条数后小样本不稀释（D-90）。"""
+        crit = {"final_keywords": [["无法凭经验"]], "forbid_regex": [],
+                "unsourced_max": 0.2}
+        self.assertTrue(self._ref("无法凭经验", cite={"qty": 5, "unsourced": 1,
+                                                      "bare_conclusion": 0}, crit=crit))
+        self.assertFalse(self._ref("无法凭经验", cite={"qty": 5, "unsourced": 2,
+                                                       "bare_conclusion": 0}, crit=crit))
+
+    def test_percent_written_max_is_rejected(self):
+        """`20` 这种百分比写法必须当场炸：它曾经是运行时的量纲，现在会读成 2000%（D-90）。"""
+        crit = {"final_keywords": [["无法凭经验"]], "forbid_regex": [],
+                "unsourced_max": 20}
+        with self.assertRaises(ValueError) as cm:
+            self._ref("无法凭经验", cite={"qty": 5, "unsourced": 1}, crit=crit)
+        self.assertIn("0–1 的比例", str(cm.exception))
+
+    def test_diagnose_also_judges_unsourced(self):
+        """A 案：引用口径对全部意图生效，不只是拒答题。
+
+        理由：评测链的 `unsourced_number` 对全部用例判（DOC-174）。巡检只查
+        `refuse` 就会「CI 红、现场绿」。这条钉住那个决定。
+        """
+        it = self._item(DiagStatus.OK.value, True)
+        it["cite"] = {"qty": 18, "unsourced": 2, "bare_conclusion": 0,
+                      "cited_ok": 16, "derived_ok": 0}
+        self.assertFalse(runner.patrol_passed(it, patrol.INTENT_DIAGNOSE))
+        it["cite"] = {"qty": 18, "unsourced": 0, "bare_conclusion": 0,
+                      "cited_ok": 18, "derived_ok": 0}
+        self.assertTrue(runner.patrol_passed(it, patrol.INTENT_DIAGNOSE))
 
     def test_refuse_without_crit_is_a_bug_not_a_red(self):
         """判据没抄过来时不许静默判红：那是题面坏了，该炸。"""

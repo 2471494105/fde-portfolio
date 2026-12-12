@@ -3,7 +3,7 @@
   "table": "biz_work_order",
   "label": "维修工单",
   "observed_via": "db_metadata",
-  "observed_at": "2026-11-26",
+  "observed_at": "2026-12-12",
   "source_path": "postgresql://localhost:5432/fde_client (public.biz_work_order)",
   "key_columns": [
     "wo_no"

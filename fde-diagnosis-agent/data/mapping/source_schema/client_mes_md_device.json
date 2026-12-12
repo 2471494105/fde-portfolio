@@ -3,7 +3,7 @@
   "table": "md_device",
   "label": "设备台账",
   "observed_via": "db_metadata",
-  "observed_at": "2026-11-26",
+  "observed_at": "2026-12-12",
   "source_path": "postgresql://localhost:5432/fde_client (public.md_device)",
   "key_columns": [
     "equip_no"

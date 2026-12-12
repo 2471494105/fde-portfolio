@@ -71,7 +71,8 @@
   },
   "domains": {
     "captured_at": {
-      "format": "%Y-%m-%d %H:%M"
+      "format": "%Y-%m-%d %H:%M",
+      "temporal_role": "event"
     },
     "conf_pct": {
       "range": [

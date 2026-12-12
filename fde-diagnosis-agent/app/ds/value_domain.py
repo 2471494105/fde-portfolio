@@ -545,8 +545,14 @@ def check_derived(col: str, rows: list, dom: dict, values: list) -> Findings:
 
 
 def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMIT,
-            dsn: str | None = None, now=None) -> dict:
-    """`now` 只为测试注入——未来时刻判据不能靠"跑的时候刚好没超"来证明它对。"""
+            dsn: str | None = None, now=None, prev: dict | None = None) -> dict:
+    """`now` 只为测试注入——未来时刻判据不能靠"跑的时候刚好没超"来证明它对。
+
+    `prev` 是上一次的画像（`profile.load_latest` 的返回）。给了才谈得上「变了」：
+      - `None`          → 两条相对判据都记 `no_baseline` 跳过（空转会被报黄，不当 pass）
+      - `schema_hash` 不同 → 历史断代，记 `schema_changed`（拿旧画像判新表必然假红）
+    """
+    from app.ds import profile
     from app.ds import source_schema as ss
 
     reg = ss.load(client, table)
@@ -576,6 +582,23 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
     findings = Findings()
     coverage: list = []
     col_meta = {c.get("name"): c for c in (reg.get("columns") or [])}
+
+    # 画像在判据之前算：它只从 `rows` 的**原值**来，不经过任何渲染，
+    # 所以它和下面逐列的判据是两把独立的尺子（不是判据自己渲染完再量一遍）。
+    snap = profile.snapshot(
+        rows, columns=list(doms) or None,
+        time_cols=[c for c, d in doms.items() if profile.is_temporal_domain(d)])
+    cur_hash = profile.schema_hash(snap)
+    prev_cols: dict = {}
+    if prev is None:
+        base_reason = "no_baseline"
+    elif prev.get("schema_hash") != cur_hash:
+        base_reason = "schema_changed"
+    else:
+        prev_cols = prev.get("columns") or {}
+        base_reason = ""
+    first_col = next(iter(doms), None)
+
     for col, dom in doms.items():
         if col not in (rows[0] if rows else {}):
             findings.append(_finding(col, "missing", RED, "样本里没有这一列", []))
@@ -583,7 +606,11 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         raw = [r.get(col) for r in rows]
         values = [_text(v, dom) for v in raw]
         required = (col_meta.get(col) or {}).get("required")
-        parts = (
+        cur_col = snap["columns"].get(col) or {}
+        prev_col = prev_cols.get(col)
+        # 上一份没有这一列（登记后加的列）：不是「没基线」，是「这条线第一次看」
+        drift_reason = base_reason or "absent_in_baseline"
+        parts = [
             ("range", check_range(col, values, dom)),
             ("enum", check_enum(col, values, dom)),
             # 这里传 raw 而不是 values：`values` 是**按声明 format 渲染过**的文本，
@@ -594,7 +621,16 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
             ("future", check_future(col, raw, dom, now=now)),
             ("coverage", check_coverage(col, values, dom)),
             ("derived", check_derived(col, rows, dom, values)),
-        )
+            # “陈旧”是绝对判据：最新一条距今多少天，不需要历史就能说。
+            ("stale", profile.check_stale(col, cur_col, dom, now=now)),
+        ]
+        # 「漂移」是相对判据。整表没有基线时**不逐列挂**：同一句「没比过」在每一列上
+        # 重复一遍，人就再也看不见它了。改成循环后打一条表级的话（见函数末尾）。
+        if not base_reason:
+            parts.append(("drift", profile.check_drift(
+                col, cur_col, prev_col, cur_rows=snap["_rows"],
+                prev_rows=(prev or {}).get("_rows"), is_first=(col == first_col),
+                skip_reason=drift_reason)))
         for name, part in parts:
             findings += part
             if not part.considered:
@@ -609,6 +645,25 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
                     f"（{'，'.join(f'{k}={v}' for k, v in part.skipped.items())}），"
                     f"这条判据没有给出任何结论"))
 
+    # 整表没有基线时，漂移判据压根没跑。这件事必须说出来，否则「今天全绿」会被读成
+    # 「和昨天比没变化」——而那正是这一层要防的误读。只报一条，不按列重复。
+    if base_reason:
+        why = ("第一次跑，没有过去的自己" if base_reason == "no_baseline"
+               else "列集合或类型变了，历史已断代")
+        findings.append(_finding(
+            "(表)", "drift", YELLOW,
+            f"漂移判据这次没跑：{why}——本轮只有绝对判据能说话，绿不等于「没变化」"))
+
+    # 「停更」只判登记为 temporal_role="event" 的列。有流动的列却一列都没登记时，
+    # 这条判据永远不会红——这件事得留在报告里，否则「没报停更」会被读成「没停更」。
+    event_cols = [c for c, d in doms.items() if d.get("temporal_role") == "event"]
+    time_cols = [c for c, d in doms.items() if profile.is_temporal_domain(d)]
+    if time_cols and not event_cols:
+        findings.append(_finding(
+            "(表)", "stale", NOTE,
+            f"没有列登记 temporal_role=event（有时间的列：{'、'.join(time_cols)}）"
+            f"——停更判据在这张表上不会红，是没声明，不是没停更"))
+
     severities = {f["severity"] for f in findings}
     exit_code = 3 if BREAKING in severities else (1 if RED in severities else 0)
     return {
@@ -619,6 +674,10 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         "domains_checked": sorted(doms),
         "findings": findings,
         "coverage": coverage,
+        "profile": {"schema_hash": cur_hash, "rows": snap["_rows"],
+                    "snapshot": snap,
+                    "baseline": {"used": bool(prev_cols), "reason": base_reason or "ok",
+                                 "run_at": (prev or {}).get("run_at")}},
         "status": {3: "breaking", 1: "red", 0: "ok" if not findings else "warn"}[exit_code],
         "exit": exit_code,
     }

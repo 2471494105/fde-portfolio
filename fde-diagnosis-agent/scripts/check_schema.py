@@ -61,6 +61,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.ds import field_checks as fc            # noqa: E402
+from app.ds import profile                      # noqa: E402
 from app.ds import runlog                        # noqa: E402
 from app.ds import source_schema as ss           # noqa: E402
 from app.ds import station_contract as sc        # noqa: E402
@@ -1157,6 +1158,7 @@ S1 只看得到「列还在不在」。量纲从百分制改成小数、日期�
 def main_source_values(argv: list) -> int:
     client, only_table, source, json_out, dsn = "client_a", "", "", "", ""
     limit = vd.DEFAULT_LIMIT
+    save_profile = True
     for a in argv:
         if a.startswith("--client="):
             client = a.split("=", 1)[1]
@@ -1170,6 +1172,8 @@ def main_source_values(argv: list) -> int:
             json_out = a.split("=", 1)[1]
         elif a.startswith("--dsn="):
             dsn = a.split("=", 1)[1]
+        elif a == "--no-profile":
+            save_profile = False
 
     reg_dir = ss.REGISTRY_DIR
     tables = sorted(p.stem[len(client) + 1:] for p in reg_dir.glob(f"{client}_*.json"))
@@ -1178,11 +1182,28 @@ def main_source_values(argv: list) -> int:
 
     results, worst = [], 0
     for t in tables:
-        r = vd.analyze(client, t, source or None, limit, dsn or None)
+        dataset = f"{client}/{t}"
+        # 探头文件（--source）与库里的基线是**两份不同的语料**，比出来的"变化"必然是假的：
+        # 11-25 那次 `b_consistent` 假红就是这么来的（拿客户脏样本比库里干净数据）。
+        # 所以带 --source 时既不读基线、也不写画像——两条腿各走各的。
+        prev = None if source else profile.load_latest(dataset)
+        r = vd.analyze(client, t, source or None, limit, dsn or None, prev=prev)
         results.append(r)
         worst = max(worst, r["exit"])
         tag = {3: "FAIL-拒跑", 1: "FAIL", 0: "ok" if not r["findings"] else "warn"}[r["exit"]]
         print(f"[{tag}] {client}/{t}  rows={r['rows_scanned']}  列={r['domains_checked']}")
+        # 基线有两种"没有"：从没跑过、和上次的列集合对不上。两种都要说出来，
+        # 因为「这次没跟过去比」和「比过且没变化」在输出里必须长得不一样。
+        base = r["profile"]["baseline"]
+        if base["used"]:
+            print(f"        基线 上一次画像 {base['run_at']:%Y-%m-%d %H:%M}")
+        elif source:
+            print("        基线 未使用（--source 探头文件不是同一条语料）")
+        else:
+            why = {"no_baseline": "第一次跑，没有过去的自己",
+                   "schema_changed": "列集合或类型变了，历史已断代"}.get(
+                       base["reason"], base["reason"])
+            print(f"        基线 未使用（{why}）——本轮只有绝对判据，漂移判据空转")
         # 分母要打在跑的人眼前，不能只躺在 --json-out 里（DOC-155）。
         # 只打「有跳过」的那几条：全量列出来会淹掉上面那行，而没跳过的判据本来就没什么要说。
         # 为什么逐条打而不是加总：`coverage` 判据的分母是「声明取值数」，`range` 的是「值数」，
@@ -1199,6 +1220,15 @@ def main_source_values(argv: list) -> int:
                   + (f"  样本 {f['samples']}" if f["samples"] else ""))
         if r["rows_scanned"] >= limit:
             print(f"        注意：样本只抽了前 {limit} 行（--limit 可调），不是全表结论")
+
+        # 这一次的画像就是下一次的「过去的自己」。分配置不写（--no-profile / 探头文件），
+        # 写失败只打 WARN：**观测缺一条不能把结论变绿，也不能假装写成功了**（同 runlog）。
+        if save_profile and not source:
+            try:
+                profile.save(r["profile"]["snapshot"], dataset, r["source"])
+            except Exception as exc:            # noqa: BLE001 —— 任何原因都不许中断判定
+                print(f"        [WARN] 画像没写进去（{type(exc).__name__}: {exc}）"
+                      f"——下一次仍会报「没有基线」", file=sys.stderr)
 
     if json_out:
         out = Path(json_out)

@@ -141,12 +141,19 @@ class TestAnalyzeOnRealSamples(unittest.TestCase):
         """
         dev = vd.analyze("client_a", "devices")
         self.assertEqual(dev["exit"], 0, dev["findings"])
-        self.assertEqual([f["column"] for f in dev["findings"]], ["equip_no"])
+        # 第一次跑没有基线：drift 留一条表级「没跑」；`equip_no` 登记了 allow_empty，报 note。
+        # 另有一条 note 说明这张表没有列登记 `temporal_role="event"`——停更判据不可能红。
+        # 这三条都是 2026-12-12 加 baseline 后的事实，不是为了让测试变绿而放宽。
+        self.assertEqual({(f["column"], f["check"], f["severity"]) for f in dev["findings"]},
+                         {("equip_no", "empty", "note"),
+                          ("(表)", "drift", "yellow"),
+                          ("(表)", "stale", "note")})
 
         logs = vd.analyze("client_a", "defect_logs")
         self.assertEqual(logs["exit"], 1, logs["findings"])
-        self.assertEqual({(f["column"], f["severity"]) for f in logs["findings"]},
-                         {("conf_pct", "yellow"), ("captured_at", "red")})
+        self.assertEqual({(f["column"], f["check"], f["severity"]) for f in logs["findings"]},
+                         {("conf_pct", "range", "yellow"), ("captured_at", "future", "red"),
+                          ("(表)", "drift", "yellow"), ("(表)", "stale", "note")})
 
     def test_quantum_shift_on_real_shape_is_breaking(self):
         p = _csv([["1", "0.91", "CX-101", "2号工位", "划伤", "B20261101", "NG", "N"],

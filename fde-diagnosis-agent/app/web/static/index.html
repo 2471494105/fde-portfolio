@@ -968,8 +968,16 @@ async function loadDataHealth(){
     const unrecTxt = unrec
       ? (whyTxt ? ' / ' : '：') + '其中 ' + unrec + ' 格原因未记'
       : '';
+    /* 同格异码（A-4）：一格给出两个理由时，分桶只留第一个，这里把「有几个格子这样」说出来。 */
+    const conf = (c.not_judged_why_conflict || 0);
+    const confTxt = conf ? ' · 同格异码 ' + conf : '';
+    /* `notes` 与 `not_judged` 共键（A-6）：写侧的 notes 里已经装了没判的格子，
+       再把它当「说明」显示，就成了「没判 3 · 说明 3」——同一个 3 说两遍。
+       这里用后端的差（notes − 没判格）显示**另外那类**留痕；字段缺失时退回原值。 */
+    const noteOther = (typeof c.notes_other === 'number') ? c.notes_other : (c.notes || 0);
     const nj = (c.not_judged ? String(c.not_judged) + whyTxt + unrecTxt : '—')
-      + (c.notes ? ' · 说明 ' + c.notes : '');
+      + confTxt
+      + (noteOther ? ' · 其它留痕 ' + noteOther : '');
     /* 逐格身份（A-7）：分桶只给个数，悬停才看得到是哪几格。截断时说真数，
        不许把「前 500 条」当成全部。 */
     const njList = Array.isArray(c.not_judged_items) ? c.not_judged_items : [];

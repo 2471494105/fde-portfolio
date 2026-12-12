@@ -129,14 +129,27 @@ def _count(v) -> int:
     一个「没判 0」的假绿，正好是这一层要防的形状。早期测试行用的是 list，
     所以单测一直是绿的：两边各自自洽，合起来错。
 
-    `bool` 是 `int` 的子类，先挡掉（`True` 不该被数成 1）；
-    `dict` 取键数（`not_judged_by_why` 那种形状若被误传进来，至少给个诚实的规模）。
+    `bool` 是 `int` 的子类，先挡掉（`True` 不该被数成 1）。
+
+    2026-12-12 补（A-5）：`dict` 不再无条件取键数。两种 dict 意思不同——
+    分桶 `{"列可空": 1, "时区没登记": 1}` 是**直方图**（合计 2 格），而
+    `{"键": True}` 这种是**清单**（2 条）。判据：值全是非负 int 就按直方图求和，
+    否则按键数。判不出来时按键数，并在 docstring 里写清这是退路。
+    依据（k8s api-conventions §Lists）：“Lists of objects … must not be used where a
+    map keyed by name is needed”——两种形状在 API 里就是两件事，读侧不许用一句
+    `len()` 把「几个桶」和「几条」混成一个数。
     """
     if isinstance(v, bool):
         return 0
     if isinstance(v, int):
         return max(0, v)
-    if isinstance(v, (list, tuple, set, dict)):
+    if isinstance(v, dict):
+        vals = list(v.values())
+        if vals and all(isinstance(x, int) and not isinstance(x, bool) and x >= 0
+                        for x in vals):
+            return sum(vals)          # 直方图：合计
+        return len(v)                 # 清单：条数（退路）
+    if isinstance(v, (list, tuple, set)):
         return len(v)
     return 0
 
@@ -327,7 +340,18 @@ def check_view(row: dict, now: datetime | None = None,
                              if isinstance(d.get("not_judged_items"), list) else []),
         "not_judged_items_total": int(d.get("not_judged_items_total") or 0),
         "not_judged_items_truncated": bool(d.get("not_judged_items_truncated")),
+        # 同格异码（A-4）：写侧 `setdefault` 只留第一个码，第二个码被吞掉。现在写侧把
+        # 冲突另存 `not_judged_why_conflict`，读侧原样透传——「这一格同时像两种病」
+        # 是信息，不是要把其中一个删掉。
+        "not_judged_why_conflict": int(d.get("not_judged_why_conflict_total") or 0),
+        # `notes` 与 `not_judged` 共键（A-6）：写侧的 `notes` 同时装「没判的格子」和
+        # 「note 级留痕」，两者键可能相同。页面把 `notes` 当「说明」显示，就会在
+        # 没判行上出现「没判 3 · 说明 3」——同一个 3 说两遍，读的人以为是两类。
+        # 这里算差：`notes − 没判格` 才是**另外那类**留痕。
+        # 前提（写侧契约）：`not_judged` 的键一定是 `notes` 的子集；不成立时差为负，
+        # 取 0 而不是负数，并把「对不上」交给上层的 `notes` 自己说话。
         "notes": _count(d.get("notes")),
+        "notes_other": max(0, _count(d.get("notes")) - _nj),
         "judged": int(d.get("judged") or 0),
         "considered": int(d.get("considered") or 0),
         "dataset": row.get("dataset") or "",
@@ -387,6 +411,7 @@ def summarize(rows: list[dict], expected=None,
             # 这一行由 `status=None` 自己说明「没跑过」，不靠这一维。
             "not_judged_items": [], "not_judged_items_total": 0,
             "not_judged_items_truncated": False,
+            "not_judged_why_conflict": 0, "notes_other": 0,
             "judged": 0, "considered": 0, "dataset": "",
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
             "red_state": "no_history", "code_changed": None, "caveat": None,
@@ -429,6 +454,12 @@ def summarize(rows: list[dict], expected=None,
                               for k in sorted({k for c in checks
                                                for k in (c.get("not_judged_by_why") or {})})},
         "notes": sum(int(c["notes"] or 0) for c in checks),
+        # 「另外那类留痕」（A-6）：`notes` 减去没判格之后剩下的部分，单独加总，
+        # 页面就不必把同一个数说两遍。
+        "notes_other": sum(int(c.get("notes_other") or 0) for c in checks),
+        # 同格异码的格数（A-4）：这不是红黄，是「写侧的码表没盖住这一格」。
+        "not_judged_why_conflict": sum(int(c.get("not_judged_why_conflict") or 0)
+                                       for c in checks),
         # 违约件数只加**违约族**，并给出参与相加的判据数——单独一个数会让人
         # 以为跨判据可比。K-16 的注释早就写了「其余 check 恒为 0」，
         # 但 `alert_sweep` 的 red 是推送条数，不是 0 也不是件（见模块注释第 4 条）。

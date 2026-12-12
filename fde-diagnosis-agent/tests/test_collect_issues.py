@@ -219,6 +219,32 @@ class FromValuesNotJudgedItems(unittest.TestCase):
         self.assertEqual(d["not_judged_items_total"], collect_issues.dsred.CAP + 5)
         self.assertTrue(d["not_judged_items_truncated"])
 
+    def test_second_code_for_one_cell_is_kept_as_conflict(self):
+        """A-4：同一格两个码时，分桶保第一个，第二个进冲突清单——不许被 `setdefault` 吞掉。"""
+        row = collect_issues.from_values(_payload([
+            {"column": "captured_at", "check": "future", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+            {"column": "captured_at", "check": "future", "severity": "yellow",
+             "reason": "not_judged", "why": "tz_unstated"},
+        ]))
+        d = row["details"]
+        self.assertEqual(d["not_judged"], 1)                       # 还是一格
+        self.assertEqual(d["not_judged_by_why"], {"column_nullable": 1})
+        self.assertEqual(d["not_judged_why_conflict_total"], 1)
+        self.assertEqual(d["not_judged_why_conflict"],
+                         ["biz_defect_record:captured_at:future=column_nullable|tz_unstated"])
+
+    def test_same_code_twice_is_not_a_conflict(self):
+        """同一个码报两次不是冲突，别把重复当矛盾。"""
+        row = collect_issues.from_values(_payload([
+            {"column": "c", "check": "range", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+            {"column": "c", "check": "range", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+        ]))
+        self.assertEqual(row["details"]["not_judged_why_conflict_total"], 0)
+        self.assertEqual(row["details"]["not_judged"], 1)
+
     def test_note_does_not_swallow_red(self):
         row = collect_issues.from_values(_payload([
             {"column": "(表)", "check": "stale", "severity": "note"},

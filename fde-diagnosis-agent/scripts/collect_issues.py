@@ -137,6 +137,7 @@ def from_values(payload: dict) -> dict:
     item_keys: list[str] = []   # K-20 逐项身份：比 `ids` 多一段判据名，见下面 details 注
     notes: list[str] = []
     nj_why: dict[str, str] = {}  # 没判的格子 → 原因码（K-22，一格子一码）
+    nj_conflict: list[str] = []  # 同一格的第二个码（A-4）：不占分桶，只留账
     thin: list[dict] = []      # 判了但没判全的格子（checked != considered）
     base: dict | None = None   # 这一次有没有「过去的自己」
     judged = 0                 # 真正比过的值合计（跨表、跨列）
@@ -157,7 +158,16 @@ def from_values(payload: dict) -> dict:
                 # 「这一轮记不下来原因」，不是「没有原因」**，页面要照它显示，不许吞掉。
                 # A-9：这个码不再写死字符串，从 `value_domain.READ_SIDE_WHY` 取，
                 # 前端 `NW` 表与它同源，三处（写侧常量 / 这里 / 页面）由单测对齐。
-                nj_why.setdefault(key, str(f.get("why") or vd.UNRECORDED))
+                code = str(f.get("why") or vd.UNRECORDED)
+                # A-4：同一格出现第二个码时，旧代码 `setdefault` 直接把它吞了——
+                # 「这一格既像列可空又像没登记事件列」变成静默的单选。现在第一个码
+                # 仍占位（分桶要唯一），**第二个码进冲突清单**，页面把格数说出来。
+                # 依据（k8s api-conventions Conditions）：“Use of the `Reason` field is
+                # required.”——反过来，一旦出现了第二个理由，就不能靠「先到先得」隐掉。
+                if key in nj_why and nj_why[key] != code:
+                    nj_conflict.append(f"{key}={nj_why[key]}|{code}")
+                else:
+                    nj_why.setdefault(key, code)
                 continue
             if sev in ("red", "breaking"):
                 counts["red" if sev == "red" else "breaking"] += 1
@@ -250,6 +260,10 @@ def from_values(payload: dict) -> dict:
             "not_judged_items": _nj_items(nj_why),
             "not_judged_items_total": len(nj_why),
             "not_judged_items_truncated": len(nj_why) > dsred.CAP,
+            # 同格异码（A-4）：一格同时给出两个原因时的第二个码。分桶只放第一个
+            # （一格一码），冲突单独留账——「静默吞掉」与「报出来但只当提醒」是两回事。
+            "not_judged_why_conflict": sorted(nj_conflict)[:dsred.CAP],
+            "not_judged_why_conflict_total": len(nj_conflict),
             "judged": judged,
             "considered": considered,
             "coverage": thin,

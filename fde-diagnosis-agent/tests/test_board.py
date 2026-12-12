@@ -460,6 +460,14 @@ class NotJudgedByWhyTest(unittest.TestCase):
         self.assertEqual(board._count(None), 0)
         self.assertEqual(board._count("3"), 0)   # 字符串不猜：它不是计数
 
+    def test_dict_histogram_sums_and_dict_list_counts(self):
+        """A-5：`dict` 有两种意思——直方图求和，清单数条。`len()` 一律取键数会把
+        两格没判读成「两个桶」。"""
+        self.assertEqual(board._count({"column_nullable": 1, "tz_unstated": 2}), 3)
+        self.assertEqual(board._count({"a": True, "b": True}), 2)   # 值是 bool：当清单
+        self.assertEqual(board._count({"a": "x"}), 1)
+        self.assertEqual(board._count({}), 0)
+
 
 class RedItemsOnPageTest(unittest.TestCase):
     """页面那一列必须存在，且状态词与代码同集合——只加字段不上屏就是 K-19 复发。"""
@@ -641,6 +649,36 @@ class NotJudgedUnitsTest(unittest.TestCase):
         r = row("source_values", "skipped",
                 details={"not_judged": 1, "not_judged_items": "t:c:range=empty_run"})
         self.assertEqual(board.check_view(r, now=NOW)["not_judged_items"], [])
+
+    def test_notes_minus_not_judged_is_the_other_kind(self):
+        """A-6：`notes` 里装着没判的格子，直接当「说明」显示就是同一个数说两遍。
+
+        run 5107 的真形状：`notes=3`、`not_judged=3` → 页面曾显示「没判 3 … 说明 3」。
+        真正「另外那类留痕」是 0，这时一个字都不该显示。
+        """
+        r = row("source_values", "skipped",
+                details={"notes": ["t:c1:range", "t:c2:range", "t:c3:tz"],
+                         "not_judged": 3, "not_judged_by_why": {"column_nullable": 3}})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["notes"], 3)
+        self.assertEqual(v["notes_other"], 0)
+        # 有第三类留痕时差额才对得上
+        r2 = row("source_values", "skipped",
+                 details={"notes": ["t:c1:range", "t:c2:stale"],
+                          "not_judged": 1, "not_judged_by_why": {"column_nullable": 1}})
+        self.assertEqual(board.check_view(r2, now=NOW)["notes_other"], 1)
+
+    def test_conflict_count_is_passed_through(self):
+        """A-4：同格异码的格数要能到页面，不能只在库里。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 1, "not_judged_by_why": {"column_nullable": 1},
+                         "not_judged_why_conflict": ["t:c:range=column_nullable|tz_unstated"],
+                         "not_judged_why_conflict_total": 1})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged_why_conflict"], 1)
+        t = board.summarize([r], now=NOW)["totals"]
+        self.assertEqual(t["not_judged_why_conflict"], 1)
+        self.assertEqual(t["notes_other"], 0)
 
 
 class BoardDefaultsToReadOnlyTest(unittest.TestCase):

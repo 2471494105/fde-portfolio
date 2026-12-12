@@ -103,9 +103,25 @@ VERDICT = {0: "ok", 1: "red", 2: "unrun", 3: "refused"}
 # 或删登记**，而不是放宽判据。
 OBSERVER_EXPECT = ("red",)
 
-# 八桶。前四桶是守门员的，后两桶是观测员的，最后两桶是"没跑"的。
+# 九桶。守门员三桶，观测员四桶（含"无主红"），"没跑"两桶。
 # 分桶的理由只有一条：把不同的东西放一个桶里，就会把坏消息读成好消息。
-BUCKETS = ("ok", "observed", "observed_empty", "red",
+#
+# `orphan`（无主红，2026-12-12）是从 `observed` 里拆出来的：观测员红了、
+# 红条目与登记完全对得上，但登记里的 `consumer` 是 null——**这条红有人出错、
+# 没人接单**。原来它和"有出口的红"同记 `observed`，于是页面上「观察 5」看不出
+# 有 3 条其实没人管（ref_integrity / device_station / time_alignment）。
+#
+# 一手依据：pytest 的 xfail 要求「预期失败」必须带 reason，且 `strict=True`
+# 时意外通过要判红（`docs.pytest.org/en/stable/how-to/skipping.html`）；
+# Prometheus Alertmanager 的顶层 route 必须匹配全部告警并把它 dispatch 到
+# receiver（`prometheus.io/docs/alerting/latest/configuration/`）——告警可以有
+# 分级，不能没有落点。两句话合起来就是这里的规矩：**预期红必须写清谁接、到哪天**。
+#
+# 失效条件：① 若将来出现「客户侧确实没人接、但业务上也不需要接」的红，
+# 正确动作是把它从 observer 降级成登记型（写清为什么不判），而不是给它开 orphan；
+# ② orphan 不计入退出码，所以「无主」必须靠这行计数被看见——若哪天 CI 只看
+# exit code 不看输出，这一档就白拆了。
+BUCKETS = ("ok", "observed", "orphan", "observed_empty", "red",
            "unrun", "refused", "skipped", "by_design")
 
 # 分桶不是「有人逐节跑过」：这几节默认每跑一次就往 `gov_check_run` 写一行，
@@ -279,7 +295,8 @@ def id_diff(registered, actual) -> tuple[list[str], list[str]]:
 
 
 def observe_verdict(v: str | None, spec: dict, entry: dict | None = None,
-                    ids: list[str] | None = None) -> tuple[str, str]:
+                    ids: list[str] | None = None,
+                    today: dt.date | None = None) -> tuple[str, str]:
     """守门员口径的结论 → 观测员口径的结论。返回 (verdict, why)。纯函数，好测。
 
     只有 red / ok 两种结论对观测员另算：
@@ -319,7 +336,41 @@ def observe_verdict(v: str | None, spec: dict, entry: dict | None = None,
         if missing:
             bits.append(f"少掉 {len(missing)} 条（{', '.join(missing[:5])}{'…' if len(missing) > 5 else ''}）")
         return ("observer-invalid", "红条目与登记不一致：" + "；".join(bits))
-    return "observed", ""
+    return _consumer_verdict(entry, today)
+
+
+def _consumer_verdict(entry: dict, today: dt.date | None = None) -> tuple[str, str]:
+    """红对了、条目也对上了，接下来只问一件事：**这条红谁接、接到哪天**。
+
+    三种结局，缺一样都不许当"观察到了"：
+      有 consumer           → observed（有人接的红）
+      没 consumer、有 due    → orphan（无主红：红是产出，但没人接单）
+      没 consumer、没 due    → observer-invalid（没人接又不写到期日 = 永久挂账）
+      没 consumer、due 已过  → observer-invalid（认领到期，必须重新认领或改登记）
+
+    `due` 到期判红而不是判 orphan：到期是"这条豁免必须重新签字"的闹钟，
+    与 `env_parity_registered.json` 的 expires 同一条规矩（同一族词汇，不新造）。
+    """
+    if entry.get("consumer"):
+        return "observed", ""
+    due_raw = entry.get("due")
+    if not due_raw:
+        return ("observer-invalid",
+                "无主红没有到期日：consumer 是 null，就必须写 due——"
+                "否则这条红会永久挂在页面上，没人知道该找谁")
+    try:
+        due = dt.date.fromisoformat(str(due_raw))
+    except ValueError:
+        return ("observer-invalid",
+                f"无主红的 due 不是 ISO 日期（{due_raw!r}）：读不懂的到期日等于没有到期日")
+    ref = today or dt.date.today()
+    if due < ref:
+        return ("observer-invalid",
+                f"无主红已到期（due {due.isoformat()}，今天 {ref.isoformat()}）："
+                f"重新认领、改登记，或者把它降级成登记型——不许续命")
+    return ("orphan",
+            f"红是对的（条目与登记一致），但没人接单：consumer 是 null，"
+            f"认领到期 {due.isoformat()}")
 
 
 def summarize(report: dict) -> dict:
@@ -434,12 +485,17 @@ def render(report: dict) -> str:
     s = summarize(report)
     lines = [f"环境：{report['env']['label']}（库 {report['env']['db']}，py {report['env']['python']}）",
              f"{len(report['sections'])} 节：绿 {len(s['ok'])} / 观察 {len(s['observed'])} / "
-             f"红 {len(s['red'])} / 空观测 {len(s['observed_empty'])} / "
+             f"无主 {len(s['orphan'])} / 红 {len(s['red'])} / 空观测 {len(s['observed_empty'])} / "
              f"未测成 {len(s['unrun'])} / 拒判 {len(s['refused'])} / "
              f"跑不了 {len(s['skipped'])} / 按设计不跑 {len(s['by_design'])}"]
-    marks = {"ok": "  ok  ", "observed": " 观察 ", "observed_empty": " 空观测",
+    marks = {"ok": "  ok  ", "observed": " 观察 ", "orphan": " 无主 ",
+             "observed_empty": " 空观测",
              "red": " RED  ", "unrun": "  ??  ", "refused": " 拒跑 ",
              "skipped": " 跑不了", "by_design": " 设计内", "observer-invalid": " 登记异"}
+    if s.get("orphan"):
+        # 与「登记异」分开一行：那条是登记写坏了，这条是登记写得对、但没人接。
+        lines.insert(1, f"无主 {len(s['orphan'])} 节（红是它的产出，但 consumer 是 null，"
+                        f"到期日见 eval/observer_expect.json）")
     if s.get("observer-invalid"):
         # 单列一档：它是"登记与事实对不上"，不是"判据红了"，混进 RED 会误导人去查判据。
         lines.insert(1, f"登记异 {len(s['observer-invalid'])} 节（红条目与 "
@@ -459,7 +515,7 @@ def render_summary(report: dict) -> str:
         rows.append(f"| `{key}` | {item['verdict']} | {item.get('why') or ''} |")
     head = (f"**闸覆盖（{report['env']['label']} / 库 {report['env']['db']}）**："
             f"{len(report['sections'])} 节 = 绿 {len(s['ok'])} + 观察 {len(s['observed'])} + "
-            f"红 {len(s['red'])} + 空观测 {len(s['observed_empty'])} + "
+            f"无主 {len(s['orphan'])} + 红 {len(s['red'])} + 空观测 {len(s['observed_empty'])} + "
             f"未测成 {len(s['unrun'])} + 拒判 {len(s['refused'])} + "
             f"本环境跑不了 {len(s['skipped'])} + 按设计不跑 {len(s['by_design'])}")
     return head + "\n\n" + "\n".join(rows) + "\n"

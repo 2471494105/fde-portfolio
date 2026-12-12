@@ -51,10 +51,7 @@
           "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.day[0].rate"
         },
         {
-          "text": "11-09 至 11-14 持续在 28.57%~61.54% 高位",
-          "value": 28.57,
-          "value_max": 61.54,
-          "unit": "%",
+          "text": "11-09 至 11-14 持续高位，逐日值见 inspect_device 日分组",
           "ref": null
         },
         {
@@ -184,25 +181,29 @@
         "以上为根因判断与处置建议，处置结果需现场回报确认"
       ]
     },
-    "final_text": "11-07 标定告警（漂移超允许值）后未重新标定，导致 11-08 起误判阶跃上升，根因方向为标定漂移，非光源衰减、非单工位硬件、非单一缺陷类型参数\n- 11-07 误判率 15.38%[inspect_device{group_by=day,station,defect_type}]\n- 11-08 误判率跳到 63.16%[inspect_device{group_by=day,station,defect_type}]\n- 11-09 至 11-14 持续在 28.57%~61.54% 高位[无出处]\n- 窗口内整体误判率 30%[inspect_device{group_by=day,station,defect_type}]\n- 11-07 08:30 标定漂移 2.25px[inspect_device{group_by=day,station,defect_type}]\n- 对应物方漂移 0.42mm，结果「告警」[inspect_device{group_by=day,station,defect_type}]\n- 手册规定标定后允许位置漂移 ≤0.3mm，超过需重新标定并复核测量系统[search_manual{query=标定漂移量判定标准 多少像素需要重新标定 告警阈值}]\n- 此前三次标定漂移逐次上升（2026-08-12 drift_px=0.4；2026-09-20 drift_px=0.55；2026-10-26 drift_px=0.7）[inspect_device{group_by=day,station,defect_type}]\n- 1号工位误判率 31.73%[inspect_device{group_by=day,station,defect_type}]\n- 2号工位误判率 28.12%，两工位接近，不集中在单工位[inspect_device{group_by=day,station,defect_type}]\n- 划痕误判率 34.69%[inspect_device{group_by=day,station,defect_type}]\n- 污渍误判率 25.42%[inspect_device{group_by=day,station,defect_type}]\n- 凹坑与尺寸超差误判率均为 30.43%，四类缺陷齐高，不集中在单一缺陷类型[inspect_device{group_by=day,station,defect_type}]\n- 光源累计点亮 4380 小时[inspect_device{group_by=day,station,defect_type}]\n- 光源额定寿命 8000 小时，剩余 3620 小时，未超寿命[inspect_device{group_by=day,station,defect_type}]\n- 光源亮度设定 82，历史仅一条记录，无衰减证据[inspect_device{group_by=day,station,defect_type}]\n- 设备档案登记工位为「1-2号工位」[inspect_device{group_by=day,station,defect_type}]\n- 设备档案登记产线为「4号线」[inspect_device{group_by=day,station,defect_type}]\n- 设备档案保养周期登记为 90 天[inspect_device{group_by=day,station,defect_type}]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天，需人工确认口径[check_doc_conflict{param_name=标定周期(天),标定漂移告警阈值}]\n- 距上次标定已 7 天[inspect_device{group_by=day,station,defect_type}]\n* 先按厂商手册 4.3 重新标定并复核测量系统：11-07 漂移 0.42mm 已超 0.3mm 允许值，标定结果本身是「告警」，需重标后复测误判率\n* 把 11-07 08:30 那次标定（操作人张伟）前后的记录调出来，确认告警后是否保存、标定板是否在有效检定期内，并核对 11-08 起是否有人换型/换料/调整工装\n* 标定周期口径请人工确认：厂商手册 90 天与厂内SOP 30 天不一致，本次不自行选定，按确认后的口径排下次标定\n* 光源侧暂不作为主因：累计 4380 小时未超 8000 小时额定寿命，亮度设定 82 无下调记录，可留作观察项\n* 两工位误判率接近、四类缺陷齐高，说明不是单工位镜头/光源或单一缺陷类型参数问题，暂不建议先动算法阈值\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
+    "final_text": "11-07 标定告警（漂移超允许值）后未重新标定，导致 11-08 起误判阶跃上升，根因方向为标定漂移，非光源衰减、非单工位硬件、非单一缺陷类型参数\n- 11-07 误判率 15.38%[inspect_device{group_by=day,station,defect_type}]\n- 11-08 误判率跳到 63.16%[inspect_device{group_by=day,station,defect_type}]\n- 11-09 至 11-14 持续高位，逐日值见 inspect_device 日分组[无出处]\n- 窗口内整体误判率 30%[inspect_device{group_by=day,station,defect_type}]\n- 11-07 08:30 标定漂移 2.25px[inspect_device{group_by=day,station,defect_type}]\n- 对应物方漂移 0.42mm，结果「告警」[inspect_device{group_by=day,station,defect_type}]\n- 手册规定标定后允许位置漂移 ≤0.3mm，超过需重新标定并复核测量系统[search_manual{query=标定漂移量判定标准 多少像素需要重新标定 告警阈值}]\n- 此前三次标定漂移逐次上升（2026-08-12 drift_px=0.4；2026-09-20 drift_px=0.55；2026-10-26 drift_px=0.7）[inspect_device{group_by=day,station,defect_type}]\n- 1号工位误判率 31.73%[inspect_device{group_by=day,station,defect_type}]\n- 2号工位误判率 28.12%，两工位接近，不集中在单工位[inspect_device{group_by=day,station,defect_type}]\n- 划痕误判率 34.69%[inspect_device{group_by=day,station,defect_type}]\n- 污渍误判率 25.42%[inspect_device{group_by=day,station,defect_type}]\n- 凹坑与尺寸超差误判率均为 30.43%，四类缺陷齐高，不集中在单一缺陷类型[inspect_device{group_by=day,station,defect_type}]\n- 光源累计点亮 4380 小时[inspect_device{group_by=day,station,defect_type}]\n- 光源额定寿命 8000 小时，剩余 3620 小时，未超寿命[inspect_device{group_by=day,station,defect_type}]\n- 光源亮度设定 82，历史仅一条记录，无衰减证据[inspect_device{group_by=day,station,defect_type}]\n- 设备档案登记工位为「1-2号工位」[inspect_device{group_by=day,station,defect_type}]\n- 设备档案登记产线为「4号线」[inspect_device{group_by=day,station,defect_type}]\n- 设备档案保养周期登记为 90 天[inspect_device{group_by=day,station,defect_type}]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天，需人工确认口径[check_doc_conflict{param_name=标定周期(天),标定漂移告警阈值}]\n- 距上次标定已 7 天[inspect_device{group_by=day,station,defect_type}]\n* 先按厂商手册 4.3 重新标定并复核测量系统：11-07 漂移 0.42mm 已超 0.3mm 允许值，标定结果本身是「告警」，需重标后复测误判率\n* 把 11-07 08:30 那次标定（操作人张伟）前后的记录调出来，确认告警后是否保存、标定板是否在有效检定期内，并核对 11-08 起是否有人换型/换料/调整工装\n* 标定周期口径请人工确认：厂商手册 90 天与厂内SOP 30 天不一致，本次不自行选定，按确认后的口径排下次标定\n* 光源侧暂不作为主因：累计 4380 小时未超 8000 小时额定寿命，亮度设定 82 无下调记录，可留作观察项\n* 两工位误判率接近、四类缺陷齐高，说明不是单工位镜头/光源或单一缺陷类型参数问题，暂不建议先动算法阈值\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
     "steps": 3,
     "blocked": [
       "11-09 至 11-14 持续在 28.57%~61.54% 高位"
     ],
     "misquoted": [],
     "cite_stats": {
-      "qty": 18,
-      "pct": 9,
+      "qty": 17,
+      "pct": 8,
       "cited_ok": 17,
       "cited_path": 17,
       "cite_oob": 0,
       "path_ok": 20,
       "path_bad": 0,
       "path_miss": 0,
+      "path_exact": 15,
+      "path_near": 1,
+      "path_other": 4,
       "json_bad": 0,
-      "unsourced": 1,
+      "unsourced": 0,
       "ref_bad": 0,
       "cite_cut": 0,
+      "ref_absent": 0,
       "json_fixed": 0,
       "json_parse_fail": 0,
       "derived_ok": 0,
@@ -210,11 +211,14 @@
       "range_ok": 0,
       "range_bad": 0,
       "ref_ambiguous": 0,
+      "shape_off": 0,
+      "index_ref": 10,
+      "ref_dup_key": 0,
       "multi_ok": 1,
       "multi_bad": 0,
       "qual_ok": 3,
       "qual_bad": 0,
-      "qual_unsourced": 0,
+      "qual_unsourced": 1,
       "quote_ok": 0,
       "quote_bad": 0,
       "bare_conclusion": 0,

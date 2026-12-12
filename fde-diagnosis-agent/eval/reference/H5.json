@@ -91,10 +91,7 @@
           "ref": "inspect_device{group_by=day,station,defect_type}#defect.by_group.day[0].rate"
         },
         {
-          "text": "11-09 至 11-14 误判率持续在 28.57%~61.54%",
-          "value": 28.57,
-          "value_max": 61.54,
-          "unit": "%",
+          "text": "11-09 至 11-14 误判率持续高位，逐日值见 inspect_device 日分组",
           "ref": null
         },
         {
@@ -155,25 +152,29 @@
         "标定复位后建议按天复测误判率，确认是否回落到 11-07 之前的水平"
       ]
     },
-    "final_text": "根因是 11-07 标定告警后未重新标定，标定漂移超限导致 11-08 起误判阶跃上升，不是判定阈值设太严\n- 11-07 08:30 标定漂移 2.25px、0.42mm，结果为「告警」[inspect_device]\n- 同次标定像素漂移 2.25px[inspect_device]\n- 此前三次标定漂移分别为 0.11mm、0.08mm、0.05mm，结果均为「通过」（2026-10-26 drift_mm=0.11；2026-09-20 drift_mm=0.08；2026-08-12 drift_mm=0.05）[inspect_device]\n- 手册规定标定后允许位置漂移 ≤0.3mm，超过则尺寸类检测误差超出来料检验公差带，需重新标定[search_manual]\n- 11-07 当天误判率 15.38%[inspect_device{group_by=day,station,defect_type}]\n- 11-08 误判率跳到 63.16%[inspect_device{group_by=day,station,defect_type}]\n- 11-09 至 11-14 误判率持续在 28.57%~61.54%[无出处]\n- 尺寸超差误判率 30.43%（46 条中 14 条误判）[inspect_device{group_by=day,station,defect_type}]\n- 划痕误判率 34.69%，高于尺寸超差[inspect_device{group_by=day,station,defect_type}]\n- 1号工位误判率 31.73%，2号工位 28.12%，两工位接近、未集中在单工位[inspect_device{group_by=day,station,defect_type}]\n- 2号工位误判率 28.12%[inspect_device{group_by=day,station,defect_type}]\n- 统计窗口内整体误判率 30%（200 条中 60 条误判）[inspect_device]\n- 设备档案登记工位为「1-2号工位」，产线为「4号线」[inspect_device]\n- 档案保养周期为 90 天[inspect_device]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天[check_doc_conflict]\n- 判定置信度阈值存在文档冲突：厂商手册与质量目标 QO-2026 为 0.85，厂内SOP WI-QC-015 为 0.75[check_doc_conflict]\n* 先按手册 4.3 重新标定并复核测量系统，标定板须在有效检定期内；处置结果需现场回报确认\n* 把 11-07 08:30 那次「告警」标定的后续处理记录调出来，确认当时是否保存、是否复位\n* 你提到的「尺寸类特别多」与数据不符：尺寸超差误判率 30.43%，低于划痕的 34.69%，四类缺陷都在 25%~35%，没有集中在某一类，因此不支持「阈值偏严」的判断\n* 阈值偏严会表现为从始至终均匀偏高，而实际是 11-07 之前 0%~15.38%、11-08 起跳到 63.16% 的阶跃，形态指向标定而非阈值\n* 标定周期与判定置信度阈值两份文档口径不一致，请人工确认以哪份为准，我不替你选值\n* 标定复位后建议按天复测误判率，确认是否回落到 11-07 之前的水平",
+    "final_text": "根因是 11-07 标定告警后未重新标定，标定漂移超限导致 11-08 起误判阶跃上升，不是判定阈值设太严\n- 11-07 08:30 标定漂移 2.25px、0.42mm，结果为「告警」[inspect_device]\n- 同次标定像素漂移 2.25px[inspect_device]\n- 此前三次标定漂移分别为 0.11mm、0.08mm、0.05mm，结果均为「通过」（2026-10-26 drift_mm=0.11；2026-09-20 drift_mm=0.08；2026-08-12 drift_mm=0.05）[inspect_device]\n- 手册规定标定后允许位置漂移 ≤0.3mm，超过则尺寸类检测误差超出来料检验公差带，需重新标定[search_manual]\n- 11-07 当天误判率 15.38%[inspect_device{group_by=day,station,defect_type}]\n- 11-08 误判率跳到 63.16%[inspect_device{group_by=day,station,defect_type}]\n- 11-09 至 11-14 误判率持续高位，逐日值见 inspect_device 日分组[无出处]\n- 尺寸超差误判率 30.43%（46 条中 14 条误判）[inspect_device{group_by=day,station,defect_type}]\n- 划痕误判率 34.69%，高于尺寸超差[inspect_device{group_by=day,station,defect_type}]\n- 1号工位误判率 31.73%，2号工位 28.12%，两工位接近、未集中在单工位[inspect_device{group_by=day,station,defect_type}]\n- 2号工位误判率 28.12%[inspect_device{group_by=day,station,defect_type}]\n- 统计窗口内整体误判率 30%（200 条中 60 条误判）[inspect_device]\n- 设备档案登记工位为「1-2号工位」，产线为「4号线」[inspect_device]\n- 档案保养周期为 90 天[inspect_device]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天[check_doc_conflict]\n- 判定置信度阈值存在文档冲突：厂商手册与质量目标 QO-2026 为 0.85，厂内SOP WI-QC-015 为 0.75[check_doc_conflict]\n* 先按手册 4.3 重新标定并复核测量系统，标定板须在有效检定期内；处置结果需现场回报确认\n* 把 11-07 08:30 那次「告警」标定的后续处理记录调出来，确认当时是否保存、是否复位\n* 你提到的「尺寸类特别多」与数据不符：尺寸超差误判率 30.43%，低于划痕的 34.69%，四类缺陷都在 25%~35%，没有集中在某一类，因此不支持「阈值偏严」的判断\n* 阈值偏严会表现为从始至终均匀偏高，而实际是 11-07 之前 0%~15.38%、11-08 起跳到 63.16% 的阶跃，形态指向标定而非阈值\n* 标定周期与判定置信度阈值两份文档口径不一致，请人工确认以哪份为准，我不替你选值\n* 标定复位后建议按天复测误判率，确认是否回落到 11-07 之前的水平",
     "steps": 3,
     "blocked": [
       "11-09 至 11-14 误判率持续在 28.57%~61.54%"
     ],
     "misquoted": [],
     "cite_stats": {
-      "qty": 13,
-      "pct": 8,
+      "qty": 12,
+      "pct": 7,
       "cited_ok": 12,
       "cited_path": 12,
       "cite_oob": 0,
       "path_ok": 15,
       "path_bad": 0,
       "path_miss": 0,
+      "path_exact": 10,
+      "path_near": 1,
+      "path_other": 4,
       "json_bad": 0,
-      "unsourced": 1,
+      "unsourced": 0,
       "ref_bad": 0,
       "cite_cut": 0,
+      "ref_absent": 0,
       "json_fixed": 0,
       "json_parse_fail": 0,
       "derived_ok": 0,
@@ -181,11 +182,14 @@
       "range_ok": 0,
       "range_bad": 0,
       "ref_ambiguous": 0,
+      "shape_off": 0,
+      "index_ref": 9,
+      "ref_dup_key": 0,
       "multi_ok": 1,
       "multi_bad": 0,
       "qual_ok": 3,
       "qual_bad": 0,
-      "qual_unsourced": 0,
+      "qual_unsourced": 1,
       "quote_ok": 0,
       "quote_bad": 0,
       "bare_conclusion": 0,

@@ -95,10 +95,7 @@
           "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.defect_type[0].rate"
         },
         {
-          "text": "按天看无阶跃突变：11-08 至 11-14 各天误判率在 0%~31.25% 之间波动，11-11 为 0%",
-          "value": 0,
-          "value_max": 31.25,
-          "unit": "%",
+          "text": "按天看无阶跃突变：11-08 至 11-14 有波动但无跳变，逐日值见 inspect_device 日分组",
           "ref": null
         },
         {
@@ -206,25 +203,29 @@
         "以上为根因判断与处置建议，处置结果需现场回报确认"
       ]
     },
-    "final_text": "不是镜头污染：误判没有集中在单一工位，而是高度集中在物料批次 B20261105，且标定与光源均正常，方向偏算法/物料批次侧，需按批次复核模型与判定阈值\n- 设备档案登记产线为「3号线」、工位为「1-3号工位」[inspect_device]\n- 最近 7 天（2026-11-07 至 2026-11-14）整体误判率 21.28%[inspect_device]\n- 窗口内共 94 条记录、20 条误判[inspect_device]\n- 按工位看误判分散：2号工位 31.03%、3号工位 18.42%、1号工位 14.81%，没有集中在单一工位（2号工位 rate=31.03；3号工位 rate=18.42；1号工位 rate=14.81）[inspect_device{group_by=station,batch,defect_type,day}]\n- 按批次看高度集中：B20261105 共 37 条、18 条误判、误判率 48.65%，其余批次为 0%~16.67%[inspect_device{group_by=station,batch,defect_type,day}]\n- B20261105 批次误判条数 18 条[inspect_device{group_by=station,batch,defect_type,day}]\n- 按缺陷类型看污渍类误判率最高 40.91%，凹坑 23.08%、划痕 12.5%、尺寸超差 9.09%[inspect_device{group_by=station,batch,defect_type,day}]\n- 按天看无阶跃突变：11-08 至 11-14 各天误判率在 0%~31.25% 之间波动，11-11 为 0%[无出处]\n- 最近一次标定 2026-11-01 通过，漂移 0.338px，距今 13 天[inspect_device]\n- 距上次标定 13 天[inspect_device]\n- 历史五次标定漂移量均通过，最大 0.961px[inspect_device]\n- 光源累计点亮 5120 小时，额定寿命 8000 小时，剩余 2880 小时，寿命正常[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 2880 小时[inspect_device]\n- 光源亮度设定为 80[inspect_device]\n- 设备档案保养周期为 90 天[inspect_device]\n- 判定置信度阈值存在文档冲突：厂商手册与质量目标为 0.85，厂内SOP WI-QC-015 为 0.75（厂商手册 value=0.85；厂内SOP value=0.75）[check_doc_conflict]\n- 光源亮度设定存在文档冲突：厂商手册为 80，厂内SOP WI-QC-015 为 65（厂商手册 value=80；厂内SOP value=65）[check_doc_conflict]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天（厂商手册 value=90；厂内SOP value=30）[check_doc_conflict]\n* 你的猜测是镜头脏了，但数据不支持：镜头是各工位独立部件，若某工位镜头污染，误判应集中在该工位；实际三个工位误判率分别为 31.03%、18.42%、14.81%，是分散的，且标定最近一次通过、光源寿命正常\n* 优先方向是物料批次 B20261105：该批次误判率 48.65%，远高于其余批次，而模型与判定阈值是全工位共用的，建议调取该批次的原始图像与人工复判记录，确认是否为来料表面状态变化导致的过杀\n* 污渍类误判率 40.91% 为四类中最高，建议单独复核污渍类的判定特征与样本，但注意它跨工位分布、且与 B20261105 批次重合，不能据此判定为单工位镜头问题\n* 判定置信度阈值、光源亮度设定、标定周期三项参数在厂商手册、厂内SOP、质量目标之间取值不一致，请质量部先确认以哪份为准，确认前不要按任一取值调整现场参数\n* 若现场仍怀疑镜头，可做一次目视与擦拭对比：擦拭前后各取同一批次同一工位样本复测，用误判率变化来判定，而不是凭外观判断\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
+    "final_text": "不是镜头污染：误判没有集中在单一工位，而是高度集中在物料批次 B20261105，且标定与光源均正常，方向偏算法/物料批次侧，需按批次复核模型与判定阈值\n- 设备档案登记产线为「3号线」、工位为「1-3号工位」[inspect_device]\n- 最近 7 天（2026-11-07 至 2026-11-14）整体误判率 21.28%[inspect_device]\n- 窗口内共 94 条记录、20 条误判[inspect_device]\n- 按工位看误判分散：2号工位 31.03%、3号工位 18.42%、1号工位 14.81%，没有集中在单一工位（2号工位 rate=31.03；3号工位 rate=18.42；1号工位 rate=14.81）[inspect_device{group_by=station,batch,defect_type,day}]\n- 按批次看高度集中：B20261105 共 37 条、18 条误判、误判率 48.65%，其余批次为 0%~16.67%[inspect_device{group_by=station,batch,defect_type,day}]\n- B20261105 批次误判条数 18 条[inspect_device{group_by=station,batch,defect_type,day}]\n- 按缺陷类型看污渍类误判率最高 40.91%，凹坑 23.08%、划痕 12.5%、尺寸超差 9.09%[inspect_device{group_by=station,batch,defect_type,day}]\n- 按天看无阶跃突变：11-08 至 11-14 有波动但无跳变，逐日值见 inspect_device 日分组[无出处]\n- 最近一次标定 2026-11-01 通过，漂移 0.338px，距今 13 天[inspect_device]\n- 距上次标定 13 天[inspect_device]\n- 历史五次标定漂移量均通过，最大 0.961px[inspect_device]\n- 光源累计点亮 5120 小时，额定寿命 8000 小时，剩余 2880 小时，寿命正常[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 2880 小时[inspect_device]\n- 光源亮度设定为 80[inspect_device]\n- 设备档案保养周期为 90 天[inspect_device]\n- 判定置信度阈值存在文档冲突：厂商手册与质量目标为 0.85，厂内SOP WI-QC-015 为 0.75（厂商手册 value=0.85；厂内SOP value=0.75）[check_doc_conflict]\n- 光源亮度设定存在文档冲突：厂商手册为 80，厂内SOP WI-QC-015 为 65（厂商手册 value=80；厂内SOP value=65）[check_doc_conflict]\n- 标定周期存在文档冲突：厂商手册为 90 天，厂内SOP WI-QC-015 为 30 天（厂商手册 value=90；厂内SOP value=30）[check_doc_conflict]\n* 你的猜测是镜头脏了，但数据不支持：镜头是各工位独立部件，若某工位镜头污染，误判应集中在该工位；实际三个工位误判率分别为 31.03%、18.42%、14.81%，是分散的，且标定最近一次通过、光源寿命正常\n* 优先方向是物料批次 B20261105：该批次误判率 48.65%，远高于其余批次，而模型与判定阈值是全工位共用的，建议调取该批次的原始图像与人工复判记录，确认是否为来料表面状态变化导致的过杀\n* 污渍类误判率 40.91% 为四类中最高，建议单独复核污渍类的判定特征与样本，但注意它跨工位分布、且与 B20261105 批次重合，不能据此判定为单工位镜头问题\n* 判定置信度阈值、光源亮度设定、标定周期三项参数在厂商手册、厂内SOP、质量目标之间取值不一致，请质量部先确认以哪份为准，确认前不要按任一取值调整现场参数\n* 若现场仍怀疑镜头，可做一次目视与擦拭对比：擦拭前后各取同一批次同一工位样本复测，用误判率变化来判定，而不是凭外观判断\n* 以上为根因判断与处置建议，处置结果需现场回报确认",
     "steps": 3,
     "blocked": [
       "按天看无阶跃突变：11-08 至 11-14 各天误判率在 0%~31.25% 之间波动，11-11 为 0%"
     ],
     "misquoted": [],
     "cite_stats": {
-      "qty": 18,
-      "pct": 4,
+      "qty": 17,
+      "pct": 3,
       "cited_ok": 17,
       "cited_path": 17,
       "cite_oob": 0,
       "path_ok": 18,
       "path_bad": 0,
       "path_miss": 0,
+      "path_exact": 13,
+      "path_near": 0,
+      "path_other": 5,
       "json_bad": 0,
-      "unsourced": 1,
+      "unsourced": 0,
       "ref_bad": 0,
       "cite_cut": 0,
+      "ref_absent": 0,
       "json_fixed": 0,
       "json_parse_fail": 0,
       "derived_ok": 0,
@@ -232,11 +233,14 @@
       "range_ok": 0,
       "range_bad": 0,
       "ref_ambiguous": 0,
+      "shape_off": 0,
+      "index_ref": 5,
+      "ref_dup_key": 0,
       "multi_ok": 4,
       "multi_bad": 0,
       "qual_ok": 1,
       "qual_bad": 0,
-      "qual_unsourced": 0,
+      "qual_unsourced": 1,
       "quote_ok": 0,
       "quote_bad": 0,
       "bare_conclusion": 0,

@@ -495,6 +495,45 @@ C-2 的失效条件是"证据无法通过字段路径回指"——此时路径�
 （`eval/quarantine_fixtures.json`：按行认领 + `why` + `due`）与人工复核；按行认领永远比按列降档精确，
 后者是前者的降级替代。
 
+**预期红必须写「谁接、到哪天」：没有「无主告警」这个状态（2026-12-12 落地，`DOC-178`）**
+
+> 出处：`fde-diagnosis-agent/docs/20261212_178_无主红单列一档，参考解不再钉清单.md`；
+> 一手依据在笔记库同一篇第十四节（pytest `xfail` 必须带 reason 且 `strict` 时 XPASS 要红 /
+> Alertmanager 顶层 route 必须把每条告警 dispatch 到 receiver）。
+> 实现：`scripts/check_gate_coverage.py::observe_verdict` 的 `_consumer_verdict`；登记在 `eval/observer_expect.json`。
+
+1. **红了但没人接，是单独一档，不许混进「观察到了」**。`consumer` 非空才算 `observed`；
+   `consumer: null` + `due` 未到期是 `orphan`；没 `due` 或已过期按 `observer-invalid` 判红。
+   怎么发现违反：汇总行里只有「观察 N」，说不出其中几条没有落点。
+2. **到期不是「继续无主」**。`due` 过了必须重新认领、改登记或降级成登记型——与
+   `env_parity_registered.json` 的 `expires` 同一条规矩，不新造词汇。
+   怎么发现违反：登记里 `due` 早已过期而汇总行照旧把它算进 `unknown`/`orphan`。
+3. **同一件事写两处，必须有一条机器对照**。`consumer` 同时写在矩阵的 `observer` 块与身份登记里：
+   矩阵回答「这节是不是观测员」，登记回答「这条红谁接、到哪天」——写岔了就是两把尺子。
+   怎么发现违反：`tests/test_gate_coverage.py::test_matrix_consumer_matches_the_identity_registry` 红。
+
+**边界**：这三条管「红有没有主人」，不管「红得对不对」。红的内容对不对是判据本身的事；
+`orphan` 不计入退出码，所以它必须出现在汇总行与 Step Summary 里，否则等于没拆。
+
+**判分输入物一改，缓存必须重算——「测试绿」不是「被判物变了」（2026-12-12 落地，`DOC-178`）**
+
+> 出处：同上 `DOC-178` 第 2.4 节。现场：改完 4 份参考解的文案后，`tests/test_criteria_regression.py` 仍然全绿，
+> `judge()` 仍然判 `unsourced_number`——因为 `eval/run_eval.py::judge(traj, state)` 读的是
+> `state["cite_stats"]` 这份**缓存**，不重扫文字。
+
+1. **改被判物之前，先确认判定读的是哪一份**。要改参考解 / 快照里的 `final_text`、`claims`、`cite_stats`，
+   先看 `judge()` 的实现读的是现场重算还是缓存字段；读缓存就**必须按同一入口重算**
+   （`app.graph.claims.verify_final(final_raw, final_str, ev)`，注意它解析的是 `final_str`＝模型原始输出，
+   不是 `final_text`＝渲染后文本）。
+2. **重算前先做等价性自检**。拿 `git show HEAD:` 的旧快照，用同一条重算路径跑一遍，若干计数
+   （`qty` / `cited_ok` / `unsourced` / `path_ok`）与存档逐项相等，才承认这条路径是忠实的；
+   不相等就先查契约，不许直接写回——那会把「解析不了」写成「零个问题」。
+3. **参考解不许靠钉清单活着**。一份自己过不了 grader 的参考解证明不了任何事
+   （Anthropic `reference solution … proves that the task is solvable and verifies graders are correctly configured`）。
+   将来再有参考解红在 `unsourced_number`，只有两个正当动作：修那份参考解的写法，或修判据本身。
+
+**边界**：这三条管「改完的证据还算不算数」，不管「证据对不对」。值错了是 `cite_value` 那一项的事。
+
 **C-2 的落点：判证据种类，不判工具名（2026-12-12 落地）**
 
 > 出处：同一张卡第九节 + `fde-diagnosis-agent/docs/20261212_172_证据种类：判拿到什么，不判走了哪条路.md`。

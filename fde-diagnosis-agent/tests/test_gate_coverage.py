@@ -150,7 +150,12 @@ class ObserverTest(unittest.TestCase):
     def setUp(self):
         self.obs = {"requires": [], "kind": "observer",
                     "observer": {"expect": "red", "consumer": "x", "why": "w"}}
-        self.entry = {"ids": ["4"]}
+        # 登记的形状与 `eval/observer_expect.json` 一致：ids + consumer + due。
+        # consumer 是"谁接这条红"，due 是"接到哪天"——两个字段缺一个，下面那些
+        # 「红了但不是观察」的分支就无从判起。
+        self.entry = {"ids": ["4"],
+                      "consumer": "app/ds/issues.py#演示出口",
+                      "due": "2099-12-31"}
 
     def test_red_means_the_observer_is_working(self):
         v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4"])
@@ -209,6 +214,67 @@ class ObserverTest(unittest.TestCase):
         self.assertEqual(v, "observer-invalid")
         self.assertIn("多出来 1 条", why)
         self.assertIn("少掉 1 条", why)
+
+    def test_a_red_nobody_owns_is_its_own_bucket(self):
+        """红对了、条目对上了，但 consumer 是 null：它叫无主红，不叫"观察到了"。
+
+        混进 observed 的后果是页面上「观察 N」看不出哪几条根本没人接
+        （2026-12-12 实况：6 条观测员里 3 条 consumer 是 null）。
+        """
+        entry = {"ids": ["4"], "consumer": None, "due": "2099-12-31"}
+        v, why = cgc.observe_verdict("red", self.obs, entry, ["4"])
+        self.assertEqual(v, "orphan")
+        self.assertIn("2099-12-31", why, "无主红必须把到期日说出来，否则没人知道什么时候该催")
+
+    def test_an_expired_claim_goes_back_to_red(self):
+        """到期不是"继续无主"：到期就是提醒必须重新认领，否则这条豁免等于永久。"""
+        entry = {"ids": ["4"], "consumer": None, "due": "2020-01-01"}
+        v, why = cgc.observe_verdict("red", self.obs, entry, ["4"],
+                                     today=dt.date(2026, 12, 12))
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("已到期", why)
+
+    def test_an_unowned_red_without_a_due_date_is_not_a_state(self):
+        entry = {"ids": ["4"], "consumer": None}
+        v, why = cgc.observe_verdict("red", self.obs, entry, ["4"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("没有到期日", why)
+
+    def test_a_broken_due_date_is_not_read_as_no_deadline(self):
+        """读不懂的到期日按写坏了判，不许当成"还没到期"。"""
+        entry = {"ids": ["4"], "consumer": None, "due": "2027/03/31"}
+        v, why = cgc.observe_verdict("red", self.obs, entry, ["4"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("ISO", why)
+
+    def test_orphan_is_printed_but_does_not_turn_the_round_red(self):
+        """无主红不是"判据出事"，所以不改退出码；但它必须出现在那一行计数里。"""
+        entry = {"ids": ["4"], "consumer": None, "due": "2099-12-31"}
+        matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
+        from unittest.mock import patch
+        with patch.object(cgc, "load_matrix", return_value=matrix), \
+                patch.object(cgc, "load_expect", return_value={"obs": entry}), \
+                patch.object(cgc, "run_section", return_value=(1, {"red_ids": ["4"]})):
+            rep = cgc.build_report(matrix, None, False)
+            self.assertEqual(cgc.main([]), 0)
+        self.assertEqual(rep["sections"]["g.obs"]["verdict"], "orphan")
+        self.assertIn("无主 1 节", cgc.render(rep))
+        self.assertIn("无主 1", cgc.render_summary(rep))
+
+    def test_matrix_consumer_matches_the_identity_registry(self):
+        """consumer 写在两处（矩阵的 observer 块、身份登记的条目），必须一致。
+
+        两处都写是为了两件事能分开查：矩阵回答"这节是不是观测员"，
+        登记回答"这条红谁接、接到哪天"。写岔了就有两把尺子——所以这里对账。
+        """
+        matrix = cgc.load_matrix()
+        exp = cgc.load_expect()
+        for gate, name, spec in cgc.sections_of(matrix):
+            if not cgc.is_observer(spec):
+                continue
+            with self.subTest(section=f"{gate}.{name}"):
+                self.assertEqual(spec["observer"].get("consumer"), exp[name].get("consumer"),
+                                 "矩阵与身份登记对同一条红的承接人说法不一致")
 
     def test_guard_is_not_an_observer(self):
         self.assertFalse(cgc.is_observer({"requires": []}))

@@ -51,7 +51,7 @@
      "kind": "observer",
      "observer": {
       "expect": "red",
-      "consumer": "app/ds/issues.py#defect_fields",
+      "consumer": "app/ds/issues.py#defect_fields（客户问题单出口）",
       "why": "5 行脏值（rec_id 4/5/6/8/10）是 007_biz_seed.sql 逐字照抄 defect_records.csv 的，为 T6 同一事实走库与走 CSV 逐行对账而留。issues.py sort_no=20 把它报给质量工程师，所以这里红了才是产出。"
      }
     },
@@ -91,7 +91,7 @@
      "kind": "observer",
      "observer": {
       "expect": "red",
-      "consumer": "app/ds/issues.py#alarm_ack",
+      "consumer": "app/ds/issues.py#alarm_ack（客户问题单出口）",
       "why": "120 行里 40 行未闭环，是 007_biz_seed.sql 的 CASE WHEN i % 3 = 0 THEN NULL 逐行算出来的，不是脏也不是注入残留。issues.py sort_no=25 把它报给值班人。"
      }
     },

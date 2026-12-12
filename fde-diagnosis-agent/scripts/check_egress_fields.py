@@ -65,6 +65,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.ds import runlog  # noqa: E402
 DEFAULT_ALLOW = ROOT / "egress_allowlist.json"
 EVAL_DIR = ROOT / "eval"
 
@@ -212,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strict-missing", action="store_true", help="加判据 5（防死名单）")
     ap.add_argument(
         "--dsn",
-        default="postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
+        default=runlog.RO_DSN,
     )
     args = ap.parse_args(argv)
 

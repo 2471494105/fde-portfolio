@@ -57,6 +57,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.ds import runlog  # noqa: E402
 from app.ds.coverage import (  # noqa: E402
     EXTERNAL_SCHEDULED_CHECK_IDS,
     EXTERNAL_SCHEDULED_REASONS,
@@ -66,7 +67,7 @@ from app.ds.coverage import (  # noqa: E402
     UNMANNED_REASONS,
 )
 
-DEFAULT_DSN = "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client"
+DEFAULT_DSN = runlog.RO_DSN
 
 # 理由的字符下限。20 是「一句话说清为什么」的下限：低于这个数的理由通常
 # 只是把 id 换个说法（「不排班」「暂不接」），等于没写。

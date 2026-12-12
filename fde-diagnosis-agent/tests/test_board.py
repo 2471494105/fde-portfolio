@@ -681,6 +681,84 @@ class NotJudgedUnitsTest(unittest.TestCase):
         self.assertEqual(t["notes_other"], 0)
 
 
+class UnreadableShapesTest(unittest.TestCase):
+    """B-1/B-2/B-3：读不懂的形状必须和目标值分开，而不是被读成同一个 0。
+
+    上一批（A-3）只把**分桶**做严了：`_why_map` 丢掉脏值。同一层的数字字段还是裸
+    `int(d.get(...) or 0)`——探针实测三种输入三种结果：
+    `[1]` → TypeError（整页 500）、`"abc"` → ValueError（整页 500）、
+    `"3"` → 3（悄悄当整数）、`3.7` → 3（截断）、`True` → 1（当一）。
+    依据（JSON Schema Validation §6.1.1）：“… or `integer` which matches any number
+    with a zero fractional part.”——`"3"` 不是 number，`3.7` 不是 integer。
+    """
+
+    def test_number_shapes_never_raise(self):
+        for bad in ([1], "abc", "3", 3.7, True, -1, {}, {"a": "b"}):
+            with self.subTest(bad=repr(bad)):
+                r = row("source_values", "skipped",
+                        details={"not_judged": 1,
+                                 "not_judged_items_total": bad,
+                                 "not_judged_why_conflict_total": bad,
+                                 "judged": bad, "considered": bad})
+                v = board.check_view(r, now=NOW)      # 不许抛
+                self.assertIsInstance(v["not_judged_items_total"], int)
+
+    def test_bad_shape_is_counted_not_hidden(self):
+        """`"3"` 与 `3.7` 与 `[1]` 都读不懂——必须记成 `unreadable_fields`，显示 0。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 1, "not_judged_items_total": "3"})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged_items_total"], 0)
+        self.assertEqual(v["unreadable_fields"], 1)
+        t = board.summarize([r], now=NOW)["totals"]
+        self.assertEqual(t["unreadable_fields"], 1)
+
+    def test_clean_row_has_zero_unreadable(self):
+        """分清「读不懂」与「没写」：正常行不许恒带告警。"""
+        r = row("source_values", "ok",
+                details={"not_judged": 0, "judged": 5, "considered": 5})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["unreadable_fields"], 0)
+        self.assertEqual(v["not_judged_why_dirty"], 0)
+
+    def test_integral_float_is_readable(self):
+        """`3.0` 有零小数部分，读成 3 不算读错（JSON Schema 的 `integer` 口径）。"""
+        r = row("source_values", "skipped", details={"not_judged": 3.0})
+        self.assertEqual(board.check_view(r, now=NOW)["not_judged"], 3)
+
+    def test_dirty_bucket_is_not_unrecorded(self):
+        """B-3：写了但写坏的分桶，不能和「写侧压根没写」长得一样。
+
+        老行为：`{"column_nullable": "1"}` 被丢掉 → `not_judged_unrecorded` 里多 1 格，
+        页面只说「原因未记」。现在另给 `not_judged_why_dirty`，两条信号分开。
+        """
+        r = row("source_values", "skipped",
+                details={"not_judged": 2,
+                         "not_judged_by_why": {"column_nullable": "1",
+                                               "temporal_unregistered": 1}})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged_by_why"], {"temporal_unregistered": 1})
+        self.assertEqual(v["not_judged_why_dirty"], 1)
+        self.assertEqual(v["not_judged_unrecorded"], 1)
+        t = board.summarize([r], now=NOW)["totals"]
+        self.assertEqual(t["not_judged_why_dirty"], 1)
+
+    def test_whole_field_of_wrong_type_counts_as_one_dirty(self):
+        """整个字段不是 object（list/str）：算一次「读不懂」，不是按字符数。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 1, "not_judged_by_why": ["a", "b"]})
+        self.assertEqual(board.check_view(r, now=NOW)["not_judged_why_dirty"], 1)
+
+    def test_page_shows_the_unreadable_count(self):
+        """屏幕上必须有字：读侧算出来了、页面不显示，等于没修。"""
+        from pathlib import Path
+        html = (Path(__file__).resolve().parents[1]
+                / "app" / "web" / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("字段读不懂", html)
+        self.assertIn("桶值形状不对", html)
+        self.assertIn("unreadable_fields", html)
+
+
 class BoardDefaultsToReadOnlyTest(unittest.TestCase):
     """A-10：展示层默认连接不许是超级用户。
 

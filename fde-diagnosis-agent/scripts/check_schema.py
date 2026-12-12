@@ -1341,10 +1341,7 @@ def main_source_values(argv: list) -> int:
 
 CHECK_ID_ref_integrity = "ref_integrity"
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_ref_integrity = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_ref_integrity = runlog.RO_DSN
 
 # 为什么业务区不建外键，只在这里比对
 # ------------------------------------
@@ -1542,10 +1539,7 @@ def main_ref_integrity(argv: list[str]) -> int:
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_defect_fields = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_defect_fields = runlog.RO_DSN
 SPEC_PATH = ROOT / "data" / "mapping" / "field_rules.json"
 
 
@@ -1744,10 +1738,7 @@ id 重复、16 行变了——契约坏了，下游再对也没意义。
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_station_contract = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_station_contract = runlog.RO_DSN
 
 
 def load_tables(registry: dict, dsn: str = CLIENT_DSN_station_contract) -> tuple[dict[str, list[dict]], list[dict]]:
@@ -2008,10 +1999,7 @@ B 的观测面默认是 `fde_rag.work_orders`（本家库）；换客户时用 `
 
 DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_status_policy = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_status_policy = runlog.RO_DSN
 SCHEMA = ROOT / "data" / "schema.sql"
 
 
@@ -2356,10 +2344,7 @@ DOC-60 记过的「同一条规则写四遍」——两套口径各自走，页�
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_freshness = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_freshness = runlog.RO_DSN
 MAP_PATH = ROOT / "data" / "mapping" / "freshness_map.json"
 CHECK_ID_freshness = "freshness"
 
@@ -2535,10 +2520,7 @@ def main_freshness(argv: list[str]) -> int:
 
 
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
-CLIENT_DSN_alarm_ack = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+CLIENT_DSN_alarm_ack = runlog.RO_DSN
 DEFAULT_TABLE = "biz_alarm"
 COLS = ["alarm_id", "equip_no", "raised_at", "code", "level", "acked_by", "cleared_at"]
 
@@ -4327,10 +4309,7 @@ TIME_ALIGNMENT_PATH = ROOT / "data" / "mapping" / "time_alignment.json"
 
 # 判据只读：fde_client 走 ro_reader（与多数节同口径）；fde_rag 没有只读账号，
 # 沿用本节族既有做法（device_station / device_projection 都直连 postgres）。
-DSN_TIME_CLIENT = os.getenv(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+DSN_TIME_CLIENT = runlog.RO_DSN
 DSN_TIME_RAG = "postgresql://postgres:postgres@localhost:5432/fde_rag"
 DSN_BY_KIND = {"fde_client": DSN_TIME_CLIENT, "fde_rag": DSN_TIME_RAG}
 

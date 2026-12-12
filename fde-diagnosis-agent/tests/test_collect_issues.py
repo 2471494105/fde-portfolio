@@ -282,5 +282,59 @@ class FromValuesNotJudgedItems(unittest.TestCase):
         self.assertEqual((row["details"]["judged"], row["details"]["considered"]), (201, 202))
 
 
+class FromValuesShapeHonesty(unittest.TestCase):
+    """B-1（写侧）/B-2：计数只认整数；冲突按**格**数，不按条目数。
+
+    写侧也在做 `int(...)` 强转：`"3"` 被悄悄当 3，`[1]` 把整个 collect 作业打崩，
+    而崩点在写台账之前——上一条 run 就成了「最新的自己」。读不懂要给 0 并记一笔。
+    """
+
+    def test_conflict_total_counts_cells_not_entries(self):
+        """B-2：一格叠三个码时会产生两条记录，但「同格异码」的单位是格。"""
+        row = collect_issues.from_values(_payload([
+            {"column": "captured_at", "check": "future", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+            {"column": "captured_at", "check": "future", "severity": "yellow",
+             "reason": "not_judged", "why": "tz_unstated"},
+            {"column": "captured_at", "check": "future", "severity": "yellow",
+             "reason": "not_judged", "why": "empty_run"},
+        ]))
+        d = row["details"]
+        self.assertEqual(len(d["not_judged_why_conflict"]), 2)   # 两个「第二个码」
+        self.assertEqual(d["not_judged_why_conflict_total"], 1)  # 但只有一格
+
+    def test_two_cells_conflict_counts_two(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "a", "check": "c", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+            {"column": "a", "check": "c", "severity": "yellow",
+             "reason": "not_judged", "why": "tz_unstated"},
+            {"column": "b", "check": "c", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+            {"column": "b", "check": "c", "severity": "yellow",
+             "reason": "not_judged", "why": "empty_run"},
+        ]))
+        self.assertEqual(row["details"]["not_judged_why_conflict_total"], 2)
+
+    def test_bad_coverage_shapes_do_not_crash_and_are_counted(self):
+        """`[1]` / `"abc"` 不许把作业打崩；`"3"` / `3.7` 不许被悄悄读成 3。"""
+        for bad in ([1], "abc", "3", 3.7, True):
+            with self.subTest(bad=repr(bad)):
+                row = collect_issues.from_values(_payload(
+                    [], coverage=[{"column": "x", "check": "range",
+                                   "checked": bad, "considered": bad}]))
+                d = row["details"]
+                self.assertIsInstance(d["judged"], int)
+                self.assertEqual(d["judged"], 0)          # 读不懂就是 0
+                self.assertEqual(d["coverage_unreadable"], 1)
+
+    def test_good_coverage_is_not_flagged(self):
+        row = collect_issues.from_values(_payload(
+            [], coverage=[{"column": "x", "check": "range",
+                           "checked": 3, "considered": 4}]))
+        self.assertEqual(row["details"]["coverage_unreadable"], 0)
+        self.assertEqual(row["details"]["judged"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

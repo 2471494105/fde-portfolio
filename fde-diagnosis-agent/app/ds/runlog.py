@@ -39,8 +39,37 @@ WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", "postgresql://postgres:postgres@loca
 # 超级用户）；② 只读账号没有某张表的 SELECT → 报 `permission denied`，补授权而不是换账号；
 # ③ 走的是 `pg_read_all_data` 角色而不是逐表 GRANT 时，新增表会自动可读——这不是漏洞，
 # 但若将来要「某张表不许给展示层」，必须改成逐表授权。
-RO_DSN = os.getenv("FDE_CLIENT_RO_DSN",
-                   "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client")
+# 口令不许进源码（2026-12-12，B-4）：这个仓是 PUBLIC，原来的默认值里硬编码了
+# `ro_reader:<口令>`——等于把口令写进公开 Git 历史，改代码也撤不回来。
+# 依据（The Twelve-Factor App, III. Config）：“Apps sometimes store config as constants
+# in the code. This is a violation of twelve-factor, which requires **strict separation
+# of config from code**.” 同节给的判据更直接：“A litmus test for whether an app has all
+# config correctly factored out of the code is whether the codebase could be made open
+# source at any moment, without compromising any credentials.”——本仓就是 open source，
+# 所以这条不是风格问题，是判据本身。
+#
+# 取值顺序：环境变量 `FDE_CLIENT_RO_DSN` → 本机私密文件 `<repo>/data/raw_secrets/ro_dsn.txt`
+# （整文件一行，已 gitignore）→ 不含口令的 `ro_reader@localhost` 兜底（连不上就报错，
+# 不静默降级回超级用户）。
+# 失效条件：① 换了机器却没有 `data/raw_secrets/ro_dsn.txt` 也没设环境变量 → 页面连不上，
+# 报 `password authentication failed`，那是**正确行为**（说明配置没到位，不是代码坏了）；
+# ② 已有公开历史里的旧口令必须在库侧轮换（本文件只能保证「以后不再写进去」，撤不回历史）。
+_SECRET_RO = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), "data", "raw_secrets", "ro_dsn.txt")
+
+
+def _read_secret(path: str) -> str:
+    """读一行私密配置；读不到返回空串（**不抛**：文件不存在是常见部署形态）。"""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+RO_DSN = (os.getenv("FDE_CLIENT_RO_DSN")
+          or _read_secret(_SECRET_RO)
+          or "postgresql://ro_reader@localhost:5432/fde_client")
 
 # 台账的五态（2026-12-12 加第五态，K-14）。
 #   ok      这一轮判过，没发现越界

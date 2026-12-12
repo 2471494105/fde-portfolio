@@ -105,6 +105,27 @@ def from_contract(payload: dict) -> dict:
     }
 
 
+def _as_count(v) -> tuple[int, bool]:
+    """`(数, 读懂了没)`——coverage 里的计数只认整数，不 `int()` 强转（B-1 写侧）。
+
+    依据（JSON Schema Validation draft 2020-12 §6.1.1）：“String values MUST be one
+    of the six primitive types (`null`, `boolean`, `object`, `array`, `number`, or
+    `string`), or `integer` which matches any number with a zero fractional part.”
+    ——`"3"` 是 string 不是 number，`3.7` 不是 integer；`int("3")` 能用但那是读错，
+    `int(3.7)` 更是把 3.7 悄悄变成 3。读不懂就返回 `(0, False)`，让调用方把
+    「读不懂」数出来，而不是让整个作业崩在写台账之前。
+    """
+    if v is None:
+        return 0, True
+    if isinstance(v, bool):
+        return 0, False
+    if isinstance(v, int):
+        return (v, True) if v >= 0 else (0, False)
+    if isinstance(v, float):
+        return (int(v), True) if v.is_integer() and v >= 0 else (0, False)
+    return 0, False
+
+
 def _nj_items(nj_why: dict[str, str]) -> list[str]:
     """`{键: 码}` → `["键=码", …]`，按 `red_items.CAP` 截断（A-7）。
 
@@ -142,6 +163,7 @@ def from_values(payload: dict) -> dict:
     base: dict | None = None   # 这一次有没有「过去的自己」
     judged = 0                 # 真正比过的值合计（跨表、跨列）
     considered = 0             # 分母合计（判过的 + 按原因跳过的）
+    cov_bad = 0                # coverage 里读不懂的格数（B-1 写侧）：见 `_as_count`
     counts = {"red": 0, "yellow": 0, "breaking": 0}
     for t in payload.get("tables") or []:
         table = t.get("table") or t.get("name") or "?"
@@ -181,8 +203,15 @@ def from_values(payload: dict) -> dict:
             ids.append(f"{table}:{f.get('column')}")
             item_keys.append(f"{table}:{f.get('column')}:{f.get('check')}")
         for c in t.get("coverage") or []:
-            judged += int(c.get("checked") or 0)
-            considered += int(c.get("considered") or 0)
+            # B-1 的写侧同犯：原来 `int(c.get("checked") or 0)`——`"3"` 被悄悄当 3，
+            # `[1]` / `"abc"` 直接把整个 collect 作业打崩，而且崩在写台账之前，
+            # 上一条 run 就成了「最新的自己」。读不懂就给 0 并记一笔，见 `cov_bad`。
+            _chk, _ok1 = _as_count(c.get("checked"))
+            _cns, _ok2 = _as_count(c.get("considered"))
+            if not (_ok1 and _ok2):
+                cov_bad += 1
+            judged += _chk
+            considered += _cns
             if c.get("checked") != c.get("considered"):
                 thin.append({"table": table, "column": c.get("column"),
                              "check": c.get("check"), "checked": c.get("checked"),
@@ -262,10 +291,19 @@ def from_values(payload: dict) -> dict:
             "not_judged_items_truncated": len(nj_why) > dsred.CAP,
             # 同格异码（A-4）：一格同时给出两个原因时的第二个码。分桶只放第一个
             # （一格一码），冲突单独留账——「静默吞掉」与「报出来但只当提醒」是两回事。
-            "not_judged_why_conflict": sorted(nj_conflict)[:dsred.CAP],
-            "not_judged_why_conflict_total": len(nj_conflict),
+            "not_judged_why_conflict": sorted(set(nj_conflict))[:dsred.CAP],
+            # 单位（B-2，2026-12-12）：标签是「同格异码 N 格」，所以这里数**格**。
+            # 原来写 `len(nj_conflict)` 数的是记录条数：一格出现三个码会追加两条
+            # （`k=a|b`、`k=a|c`），同一个单位被数成条目数——A-1 同型错。
+            # 去重按「等号前那段」（格子键），不按整条字符串，否则两条仍然算两格。
+            # 代价（失效条件）：同格叠了几个码从此看不出来；真要那一位得另加字段，
+            # 不许再让一个字段兼两义。
+            "not_judged_why_conflict_total": len({x.split("=", 1)[0] for x in nj_conflict}),
             "judged": judged,
             "considered": considered,
+            # 读不懂的 coverage 格数（B-1 写侧）：与读侧 `unreadable_fields` 同一个
+            # 意思——「0」是读了没有，「N」是没读出来。两者不许合并成一个数。
+            "coverage_unreadable": cov_bad,
             "coverage": thin,
             "baseline": base,
             # 逐项身份（K-20）：一项 = 一个越界格子 `表:列:判据`。

@@ -121,6 +121,38 @@ def _details(row: dict) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _count2(v) -> tuple[int, bool]:
+    """`_count` 的完整版：返回 `(数, 这个形状读懂了没)`。
+
+    为什么要多一位（2026-12-12 审出来，B-1/B-3）：读侧的容错把「读不懂」和「真是 0」
+    变成同一个数——`not_judged: "3"` 静默变 0，`items_total: [1]` 直接 500，
+    `3.7` 被截成 3。三种错长得不一样，页面上却要么全一样、要么整页崩。
+    依据（JSON Schema Validation §6.1.1）：“String values MUST be one of the six
+    primitive types (`null`, `boolean`, `object`, `array`, `number`, or `string`),
+    or `integer` which matches any number with a zero fractional part.”——
+    `"3"` 不是 number，`3.7` 不是 integer，把它们「读成」3 是读错，不是宽容。
+
+    缺省（`None`）算读懂：没写这个字段就是 0，这条由调用方另行区分（A-8 的分母）。
+    """
+    if v is None:
+        return 0, True
+    if isinstance(v, bool):
+        return 0, False                      # bool 是 int 的子类，但「是/否」不是计数
+    if isinstance(v, int):
+        return (v, True) if v >= 0 else (0, False)
+    if isinstance(v, float):
+        return (int(v), True) if v.is_integer() and v >= 0 else (0, False)
+    if isinstance(v, (list, tuple, set)):
+        return len(v), True
+    if isinstance(v, dict):
+        vals = list(v.values())
+        if vals and all(isinstance(x, int) and not isinstance(x, bool) and x >= 0
+                        for x in vals):
+            return sum(vals), True         # 直方图：合计
+        return len(v), True                # 清单：条数（退路）
+    return 0, False                        # 字符串等：不猜
+
+
 def _count(v) -> int:
     """台账里的「计数」有几种写法，全都要认——差别不是风格，是同一件事的两份副本。
 
@@ -129,29 +161,9 @@ def _count(v) -> int:
     一个「没判 0」的假绿，正好是这一层要防的形状。早期测试行用的是 list，
     所以单测一直是绿的：两边各自自洽，合起来错。
 
-    `bool` 是 `int` 的子类，先挡掉（`True` 不该被数成 1）。
-
-    2026-12-12 补（A-5）：`dict` 不再无条件取键数。两种 dict 意思不同——
-    分桶 `{"列可空": 1, "时区没登记": 1}` 是**直方图**（合计 2 格），而
-    `{"键": True}` 这种是**清单**（2 条）。判据：值全是非负 int 就按直方图求和，
-    否则按键数。判不出来时按键数，并在 docstring 里写清这是退路。
-    依据（k8s api-conventions §Lists）：“Lists of objects … must not be used where a
-    map keyed by name is needed”——两种形状在 API 里就是两件事，读侧不许用一句
-    `len()` 把「几个桶」和「几条」混成一个数。
+    只取数的那一半；「读没读懂」在 `_count2`。谁需要把读不懂说出来，就用 `_count2`。
     """
-    if isinstance(v, bool):
-        return 0
-    if isinstance(v, int):
-        return max(0, v)
-    if isinstance(v, dict):
-        vals = list(v.values())
-        if vals and all(isinstance(x, int) and not isinstance(x, bool) and x >= 0
-                        for x in vals):
-            return sum(vals)          # 直方图：合计
-        return len(v)                 # 清单：条数（退路）
-    if isinstance(v, (list, tuple, set)):
-        return len(v)
-    return 0
+    return _count2(v)[0]
 
 
 def _age_hours(stamp, now: datetime) -> float | None:
@@ -221,34 +233,35 @@ def red_state(row: dict, prev: dict | None) -> dict:
     }
 
 
-def _why_map(v) -> dict:
-    """原因码分桶的**唯一**入口（2026-12-12，A-3）。
+def _why_parse(v) -> tuple[dict, int]:
+    """`(有效分桶, 被丢掉的条目数)`——A-3 + B-3。
 
-    为什么要有它：老代码写 `dict(d.get("not_judged_by_why") or {})`——值若是 list
-    或 str，`dict()` 直接抛 `ValueError`，整个 `/api/data-health` 500；`summarize`
-    里那句 `(c.get(...) or {}).get(k, 0)` 遇到 list 则 `AttributeError`。
-    一个写侧从来没写过的形状，能把整页打死，而错误现场是一句 `dict() takes ...`。
-
-    依据（PostgreSQL 9.17 `jsonb_typeof`）：“Returns the type of the top-level JSON
-    value as a text string. Possible types are `object`, `array`, `string`, `number`,
-    `boolean`, and `null`.”——JSONB 顶层有六种类型，读侧假设「一定是 object」就是把
-    六种当一种；归一成「不是 object 就按空桶」，并让调用方用 `not_judged_unrecorded`
-    把差额说出来，而不是静默吞掉。
+    为什么把「丢了几条」也交出去：上一版只返回 dict，脏桶值（`{"列可空": "1"}`、
+    `{7: 1}`、`{"列可空": -1}`）被静默丢掉，然后**表现成 `not_judged_unrecorded`**——
+    和「写侧压根没写分桶」长得一模一样。于是「有人写了但写坏了」永远查不出来。
+    k8s 的 Condition 把 `Reason`（必填）与 `Message`（人话）分开，正是为了让
+    「没给理由」与「理由写坏了」不是同一句话。
 
     口径：只收 `{非空字符串: 非负整数}`；`True` 是 int 的子类，挡掉。
     失效条件：若哪天真的需要「桶里带样本键」，值是 dict 时就该换结构，
     不许在这个函数里猜——它会静默把 dict 当 0，页面显示「原因未记」。
     """
     if not isinstance(v, dict):
-        return {}
+        # 整个字段不是 object：算「一条都没读出来」。空 dict 与缺省不在此列。
+        return {}, (0 if v is None else 1)
     out = {}
+    dropped = 0
     for k, n in v.items():
-        if not isinstance(k, str) or not k:
-            continue
-        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
-            continue
-        out[k] = n
-    return out
+        if isinstance(k, str) and k and isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+            out[k] = n
+        else:
+            dropped += 1
+    return out, dropped
+
+
+def _why_map(v) -> dict:
+    """只要分桶的那一半。给「上一行」用——上一行的脏值不该影响这一行的形状判断。"""
+    return _why_parse(v)[0]
 
 
 def _why_state(cur: dict, prev: dict) -> dict:
@@ -300,8 +313,16 @@ def check_view(row: dict, now: datetime | None = None,
     # 没判的两个数必须分开算（A-1 的读侧根因）：`not_judged` 是**格子数**，
     # `by_status.skipped` 是**判据条数**。老页面把后者贴在「没判」上、把前者塞进
     # 括号，于是出现「没判 0（列可空 1 / 没登记事件列 2）」——一个主语配两个单位。
-    _nj = _count(d.get("not_judged"))
-    _why = _why_map(d.get("not_judged_by_why"))
+    _nj, _nj_ok = _count2(d.get("not_judged"))
+    # 分桶的两个出口分开：`_why` 是能用的那部分，`_why_dirty` 是「写了但写坏了」的条目数。
+    _why, _why_dirty = _why_parse(d.get("not_judged_by_why"))
+    # 数字字段一律过 `_count2`：读不懂给 0，但**记一笔**（B-1）。裸 `int()` 会在
+    # `[1]` 上抛 TypeError、"abc" 上抛 ValueError，整页 500；而 `"3"` 又被它悄悄当 3。
+    _items_total, _it_ok = _count2(d.get("not_judged_items_total"))
+    _conf_total, _cf_ok = _count2(d.get("not_judged_why_conflict_total"))
+    _judged, _j_ok = _count2(d.get("judged"))
+    _considered, _c_ok = _count2(d.get("considered"))
+    _unreadable = sum(1 for ok in (_nj_ok, _it_ok, _cf_ok, _j_ok, _c_ok) if not ok)
     return {
         "check_id": row.get("check_id") or "?",
         "run_id": row.get("run_id"),
@@ -338,12 +359,19 @@ def check_view(row: dict, now: datetime | None = None,
         # 被 `red_items.CAP` 截断过的样本，`total` 是真实格数——两个数不许合成一个。
         "not_judged_items": ([str(x) for x in d.get("not_judged_items")]
                              if isinstance(d.get("not_judged_items"), list) else []),
-        "not_judged_items_total": int(d.get("not_judged_items_total") or 0),
+        "not_judged_items_total": _items_total,
         "not_judged_items_truncated": bool(d.get("not_judged_items_truncated")),
         # 同格异码（A-4）：写侧 `setdefault` 只留第一个码，第二个码被吞掉。现在写侧把
         # 冲突另存 `not_judged_why_conflict`，读侧原样透传——「这一格同时像两种病」
         # 是信息，不是要把其中一个删掉。
-        "not_judged_why_conflict": int(d.get("not_judged_why_conflict_total") or 0),
+        # 单位（B-2）：写侧现在按**格**去重（`len(set(键))`），和页面标签「同格异码 N」
+        # 同一个单位；这里只做数的搬运，不再自己解释。
+        "not_judged_why_conflict": _conf_total,
+        # 读不懂的形状（B-1/B-3）：页面上「0」和「读不懂」从此是两个数。`unreadable_fields`
+        # 数的是**字段**（`judged` / `considered` / 两个 total / `not_judged` 本身），
+        # `not_judged_why_dirty` 数的是**分桶条目**（写了但形状不对的那几条）。
+        "unreadable_fields": _unreadable,
+        "not_judged_why_dirty": _why_dirty,
         # `notes` 与 `not_judged` 共键（A-6）：写侧的 `notes` 同时装「没判的格子」和
         # 「note 级留痕」，两者键可能相同。页面把 `notes` 当「说明」显示，就会在
         # 没判行上出现「没判 3 · 说明 3」——同一个 3 说两遍，读的人以为是两类。
@@ -352,8 +380,8 @@ def check_view(row: dict, now: datetime | None = None,
         # 取 0 而不是负数，并把「对不上」交给上层的 `notes` 自己说话。
         "notes": _count(d.get("notes")),
         "notes_other": max(0, _count(d.get("notes")) - _nj),
-        "judged": int(d.get("judged") or 0),
-        "considered": int(d.get("considered") or 0),
+        "judged": _judged,
+        "considered": _considered,
         "dataset": row.get("dataset") or "",
         "ran_at": row.get("ran_at").isoformat() if isinstance(row.get("ran_at"), datetime) else row.get("ran_at"),
         "age_hours": None if age is None else round(age, 1),
@@ -412,6 +440,7 @@ def summarize(rows: list[dict], expected=None,
             "not_judged_items": [], "not_judged_items_total": 0,
             "not_judged_items_truncated": False,
             "not_judged_why_conflict": 0, "notes_other": 0,
+            "unreadable_fields": 0, "not_judged_why_dirty": 0,
             "judged": 0, "considered": 0, "dataset": "",
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
             "red_state": "no_history", "code_changed": None, "caveat": None,
@@ -460,6 +489,11 @@ def summarize(rows: list[dict], expected=None,
         # 同格异码的格数（A-4）：这不是红黄，是「写侧的码表没盖住这一格」。
         "not_judged_why_conflict": sum(int(c.get("not_judged_why_conflict") or 0)
                                        for c in checks),
+        # 读不懂的形状（B-1/B-3）：加起来仍然是「几个字段 / 几条桶」这两个单位，
+        # 不相加、不折算成格子数——它们的意思不同，页面分两处说。
+        "unreadable_fields": sum(int(c.get("unreadable_fields") or 0) for c in checks),
+        "not_judged_why_dirty": sum(int(c.get("not_judged_why_dirty") or 0)
+                                    for c in checks),
         # 违约件数只加**违约族**，并给出参与相加的判据数——单独一个数会让人
         # 以为跨判据可比。K-16 的注释早就写了「其余 check 恒为 0」，
         # 但 `alert_sweep` 的 red 是推送条数，不是 0 也不是件（见模块注释第 4 条）。

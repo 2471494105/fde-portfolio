@@ -299,6 +299,31 @@
     thead{display:table-header-group}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   }
+  /* 数据面判据（K-19）：一张只读表。三件事必须能分开读——
+     档位（这一轮判出了什么）、静默（它多久没跑）、没判（这一轮有几项没看）。
+     颜色只给档位；静默在判据名后面加一个词，不与 warn 抢同一个黄。 */
+  .db-head,.db-row{display:grid;grid-template-columns:168px 72px 96px 76px 92px minmax(0,1fr);
+       gap:10px;align-items:center}
+  .db-head{font-size:11px;color:var(--ink-3);letter-spacing:.02em;
+       padding:0 10px 6px;border-bottom:1px solid var(--line-2)}
+  #dbBoard{max-height:360px;overflow:auto}
+  .db-row{padding:7px 10px;border-bottom:1px solid var(--line-2);font-size:12.5px}
+  .db-row:last-child{border-bottom:0}
+  .db-row .cid{font-family:var(--mono);font-size:11.5px;color:var(--ink);
+       overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .db-tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;
+       border:1px solid var(--line);white-space:nowrap}
+  .db-tag.ok{background:var(--ok-soft);border-color:var(--ok-line);color:var(--ok)}
+  .db-tag.warn{background:var(--warn-soft);border-color:var(--warn-line);color:var(--warn)}
+  .db-tag.fail,.db-tag.error{background:var(--err-soft);border-color:#efc9c7;color:var(--err)}
+  .db-tag.skipped{background:var(--panel-2);border-color:var(--line);color:var(--ink-3)}
+  .db-tag.none{background:#fff;border-style:dashed;color:var(--ink-3)}
+  .db-row.stale .cid::after{content:" · 静默";color:var(--warn);font-size:11px}
+  .db-num{font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:11.5px;
+       color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .db-note{color:var(--ink-3);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;
+       white-space:nowrap}
+  @media print{#dbBoard{max-height:none;overflow:visible}}
 </style>
 </head>
 <body>
@@ -371,6 +396,18 @@
          列头写进去会被下一次刷新抹掉。 -->
     <div class="runs-head" id="runsHead"><span>运行 ID</span><span>耗时</span><span>问题摘要</span></div>
     <div id="runs"></div>
+  </section>
+  <!-- 数据面判据（K-19）：只读。为什么放在最后一屏：诊断主流程是给人用的，
+       判据健康是给维护这一页的人用的，先看到能干活的东西，再看自己的地基。 -->
+  <section class="panel" id="dataPanel">
+    <h2>数据面判据 <span class="hint" id="dbHint">读台账最近一轮…</span></h2>
+    <div class="hint" style="margin:-2px 0 10px">
+      「档位」说这一轮判出了什么，「静默」说它多久没跑，「没判」说这一轮有几项没看——
+      三件事分开写。夹着「没判」的绿不是绿，「未跑过」也不是 0。
+      「本行计数」按各判据自己的口径：违约族是件数，`alert_sweep` 是推送条数——不跨判据相加。
+    </div>
+    <div class="db-head"><span>判据</span><span>档位</span><span>本行计数</span><span>判了多少</span><span>没判/说明</span><span>最近一次 · 语料</span></div>
+    <div id="dbBoard"></div>
   </section>
 </main>
 
@@ -818,8 +855,62 @@ async function loadHealth(){
   }
 }
 
+/* 数据面判据（K-19）。三个反假绿的规矩写在渲染里，不写在文案里：
+   1) 件数用后端给的 issues（红+黄），不读 red_count 自己拼——K-16 之后那样会漏黄；
+   2) `skipped` 单独配色 + 「没判」两个字，绝不落到通过那一档；
+   3) status=null（台账里查不到）显示「未跑过」，不是 0、不是绿。
+   读不到台账时打印原因，不留一张空表——空表与「一条问题都没有」长得一样。 */
+function dbAgo(c){
+  if (!c.ran_at) return '台账里没有这一条';
+  if (c.age_hours == null) return '时刻读不出';
+  const h = c.age_hours;
+  return h < 1 ? Math.max(1, Math.round(h * 60)) + ' 分钟前'
+               : h < 48 ? h.toFixed(1) + ' 小时前'
+                        : Math.round(h / 24) + ' 天前';
+}
+async function loadDataHealth(){
+  const box = $('dbBoard'), hint = $('dbHint');
+  let d;
+  try {
+    const r = await fetch('/api/data-health');
+    if (!r.ok) throw new Error('HTTP ' + r.status + (r.status === 401 ? '（未登录或角色不足）' : ''));
+    d = await r.json();
+  } catch (e) {
+    hint.textContent = '没读到';
+    box.innerHTML = '<div class="db-row"><span class="cid">台账读不到</span><span></span><span></span>'
+      + '<span></span><span></span><span class="db-note">' + esc(String(e.message || e)) + '</span></div>';
+    return;
+  }
+  const t = d.totals, bs = t.by_status || {};
+  hint.textContent = t.checks + ' 条 · 拒跑 ' + (bs.fail || 0) + ' · 没跑成 ' + (bs.error || 0)
+    + ' · 有黄 ' + (bs.warn || 0) + ' · 没判 ' + (bs.skipped || 0)
+    + ' · 未跑过 ' + t.missing + ' · 静默 ' + t.stale
+    + (t.violations_checks
+        ? ' · 违约 ' + t.violations + ' 件（' + t.violations_checks + ' 条判据）'
+        : ' · 无违约族判据');
+  box.innerHTML = d.checks.map(c => {
+    const cls = c.status || 'none';
+    const RC = {pushed_events: '条推送', drift_items: '项漂移'};
+    const cnt = c.violations != null
+      ? c.violations + ' 件' + (c.yellow ? '（红 ' + c.red + '/黄 ' + c.yellow + '）' : '')
+      : (c.red ? c.red + ' ' + (RC[c.red_metric] || c.red_metric || '（本级口径）') : '—');
+    const judged = c.considered ? c.judged + '/' + c.considered : '—';
+    const nj = (c.not_judged ? String(c.not_judged) : '—')
+      + (c.notes ? ' · 说明 ' + c.notes : '');
+    return '<div class="db-row' + (c.stale ? ' stale' : '') + '">'
+      + '<span class="cid" title="' + esc(c.check_id) + '">' + esc(c.check_id) + '</span>'
+      + '<span><span class="db-tag ' + cls + '">' + esc(c.status_label) + '</span></span>'
+      + '<span class="db-num">' + cnt + '</span>'
+      + '<span class="db-num">' + judged + '</span>'
+      + '<span class="db-num">' + nj + '</span>'
+      + '<span class="db-note">' + dbAgo(c) + ' · ' + esc(c.dataset || '未写语料') + '</span>'
+      + '</div>';
+  }).join('');
+}
+
 loadHealth();
 loadRuns();
+loadDataHealth();
 </script>
 </body>
 </html>

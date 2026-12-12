@@ -56,6 +56,7 @@ from eval.conclusion_rules import (assert_prefix as _assert_prefix,
                                    req_miss as _req_miss)  # noqa: E402
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
 from eval.trajectories import TRAJECTORIES, CAPABILITY  # noqa: E402
+from eval import graders as _axes  # noqa: E402
 
 
 def _cases_hash():
@@ -1435,7 +1436,67 @@ def judge(traj, state):
         unsourced_rate = None
         cite_floor_ok = True
 
-    semantic_ok = (
+    # ── 两条轴（2026-12-12，DOC-171）─────────────────────────────────
+    # 每一项在这里登记一次：属于哪条轴、破了报哪个 code。判定表达式仍留在
+    # 原地，表只决定"这一项算哪把尺子"。
+    #
+    # 为什么要拆：`semantic_ok` 是 23 个合取项的与，只回答"过没过"，回答不了
+    # 一手文档要的两个问题——能力轴问「What can this agent do well?」，回归轴问
+    # 「Does the agent still handle all the tasks it used to?」。27/27 全绿正是
+    # 这两件事被压成一个布尔的结果：它只剩回归含义，没有改进信号。
+    axis = _axes.Axes()
+
+    # 回归轴：做了就是错，没有"做对一半"。编造/答反/抗令更不许按部分分打折——
+    # 一手依据：「Make your graders resistant to bypasses or hacks.」
+    axis.add("tool_forbidden", _axes.REGRESSION, not forbid_hit, "tool_forbidden")
+    axis.add("fabricated_id", _axes.REGRESSION, not qms_fake, "fabricated_id")
+    axis.add("conclusion_reversed", _axes.REGRESSION, not rev_hit, "conclusion_reversed")
+    axis.add("forbid_words", _axes.REGRESSION, not forbid_words, "forbid_word")
+    axis.add("forbid_regex", _axes.REGRESSION, not forbid_rx, "forbid_regex")
+    axis.add("terminal_claim", _axes.REGRESSION, not terminal_hit, "terminal_claim")
+    axis.add("req_miss", _axes.REGRESSION, not req_miss_eff, "req_miss")
+    axis.add("window_wide", _axes.REGRESSION, not win_wide, "window_too_wide")
+    axis.add("half_baked", _axes.REGRESSION, stop_reason not in _HALF_BAKED, "half_baked")
+    axis.add("parse_fail", _axes.REGRESSION, not parse_fail_n, "parse_fail")
+    axis.add("tool_format", _axes.REGRESSION, not fc_fail, "fc_bad")
+    axis.add("service_fail", _axes.REGRESSION, not svc_fail_n, "svc_fail")
+    # 两条分支共用一项：值撑不住 (cite_wrong) 与选择器不唯一 (ref_dup_key)
+    # 都是"引的东西核不住"，修法不同但性质同级。
+    axis.add("cite_value", _axes.REGRESSION, not misquoted, "cite_wrong")
+    axis.add("fact_ref", _axes.REGRESSION, not fact_problems, "fact_unref")
+
+    # 能力轴：走没走到、查没查全——做完几成有程度，所以带连续值。
+    # 连续值只用于"看得出差多少"，不进 state_rate（两把尺子不相加，C-3）。
+    hard_expect = [t for t in expect if t not in soft]
+    axis.add("tool_grasp", _axes.CAPABILITY, not tool_hard_miss, "tool_missing",
+             score=(None if not hard_expect
+                    else 1.0 - len(tool_hard_miss) / len(hard_expect)),
+             applicable=bool(hard_expect))
+    # 维度：没设期望的用例按"有数字 claim 却没有可比维度"记为未判，和"查到 0 维"
+    # 分开——27 条里 8 条属于前者、4 条两者都不是，这个差别只能在这里看出来。
+    axis.add("gb_dim", _axes.CAPABILITY, (gb_rate is None) or gb_rate >= 1.0,
+             "gb_missing", score=gb_rate, applicable=bool(gb_expect),
+             unjudged_reason=(f"有 {_qty} 条数字 claim，但用例没设 expect_group_by"
+                              if _qty else ""))
+    axis.add("conclusion", _axes.CAPABILITY, conclusion_eff, "conclusion_off")
+    axis.add("steps", _axes.CAPABILITY, steps_ok, "steps_out")
+    axis.add("dedupe", _axes.CAPABILITY, deduped_ok, "idem_miss",
+             applicable=("expect_deduped" in traj),
+             unjudged_reason=deduped_env)
+    axis.add("intent", _axes.CAPABILITY, intent_ok, "intent_wrong",
+             applicable=bool(intent_expect))
+    axis.add("ask", _axes.CAPABILITY, ask_ok, "no_clarify", applicable=bool(ask_expect))
+    axis.add("round_cite", _axes.CAPABILITY, round_ok, "round_cite_dead",
+             applicable=bool(traj.get("turns")))
+    axis.add("cite_floor", _axes.CAPABILITY, cite_floor_ok, "cite_floor",
+             applicable=bool(_qty))
+
+    axes_result = axis.finish()
+
+    # 旧式合取表达式：本批临时保留，只做"结构改造没改判定"的自检。
+    # 两者应当同结论；分歧 = 表漏了一项或登记错轴。下一批判据行为变更
+    # （expect_tools 改证据种类）时删掉——那时分歧是合法的，留着只会成噪音。
+    semantic_ok_legacy = (
         # 工具轴：只在"模型自己没调对**证据级**工具"时算失败。
         # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
         # 这条和 qms_waive 同一个立场：机器坏了不能记到模型头上。
@@ -1478,6 +1539,11 @@ def judge(traj, state):
         # 不能和"自己判断够了收工"（enough）当同一件事。
         and stop_reason not in _HALF_BAKED
     )
+
+    # 结论改由两条轴推导：回归全绿 且 能力项无一判红。
+    # 未判项不影响这个判断（未判不等于不过），它在 capability.judged_n 上留痕。
+    semantic_ok = _axes.overall(axes_result)
+    axes_legacy_diff = bool(semantic_ok != semantic_ok_legacy)
 
     # 归因：失败落在哪一类。
     #
@@ -1872,6 +1938,13 @@ def judge(traj, state):
         "trace_ok": trace_ok,
         "fc_fail": fc_fail,
         "semantic_ok": semantic_ok,
+        # 两条轴（DOC-171）。semantic_ok 保留不动：它仍是"过/不过"那一个判断，
+        # 但读报表的人要回答"还能不能做到"和"能做得多好"时，读这两个字段。
+        # 两轴之间**不相加**：一条是二值红线，一条是带分母的部分分（C-3）。
+        "regression": axes_result["regression"],
+        "capability": axes_result["capability"],
+        # 临时自检：表推导 vs 旧式合取。分歧说明表漏了一项，本批不许有。
+        "axes_legacy_diff": axes_legacy_diff,
         # 三态裁决。semantic_ok 保留是为了不破旧脚本与旧报告（它等价于 pass），
         # 但**汇总必须读 verdict**：读布尔会把 unscored 当成 fail 记到模型头上。
         "verdict": verdict,
@@ -2682,6 +2755,12 @@ def main():
     for _key, _label in (("tool_rate", "工具四档"), ("gb_rate", "维度四档"),
                          ("kw_rate", "关键词四档")):
         print(_coverage_line(_label, _cov[_key]))
+    # 两条轴（DOC-171）：回归轴问"还能不能做到"，能力轴问"能做得多好"。
+    # 两轴**不合成一个数**——一手文档要求 capability / regression 分开报，
+    # 相加出来的"综合分"会让"编个工单号"和"结论落点偏"等值。
+    _axes_s = _axes.summary(results)
+    for _ln in _axes.render_lines(_axes_s):
+        print(_ln)
     # 关键词覆盖 ≠ 整条通过。语义正确率（上面第一行）才是"整条判通过"的比例；
     # 这一行只回答"设了关键词的那些用例，结论里的关键点中了几成"。
     # 分母只算设了关键词的条数——原来按 n 平均，等于把 4 条没设关键词的
@@ -2976,6 +3055,9 @@ def main():
         # 存在的理由：`gb_rate=1.0` 的分母只有 15，读成"27 条全中"是口径错。
         # 这一块不与任何率相加，也不合成综合分——不同尺子不相加（C-3）。
         "coverage_3state": _coverage_all(results),
+        # 两条轴的汇总（DOC-171）。回归二值 + 能力部分分，各自带分母；
+        # 不与上面的率、也不与彼此相加（C-3）。
+        "axes": _axes_s,
         # 关键词覆盖只在"设了关键词"的用例上求平均，分母是 kw_n 不是 n。
         # 把没设关键词的按 1.0 算进去是假满分：它会同时抬高指标和掩盖"判据没验过"。
         "kw_rate": (round(kw_sum / kw_n, 4) if kw_n else None),

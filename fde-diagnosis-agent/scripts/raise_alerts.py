@@ -116,7 +116,7 @@ def _load_dotenv(path: Path) -> None:
 # 失效条件：`plan()` 开始用到 `runs[2]` 或更早的行（比如要算「连续几轮红」），
 # 那时把 `rn <= 2` 改成常量 N，并由 plan 侧断言用的是同一年的 N。
 LATEST_TWO_SQL = (
-    "SELECT check_id, run_id, ran_at, status, red_count, details"
+    "SELECT check_id, run_id, ran_at, status, red_count, yellow_count, details"
     " FROM ("
     "   SELECT *, row_number() OVER ("
     "     PARTITION BY check_id ORDER BY ran_at DESC, run_id DESC) AS rn"
@@ -187,6 +187,9 @@ def as_run(row: dict) -> dict:
         "ran_at": row["ran_at"],
         "status": row["status"],
         "red_count": row["red_count"],
+        # 黄单列（K-16）：`plan()` 里的「件数」是红+黄（`runlog.issue_count`）。
+        # 这里不带过去，`issue_count` 会把只有黄的一轮读成零件。
+        "yellow_count": row.get("yellow_count") or 0,
         # 没有 ids 键就留 None：老台账只存了条数，不能当成「空集合」参与比对
         "ids": d["ids"] if "ids" in d else None,
         "error": d.get("error"),

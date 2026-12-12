@@ -48,12 +48,25 @@ def record(
     details: dict | None = None,
     dsn: str = WRITE_DSN,
     code_hash: str | None = None,
+    yellow_count: int = 0,
 ) -> int:
-    """写一行运行记录，返回 run_id。status 只认 STATUSES 里的五态（见常量注）。"""
+    """写一行运行记录，返回 run_id。status 只认 STATUSES 里的五态（见常量注）。
+
+    `red_count` / `yellow_count` 分开（K-16，2026-12-12）：原先红和黄挤在
+    `red_count` 一个列里，444 行逐行比 `red_count` 与 `details->>'red'`，相等的
+    0 行——列名说的是一件事，装的是两件事。要「这一轮报了多少件问题」请用
+    `issue_count(row)`，不要把两个列名当成两种严重度。
+
+    表结构以 `data/schema_gov_check_run.sql` 为准（那份文件里写了为什么这张表
+    一直没有建表语句、以及 `skipped` 曾被库约束挡在门外的事）。改 STATUSES
+    必须同时改那份 SQL，`tests/test_runlog.py` 有测试逐个比对。
+    """
     if status not in STATUSES:
         raise ValueError(f"status 只认 {'/'.join(STATUSES)}，收到 {status!r}")
     if red_count < 0:
         raise ValueError("red_count 不能为负")
+    if yellow_count < 0:
+        raise ValueError("yellow_count 不能为负")
     if code_hash is None:
         try:
             from app import meta
@@ -67,12 +80,30 @@ def record(
     payload = json.dumps(details or {}, ensure_ascii=False)
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO gov_check_run (check_id, duration_ms, status, red_count, dataset, code_hash, details)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING run_id",
-            (check_id, int(duration_ms), status, int(red_count), dataset, code_hash, payload),
+            "INSERT INTO gov_check_run (check_id, duration_ms, status, red_count, yellow_count,"
+            " dataset, code_hash, details)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING run_id",
+            (check_id, int(duration_ms), status, int(red_count), int(yellow_count),
+             dataset, code_hash, payload),
         )
         run_id = cur.fetchone()[0]
     return int(run_id)
+
+
+def issue_count(row: dict) -> int:
+    """这一轮报出来多少**件**问题 = 红 + 黄（两者都是违约）。
+
+    为什么不让调用方直接读 `red_count`：K-16 之后 `red_count` 只数红，只读它会
+    把「只有黄」的一轮读成「零问题」——那正是 `warn` 被当成没事的老毛病。
+    为什么不让它叫 `total`：`red_count` 在别的 check 里是各自口径（推送条数、
+    `len(issues)`、漂移项数），只有红黄这一族需要相加；名字写成「件」才不误导。
+
+    局限：本表里 `yellow_count` 只有 `source_values` 会写；其余 check 恒为 0，
+    相加 == `red_count`，行为不变。失效条件：若某个 check 的黄不是违约而是
+    「没判成」，它必须走 `details.not_judged`，不许进 `yellow_count`。
+    """
+    return int(row.get("red_count") or 0) + int(row.get("yellow_count") or 0)
+
 
 
 def latest(check_id: str, dsn: str = CLIENT_DSN) -> dict | None:
@@ -81,7 +112,8 @@ def latest(check_id: str, dsn: str = CLIENT_DSN) -> dict | None:
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, dataset, code_hash"
+            "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, yellow_count,"
+            " dataset, code_hash"
             " FROM gov_check_run WHERE check_id = %s ORDER BY ran_at DESC LIMIT 1",
             (check_id,),
         )

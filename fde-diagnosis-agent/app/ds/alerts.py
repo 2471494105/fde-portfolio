@@ -158,8 +158,10 @@ UNITS = {
 # 类别登记表是「客户怎么讲这件事」的唯一来源：事件里带过去，页面不再自己拼名字
 try:  # app.ds.alerts / 直接跑脚本两种入口
     from .issues import category_for, is_external
+    from .runlog import issue_count
 except ImportError:  # pragma: no cover
     from app.ds.issues import category_for, is_external
+    from app.ds.runlog import issue_count
 
 
 def issue_fields(check_id: str) -> dict:
@@ -223,8 +225,10 @@ def plan_transition(
     closes: list[dict] = []
 
     cur = cur or {}
-    cur_n = int(cur.get("red_count") or 0)
-    prev_n = int(prev.get("red_count") or 0) if prev else 0
+    # 「件数」= 红 + 黄（K-16 之后两色分列）。只读 `red_count` 会把「只有黄」的一轮
+    # 读成零问题，于是 `warn` 那一档永远不出事件——那是「黄不算问题」的老毛病换了个位置。
+    cur_n = issue_count(cur)
+    prev_n = issue_count(prev) if prev else 0
     cur_ids = cur.get("ids")
     prev_ids = prev.get("ids") if prev else None
     # 两边都有行编号才比得出来。历史台账可能只存条数（T22 之前），

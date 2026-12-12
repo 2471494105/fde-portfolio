@@ -31,6 +31,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BREAKING, RED, YELLOW, NOTE = "breaking", "red", "yellow", "note"
 
+# 每条 finding 还带一个 `reason`，**正交**于 severity（K-18，2026-12-12）：
+#   violation  = 这条 finding 就是一次「数据不合格」的判定（红 / 黄 / breaking 都算）
+#   not_judged = 这条 finding 不代表数据不合格，只说明「这一项这一轮没判成或没必要判」
+#                （判据空转、漂移没跑、没登记 temporal_role、列可空所以空值不算错、
+#                 时区没写 %z 所以未来判据不判）
+# 为什么另开一维而不是再加两个 severity：severity 回答「多严重」，reason 回答「算不算数」。
+# 一档只能表达一件事（K-17 的教训）——把「我没判」塞进黄色，就是让假黄教会人忽略真黄。
+# 一手依据：GX 的 `ExpectationValidationResult` 把「判失败」（`success=false`）与
+# 「判据自己出错」（`exception_info.raised_exception`）分开放；Soda 的 `error` 也独立于
+# `warn`/`fail`。这一维对应的正是它们那条线。
+# 失效条件：若出现第三类「判了、合规、但值得记一笔」，不能再塞进 not_judged ——
+# 那要加 `observed` 一档，并同步 `REASONS` 与下面两条不变量（红只能 violation）。
+VIOLATION, NOT_JUDGED = "violation", "not_judged"
+REASONS = (VIOLATION, NOT_JUDGED)
+
 DATE_CANDIDATES = ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M",
                    "%Y-%m-%dT%H:%M:%S")
 
@@ -122,9 +137,20 @@ def _num(v):
     return x if math.isfinite(x) else None
 
 
-def _finding(col, check, severity, message, samples=None) -> dict:
+def _finding(col, check, severity, message, samples=None, reason=VIOLATION) -> dict:
+    """一条 finding。`reason` 与 `severity` 正交（见文件头那组常量的注释）。
+
+    两条不变量在这里挡住，而不是指望每个调用点记着：
+      - 红 / breaking 只能是 violation：判据说「数据不合格」时才用红，
+        「我没判」不许借红的颜色出场（那是 DOC-159 假红的镜像）。
+      - reason 只认 `REASONS` 里的值。
+    """
+    if reason not in REASONS:
+        raise ValueError(f"reason 只认 {'/'.join(REASONS)}，收到 {reason!r}")
+    if severity in (BREAKING, RED) and reason != VIOLATION:
+        raise ValueError(f"{severity} 只能是 violation，收到 reason={reason!r}")
     return {"column": col, "check": check, "severity": severity,
-            "message": message, "samples": samples or []}
+            "reason": reason, "message": message, "samples": samples or []}
 
 
 def _iso(v):
@@ -308,7 +334,8 @@ def check_format(col: str, values: list, dom: dict) -> Findings:
     if tz_unstated:
         out.append(_finding(col, "format", NOTE,
                             f"{tz_unstated}/{len(filled)} 个值带时区，登记 {fmt} 没写 %z"
-                            f"——时区不参与判定（要判就先把登记补成带 %z 的格式）", []))
+                            f"——时区不参与判定（要判就先把登记补成带 %z 的格式）", [],
+                            reason=NOT_JUDGED))
 
     if not bad:
         return out
@@ -369,7 +396,8 @@ def check_empty(col: str, values: list, dom: dict, required: bool | None = None)
         allowed = (not required) if required is not None else False
     if allowed:
         out.append(_finding(col, "empty", NOTE,
-                            f"空值 {empty}/{len(values)}（列可空）", []))
+                            f"空值 {empty}/{len(values)}（列可空）", [],
+                            reason=NOT_JUDGED))
     else:
         out.append(_finding(col, "empty", YELLOW,
                             f"空值 {empty}/{len(values)}（列声明 NOT NULL）", []))
@@ -561,33 +589,35 @@ def check_derived(col: str, rows: list, dom: dict, values: list) -> Findings:
 TABLE_STATUSES = ("breaking", "red", "warn", "skipped", "ok")
 
 
-def table_status(severities) -> str:
-    """把一张表的 findings 档位归成一格状态（K-17）。
+def table_status(findings) -> str:
+    """把一张表的 findings 归成一格状态（K-17 / K-18）。
+
+    **只看 `reason == violation` 的那些**：`not_judged`（空转、漂移没跑、没登记
+    `temporal_role`、列可空所以空值不算错）不进红黄——「我没判」不许染成黄。
+    这也是 K-18 的落点：一张刚接进来、还没有基线的表，以前必然 `warn`
+    （漂移那条黄），现在如实记 `skipped`。
 
     依据（一手）：GX 的 `ExpectationSuiteValidationResult` 汇总只给 `success` 一个布尔 +
     `statistics{evaluated_expectations, successful_expectations, unsuccessful_expectations}`，
     不造 warn 这一档，「没求值」靠 evaluated 分母体现；DataHub 有 `INIT`/`INSUFFICIENT_DATA`，
-    Soda 有 `error` 第三态。我们多留一格 `skipped` 而不是只给布尔——布尔正是 DOC-159 要防的假绿；
-    借的是它们「一个词只表示一件事」。
+    Soda 有 `error` 第三态。它们共有的保证是「一个词只表示一件事」。
 
-    2026-12-12 之前这里写的是 `"ok" if not findings else "warn"`：凡是「只有 note」的表都记 warn，
-    而 warn 在别处一直表示「有值越线了」。一张没人登记 `temporal_role` 的表于是天天假黄，
-    假黄教会人忽略真黄（K-17，与 DOC-158 的 note 不升黄同一课）。
-
-    局限：一格装不下「判了几个值、哪些没判」，明细在 `coverage` / `findings`。
-    失效条件：下游若只渲染 status 不看 findings/coverage，`skipped` 会被读成「整表没判」。
+    局限：一格装不下「判了几个值、哪些没判」，明细在 `coverage` / `findings`（各自的 `reason`）。
+    失效条件：若下游只渲染 status 不看 findings/coverage，`skipped` 会被读成「整表没判」。
     """
-    unknown = set(severities) - {BREAKING, RED, YELLOW, NOTE}
+    sev = {f.get("severity") for f in findings
+           if (f.get("reason") or VIOLATION) == VIOLATION}
+    unknown = sev - {BREAKING, RED, YELLOW, NOTE}
     if unknown:
         # 加一种 severity 就必须同时想清楚它落哪一格。宁可炸，也不让新档位悄悄继承一个错结论。
         raise ValueError(f"未知的 severity：{sorted(unknown)}——加档位必须同时改这里的映射")
-    if BREAKING in severities:
+    if BREAKING in sev:
         return "breaking"
-    if RED in severities:
+    if RED in sev:
         return "red"
-    if YELLOW in severities:
+    if YELLOW in sev:
         return "warn"
-    return "skipped" if severities else "ok"     # 只剩 note：这一表没下任何结论
+    return "skipped" if findings else "ok"     # findings 里只剩「没判成」：这一表没下结论
 
 
 def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMIT,
@@ -689,7 +719,8 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
                     col, name, YELLOW,
                     f"判据空转：{part.considered} 个{part.unit}全部跳过"
                     f"（{'，'.join(f'{k}={v}' for k, v in part.skipped.items())}），"
-                    f"这条判据没有给出任何结论"))
+                    f"这条判据没有给出任何结论",
+                    reason=NOT_JUDGED))
 
     # 整表没有基线时，漂移判据压根没跑。这件事必须说出来，否则「今天全绿」会被读成
     # 「和昨天比没变化」——而那正是这一层要防的误读。只报一条，不按列重复。
@@ -698,7 +729,8 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
                else "列集合或类型变了，历史已断代")
         findings.append(_finding(
             "(表)", "drift", YELLOW,
-            f"漂移判据这次没跑：{why}——本轮只有绝对判据能说话，绿不等于「没变化」"))
+            f"漂移判据这次没跑：{why}——本轮只有绝对判据能说话，绿不等于「没变化」",
+            reason=NOT_JUDGED))
 
     # 「停更」只判登记为 temporal_role="event" 的列。有流动的列却一列都没登记时，
     # 这条判据永远不会红——这件事得留在报告里，否则「没报停更」会被读成「没停更」。
@@ -708,7 +740,8 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         findings.append(_finding(
             "(表)", "stale", NOTE,
             f"没有列登记 temporal_role=event（有时间的列：{'、'.join(time_cols)}）"
-            f"——停更判据在这张表上不会红，是没声明，不是没停更"))
+            f"——停更判据在这张表上不会红，是没声明，不是没停更",
+            reason=NOT_JUDGED))
 
     severities = {f["severity"] for f in findings}
     # exit 是给 shell / 台账的口径：3=拒跑（量纲或整体换了语义）、1=有红、0=其余。
@@ -716,7 +749,8 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
     # 前提是两边都不许再从 findings「有没有」另算一遍（K-17 就是这么坏的）。
     exit_code = 3 if BREAKING in severities else (1 if RED in severities else 0)
     # 档位归口只在这一处（`table_status`），屏幕标签也只读它——原来屏幕那份是另算一次的（K-17）。
-    status = table_status(severities)
+    # 传 findings 而不是 severities：档位要看 `reason`（K-18），只给颜色就分不出「越线」和「没判」。
+    status = table_status(findings)
     return {
         "client": client,
         "table": table,

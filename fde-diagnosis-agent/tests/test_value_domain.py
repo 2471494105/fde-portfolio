@@ -454,47 +454,119 @@ class TestFormatJudgesTypeNotRendering(unittest.TestCase):
         self.assertIn("08:00:00.500000", r[0]["samples"][0])
 
 
+def _f(sev, reason=None):
+    """造一条 finding。`reason=None` 走 `_finding` 的默认（violation）——
+    测试里要能同时覆盖「字段存在」和「老 payload 缺字段」两种形状。"""
+    if reason is None:
+        return vd._finding("c", "k", sev, "m")
+    return vd._finding("c", "k", sev, "m", reason=reason)
+
+
 class TestTableStatus(unittest.TestCase):
-    """K-17：表级档位一词一义，屏幕标签与 payload 共用同一个函数。
+    """K-17：表级档位一词一义；K-18：`reason` 与 `severity` 正交，只有 violation 进档位。
 
     2026-12-12 之前表级写的是 `"ok" if not findings else "warn"`：凡是「只有 note」的表都记 warn，
     而 warn 在别处一直表示「有值越线了」。一张没人登记 `temporal_role` 的表于是天天假黄。
+    K-18 又补了另一半：黄也可能是「没判成」（空转、漂移没跑），那种黄同样不该染成 warn。
     """
 
     def test_note_only_is_skipped_not_warn(self):
-        self.assertEqual(vd.table_status({vd.NOTE}), "skipped")
+        self.assertEqual(vd.table_status([_f(vd.NOTE, vd.NOT_JUDGED)]), "skipped")
 
     def test_yellow_is_warn(self):
-        self.assertEqual(vd.table_status({vd.YELLOW}), "warn")
+        self.assertEqual(vd.table_status([_f(vd.YELLOW)]), "warn")
+
+    def test_not_judged_yellow_is_skipped(self):
+        """空转 / 漂移没跑：颜色是黄，但它不是「有值越线」。"""
+        self.assertEqual(vd.table_status([_f(vd.YELLOW, vd.NOT_JUDGED)]), "skipped")
+
+    def test_not_judged_never_hides_a_real_violation(self):
+        """真黄在场时，没判成的那几条不能把 warn 洗成 skipped。"""
+        got = vd.table_status([_f(vd.YELLOW, vd.NOT_JUDGED), _f(vd.YELLOW)])
+        self.assertEqual(got, "warn")
 
     def test_red_beats_note(self):
         """一条 note 不许把真红洗成黄。"""
-        self.assertEqual(vd.table_status({vd.RED, vd.NOTE}), "red")
+        self.assertEqual(vd.table_status([_f(vd.RED), _f(vd.NOTE, vd.NOT_JUDGED)]), "red")
 
     def test_breaking_beats_everything(self):
-        self.assertEqual(vd.table_status({vd.BREAKING, vd.RED, vd.YELLOW, vd.NOTE}), "breaking")
+        got = vd.table_status([_f(vd.BREAKING), _f(vd.RED), _f(vd.YELLOW),
+                               _f(vd.NOTE, vd.NOT_JUDGED)])
+        self.assertEqual(got, "breaking")
 
     def test_clean_is_ok(self):
-        self.assertEqual(vd.table_status(set()), "ok")
+        self.assertEqual(vd.table_status([]), "ok")
 
     def test_unknown_severity_raises(self):
         """加档位必须同时改映射：宁可炸，也不许新档位默认继承 warn。"""
         with self.assertRaises(ValueError) as cm:
-            vd.table_status({"blocking"})
+            vd.table_status([_f("blocking")])
         self.assertIn("blocking", str(cm.exception))
 
+    def test_missing_reason_counts_as_violation(self):
+        """老 payload（K-18 之前）没有 `reason`：红黄本来都算违约，缺字段不许变成「没判」。"""
+        self.assertEqual(vd.table_status([{"severity": vd.YELLOW}]), "warn")
+
     def test_vocabulary_is_exactly_five_and_reachable(self):
-        cases = [set(), {vd.NOTE}, {vd.YELLOW}, {vd.RED}, {vd.BREAKING}, {vd.NOTE, vd.YELLOW}]
+        cases = [[], [_f(vd.NOTE, vd.NOT_JUDGED)], [_f(vd.YELLOW)], [_f(vd.RED)],
+                 [_f(vd.BREAKING)], [_f(vd.NOTE, vd.NOT_JUDGED), _f(vd.YELLOW)]]
         self.assertEqual({vd.table_status(c) for c in cases}, set(vd.TABLE_STATUSES))
 
     def test_real_tables_say_what_they_mean(self):
-        """真样本：devices 第一次跑没有基线，漂移那条黄是「没跑」而不是「越线」；
-        defect_logs 有红（未来时间戳）。这两个值是这次改动的结果，不是为了让测试变绿放宽。
-        """
+        """真样本：devices 只有「没判成」（列可空、没登记 event），如实记 skipped；
+        defect_logs 有真红（未来时间戳）与真黄（越界百分比）。这两个值是改动结果，
+        不是为了让测试变绿放宽。"""
         dev = vd.analyze("client_a", "devices")
-        self.assertEqual(dev["status"], "warn", dev["findings"])
+        self.assertEqual(dev["status"], "skipped", dev["findings"])
+        self.assertTrue(all(f["reason"] == vd.NOT_JUDGED for f in dev["findings"]), dev["findings"])
         logs = vd.analyze("client_a", "defect_logs")
         self.assertEqual(logs["status"], "red", logs["findings"])
+        self.assertTrue(any(f["severity"] == vd.YELLOW and f["reason"] == vd.VIOLATION
+                            for f in logs["findings"]), logs["findings"])
+
+
+class TestFindingReason(unittest.TestCase):
+    """K-18 的两条不变量：红只能是 violation；reason 只认两个值。
+
+    这两条挡在 `_finding` 里而不是靠调用点自觉——18 个调用点里漏一个，
+    「我没判」就会顶着红的颜色出场，而那正是这一层要防的事。
+    """
+
+    def test_reason_defaults_to_violation(self):
+        self.assertEqual(_f(vd.YELLOW)["reason"], vd.VIOLATION)
+
+    def test_red_cannot_be_not_judged(self):
+        with self.assertRaises(ValueError) as cm:
+            _f(vd.RED, vd.NOT_JUDGED)
+        self.assertIn("violation", str(cm.exception))
+        with self.assertRaises(ValueError):
+            _f(vd.BREAKING, vd.NOT_JUDGED)
+
+    def test_unknown_reason_raises(self):
+        with self.assertRaises(ValueError) as cm:
+            _f(vd.YELLOW, "probably_fine")
+        self.assertIn("probably_fine", str(cm.exception))
+
+    def test_every_real_finding_carries_a_legal_reason(self):
+        """真样本全扫一遍：`reason` 存在且合法，红/breaking 一律 violation。"""
+        n = 0
+        for table in ("devices", "defect_logs"):
+            for f in vd.analyze("client_a", table)["findings"]:
+                n += 1
+                self.assertIn(f["reason"], vd.REASONS, f)
+                if f["severity"] in (vd.RED, vd.BREAKING):
+                    self.assertEqual(f["reason"], vd.VIOLATION, f)
+        self.assertGreater(n, 0, "真样本一条 finding 都没有，这条测试等于没跑")
+
+    def test_not_judged_sites_are_the_five_named_ones(self):
+        """登记「哪些调用点标了 not_judged」——新增注释级别的地方要显式改这张表，
+        否则「它算不算违约」会随作者心情漂移。"""
+        got = set()
+        for table in ("devices", "defect_logs"):
+            for f in vd.analyze("client_a", table)["findings"]:
+                if f["reason"] == vd.NOT_JUDGED:
+                    got.add((f["column"] if f["column"] != "(表)" else "(表)", f["check"]))
+        self.assertEqual(got, {("(表)", "drift"), ("(表)", "stale"), ("equip_no", "empty")})
 
 
 if __name__ == "__main__":

@@ -29,9 +29,24 @@ class FromValuesCounting(unittest.TestCase):
         ]))
         self.assertEqual(row["check_id"], "source_values")
         self.assertEqual(row["status"], "fail")
-        self.assertEqual(row["red_count"], 2)          # 红黄都算件数
+        # K-16：两色各占一列，件数进 details（原来 red_count 写 2，列名说红、装的是红+黄）
+        self.assertEqual((row["red_count"], row["yellow_count"]), (1, 1))
+        self.assertEqual(row["details"]["violation_count"], 2)
         self.assertEqual(row["details"]["red"], 1)
         self.assertEqual(row["details"]["yellow"], 1)
+
+    def test_not_judged_yellow_does_not_raise_the_level(self):
+        """空转 / 漂移没跑：颜色是黄，但不是违约 → 不进黄数，整轮不因此变 warn。"""
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "drift", "severity": "yellow", "reason": "not_judged"}]))
+        self.assertEqual((row["status"], row["red_count"], row["yellow_count"]), ("skipped", 0, 0))
+        self.assertEqual(row["details"]["notes"], ["biz_defect_record:(表):drift"])
+
+    def test_breaking_counts_as_red(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "c", "check": "breaking", "severity": "breaking"}]))
+        self.assertEqual((row["red_count"], row["yellow_count"]), (1, 0))
+        self.assertEqual(row["details"]["breaking"], 1)
 
     def test_yellow_only_is_warn_not_fail(self):
         row = collect_issues.from_values(_payload([

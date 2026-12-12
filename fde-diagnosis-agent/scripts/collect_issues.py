@@ -100,7 +100,12 @@ def from_contract(payload: dict) -> dict:
 
 
 def from_values(payload: dict) -> dict:
-    """值域判据 → 台账行。只数「越界」和「必填却空」，`note` 级不计入 red/yellow。
+    """值域判据 → 台账行。只数 `reason=violation` 的「越界」和「必填却空」。
+
+    判「算不算数」看 `reason`，不看颜色（K-18，2026-12-12）：`not_judged` 的 finding
+    （空转、漂移没跑、没登记 temporal_role、列可空所以空值不算错）即使挂着黄色，
+    也不进 red/yellow——它是「这一项没判成」，不是「有值越线」。`severity` 只管
+    这一条有多响；两件事分两列装。
 
     但 `note` 级**不能再丢掉**（2026-12-12）：`check_format` 对「库里带时区、登记没写 %z」
     报的是 note——那是「这条判据看不见时区」，不是「数据违规」。它不该升黄（Soda 的
@@ -121,6 +126,13 @@ def from_values(payload: dict) -> dict:
         table = t.get("table") or t.get("name") or "?"
         for f in t.get("findings") or []:
             sev = str(f.get("severity") or "")
+            # `reason` 与 severity 正交（K-18，2026-12-12）：`not_judged` 的 finding
+            # （空转、漂移没跑、没登记 temporal_role、列可空）不进红黄，只进 notes——
+            # 「我没判」不许被数成「有值越线」。缺这个字段的老 payload 按 violation：
+            # K-18 之前红黄本来就都算违约，语义不变。
+            if str(f.get("reason") or "violation") == "not_judged":
+                notes.append(f"{table}:{f.get('column')}:{f.get('check')}")
+                continue
             if sev in ("red", "breaking"):
                 counts["red" if sev == "red" else "breaking"] += 1
             elif sev == "yellow":
@@ -167,13 +179,20 @@ def from_values(payload: dict) -> dict:
     return {
         "check_id": "source_values",
         "status": status,
-        "red_count": red + yellow,
+        # K-16（2026-12-12）：红与黄分两列。原来这里写 `red + yellow`，
+        # 于是 444 行台账逐行比 `red_count` 与 `details->>'red'`，相等的 0 行；
+        # 我自己就按列名读过一次「440 轮每天红 1 件」，多花一轮才纠正。
+        "red_count": red,
+        "yellow_count": yellow,
         "dataset": f"{payload.get('client') or 'client_a'} @ 登记册值域",
         "details": {
             "ids": sorted(set(ids)),
             "red": counts["red"],
             "breaking": counts["breaking"],
             "yellow": yellow,
+            # 件数（红+黄）留在 details：它是「这一轮报了多少件问题」的答案，
+            # 而 red_count 只回答「红了几件」。两者都要有，但一个格子只装一个数。
+            "violation_count": red + yellow,
             "tables": len(payload.get("tables") or []),
             # 判据看不见的那部分：note 级留痕 + 逐格分母（只收没判全的）。
             # 页面/告警要能回答「这一格判了几个值、几个跳过了」，而不是只看红几件。
@@ -231,13 +250,15 @@ def main(argv: list[str]) -> int:
             worst = 1
 
     for r in rows:
-        print(f"[{r['status']:4s}] {r['check_id']:<14} {r['red_count']} 件"
+        # 红/黄分开显示：`warn` 那一行原来是「4 件」，读起来像四件红（K-16）。
+        print(f"[{r['status']:4s}] {r['check_id']:<14} 红 {r['red_count']} / 黄 {r.get('yellow_count', 0)}"
               f"（ids {len(r['details'].get('ids') or [])} 个 · {r['duration_ms']} ms）")
         if record:
             try:
                 run_id = runlog.record(
                     r["check_id"], r["status"], r["red_count"], r["duration_ms"],
                     dataset=r["dataset"], details=r["details"], dsn=dsn,
+                    yellow_count=r.get("yellow_count", 0),
                 )
                 print(f"        台账 → run_id={run_id}")
             except Exception as e:  # 写不进去要说出来：缺一条台账，页面就会掉一类

@@ -1230,6 +1230,8 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 8. **`judges` 撞车只报不拦，但必须报出来。** `scripts/check_gate_claims.py`（R0）按 `judges` 归类，
    同一个键被两道闸声明就退 1、runner 记黄。它只能查「声明相同」，判不出语义重判——所以分类时人要读一遍。
    同一对象确实要两道闸（写侧/读侧），把键拆成 `x:write` / `x:read`，**不给同一键放行**（放行就是把重复合法化）。
+10. **跑闸留账：`--ledger` 往 `gov_check_run` 写一行**（`check_id=gate_<脚本名>`，环与预算进 `details`）。
+   不新开表、不加列——这张台账已有 18 个脚本在写，再开一张就是两本账。写不进去只报黄、不改退出码，但必须露头。
 9. **CI 不再逐个点名闸。** `.github/workflows/ci.yml` 的 `gate-r0` job 跑
    `python -X utf8 scripts/run_gates.py --ring 0`；新闸写进门籍就自动进 CI。R0 里有 5 道在
    `docs` / `gates` / `numbers` 三个 job 里仍逐个跑（多 17 秒换更好的归因），等 `gate-r0` 连绿若干轮再删重复步骤。

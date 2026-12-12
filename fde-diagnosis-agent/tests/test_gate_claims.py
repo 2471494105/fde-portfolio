@@ -27,6 +27,8 @@ def _gate(label: str, path: str, judges: str) -> dict:
 
 
 class GateClaimsTest(unittest.TestCase):
+    GATE = "闸之间不重判：同一 judges 键被两道闸声明就退 1，拆成两个维度不算撞车"
+
     def _run(self, gates, unclassified=()):
         buf = io.StringIO()
         with mock.patch.object(cgc.gm, "load", return_value=(gates, list(unclassified))), \

@@ -195,5 +195,75 @@ class ExitCodeTest(unittest.TestCase):
         self.assertIn("超预算", buf.getvalue())
 
 
+class LedgerRowTest(unittest.TestCase):
+    """P2：跑闸要留下「什么时候跑的、跑了多久、红没红」——不是新开一张表，是接 gov_check_run。"""
+
+    GATE = "跑闸台账：结果翻成 gov_check_run 五态；账写不进去只报黄，不改退出码"
+
+    DOC_GATE = {"label": "文档规范", "judges": "doc:format", "ring": 0, "deps": "none",
+            "severity": "block", "owner": "docs/", "promotion": "blocking", "budget_s": 60,
+            "path": "scripts/check_docs.py"}
+
+    def test_status_mapping_matches_the_five_states(self):
+        # 依据 data/schema_gov_check_run.sql：ok / warn / fail / error / skipped
+        want = {"ok": "ok", "over_budget": "warn", "warn": "warn", "fail": "fail",
+                "unobserved": "skipped"}
+        for outcome, status in want.items():
+            row = rg.ledger_row(self.DOC_GATE, outcome, 1200, "尾巴")
+            self.assertEqual(row["status"], status, outcome)
+            self.assertIn(row["status"], ("ok", "warn", "fail", "error", "skipped"))
+
+    def test_red_and_yellow_counts_are_not_mixed(self):
+        fail = rg.ledger_row(self.DOC_GATE, "fail", 900, "红了")
+        warn = rg.ledger_row(self.DOC_GATE, "warn", 900, "黄了")
+        skipped = rg.ledger_row(self.DOC_GATE, "unobserved", 0, "没库")
+        self.assertEqual((fail["red_count"], fail["yellow_count"]), (1, 0))
+        self.assertEqual((warn["red_count"], warn["yellow_count"]), (0, 1))
+        self.assertEqual((skipped["red_count"], skipped["yellow_count"]), (0, 0),
+                         "未观测既不是红也不是黄，记成 skipped")
+
+    def test_check_id_is_stable_and_greppable(self):
+        row = rg.ledger_row(self.DOC_GATE, "ok", 300, "过了")
+        self.assertEqual(row["check_id"], "gate_check_docs")
+        self.assertEqual(row["dataset"], "gates/ring0")
+        self.assertEqual(row["details"]["ring"], 0)
+        self.assertEqual(row["details"]["judges"], "doc:format")
+
+    def test_ledger_failure_does_not_change_exit_code(self):
+        """连不上库：只报黄，退出码还是 0——但必须露头（否则「看着有账、其实没记」）。"""
+        buf = io.StringIO()
+        with mock.patch.object(rg.gm, "load", return_value=([self.DOC_GATE], [])), \
+                mock.patch.object(rg, "run_one", lambda s, timeout=3600: (0, "过了")), \
+                mock.patch.object(rg, "write_ledger",
+                                  side_effect=OSError("connection refused")), \
+                redirect_stdout(buf):
+            code = rg.main(["--ledger"])
+        out = buf.getvalue()
+        self.assertEqual(code, rg.EXIT_OK)
+        self.assertIn("台账没写进去", out)
+        self.assertIn("[黄]", out)
+
+    def test_ledger_row_lands_in_queue(self):
+        buf = io.StringIO()
+        seen = []
+        with mock.patch.object(rg.gm, "load", return_value=([self.DOC_GATE], [])), \
+                mock.patch.object(rg, "run_one", lambda s, timeout=3600: (0, "过了")), \
+                mock.patch.object(rg, "write_ledger",
+                                  side_effect=lambda rows: seen.extend(rows) or len(rows)), \
+                redirect_stdout(buf):
+            rg.main(["--ledger"])
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["check_id"], "gate_check_docs")
+        self.assertIn("写了 1 行", buf.getvalue())
+
+    def test_no_ledger_flag_writes_nothing(self):
+        buf = io.StringIO()
+        with mock.patch.object(rg.gm, "load", return_value=([self.DOC_GATE], [])), \
+                mock.patch.object(rg, "run_one", lambda s, timeout=3600: (0, "过了")), \
+                mock.patch.object(rg, "write_ledger") as w, redirect_stdout(buf):
+            rg.main([])
+        w.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

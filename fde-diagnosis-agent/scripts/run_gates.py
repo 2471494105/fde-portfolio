@@ -53,6 +53,63 @@ def _last_line(text: str) -> str:
     return "(没有输出)"
 
 
+# 闸的结果 → `gov_check_run.status` 的五态。依据 `data/schema_gov_check_run.sql` 的口径：
+# ok / warn / fail / error / skipped。`skipped` 是「跑了但一条结论都没下」——没库时的退 2
+# 属于这一类，不能记成 ok（DataHub / Soda 都不把「没判」写成成功）。
+_LEDGER_STATUS = {
+    "ok": "ok",
+    "over_budget": "warn",
+    "warn": "warn",
+    "fail": "fail",
+    "unobserved": "skipped",
+}
+
+
+def ledger_row(gate: dict, outcome: str, elapsed_ms: int, tail: str) -> dict:
+    """把一次闸的结果翻成 `gov_check_run` 的一行（P2，2026-12-13）。
+
+    为什么不新开一张表、也不给 `gate_states.json` 加 `seen_ok`：这张台账**已经存在**，
+    仓库里 18 个脚本在写它。再开一张，就是同一件事记两本账——那正是本仓库反复治的病
+    （见 `check_registry_consistency.py`）。环与预算放进 `details`：DDL 的 `details` 是 JSONB，
+    装得下，不必加列（加列要同时改 SQL、`runlog.STATUSES` 的对照测试与老行回填）。
+
+    `check_id` 用 `gate_<脚本名>`：稳定、可 grep、不与已有的 `alert_sweep` / `data_health`
+    这类业务判据撞名。改闸文件名 = 换一个新 id，历史断在这里——所以文件名不要随手改。
+    """
+    status = _LEDGER_STATUS[outcome]
+    return {
+        "check_id": f"gate_{Path(gate['path']).stem}",
+        "status": status,
+        "red_count": 1 if status == "fail" else 0,
+        "yellow_count": 1 if status == "warn" else 0,
+        "duration_ms": int(elapsed_ms),
+        "dataset": f"gates/ring{gate['ring']}",
+        "details": {
+            "label": gate["label"],
+            "ring": gate["ring"],
+            "judges": gate.get("judges"),
+            "budget_s": gate["budget_s"],
+            "over_budget": outcome == "over_budget",
+            "severity": gate["severity"],
+            "promotion": gate["promotion"],
+            "tail": tail[:300],
+        },
+    }
+
+
+def write_ledger(records: list[dict], dsn: str | None = None) -> int:
+    """逐行写台账，返回写成功行数。连不上库会抛——由调用方决定怎么露头。"""
+    # 以脚本方式跑时 sys.path[0] 是 scripts/，`app` 包在仓库根，必须先补根——
+    # 否则这条分支只在「被 import」时能用，亲手跑 `--ledger` 反而失败。
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from app.ds import runlog
+
+    for r in records:
+        runlog.record(**r, dsn=dsn or runlog.WRITE_DSN)
+    return len(records)
+
+
 def run_one(script: str, timeout: int = 3600) -> tuple[int, str]:
     p = subprocess.run(
         [PY, "-X", "utf8", str(ROOT / script)],
@@ -88,6 +145,8 @@ def select(argv: list[str] | None = None) -> tuple[list[dict], dict]:
     ap.add_argument("--skip-db", action="store_true",
                     help="跳过 deps=db 的闸（记未观测，不记绿）")
     ap.add_argument("--only", help="只跑标签里含这几个字的闸（子串匹配）")
+    ap.add_argument("--ledger", action="store_true",
+                    help="把每道闸的结果写进 gov_check_run（连不上库只报黄，不改退出码）")
     args = ap.parse_args(argv)
     rings = _parse_rings(args.ring)
 
@@ -105,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     red: list[str] = []
     yellow: list[str] = []
     unobserved: list[str] = []
+    records: list[dict] = []
     batch_start = time.monotonic()
     current_ring = None
 
@@ -120,29 +180,32 @@ def main(argv: list[str] | None = None) -> int:
         if args.skip_db and g["deps"] == "db":
             print(f"  跳   [{label}] {script}  --skip-db（未观测，不记绿）")
             unobserved.append(label)
+            if args.ledger:
+                records.append(ledger_row(g, "unobserved", 0, "--skip-db 跳过，没有跑"))
             continue
 
         start = time.monotonic()
         code, tail = run_one(script)
         spent = time.monotonic() - start
-        cost = f"{spent:.1f}s/{budget}s" + (" 超预算" if spent > budget else "")
+        over = spent > budget
+        cost = f"{spent:.1f}s/{budget}s" + (" 超预算" if over else "")
 
         if code == 2:
-            tag, bucket = "未观测", unobserved
+            outcome, tag, bucket = "unobserved", "未观测", unobserved
         elif code != 0 and g["severity"] == "warn":
-            tag, bucket = "黄(本闸标 warn)", yellow
+            outcome, tag, bucket = "warn", "黄(本闸标 warn)", yellow
         elif code != 0:
-            tag, bucket = "红  ", red
+            outcome, tag, bucket = "fail", "红  ", red
         else:
-            tag, bucket = "OK  ", None
-        if spent > budget:
-            tag = ("黄 " if bucket is None else tag)
-            if bucket is None:
-                bucket = yellow
+            outcome, tag, bucket = "ok", "OK  ", None
+        if over and outcome == "ok":
+            outcome, tag, bucket = "over_budget", "黄(超预算)", yellow
 
         print(f"  {tag} [{label}] {cost}  {tail[:110]}")
         if bucket is not None:
             bucket.append(label)
+        if args.ledger:
+            records.append(ledger_row(g, outcome, int(spent * 1000), tail))
 
     total = time.monotonic() - batch_start
     print()
@@ -157,6 +220,16 @@ def main(argv: list[str] | None = None) -> int:
         base = gm.baseline()
         print(f"未分类 {len(unclassified)} 道（基线 {len(base)}）——"
               f"见 {gm.BASELINE_PATH.relative_to(ROOT).as_posix()}，分类一批删一行。")
+
+    if args.ledger:
+        # 台账是附加证据，不是判据：写不进去不改退出码，但必须露头——否则「看着有账、
+        # 其实一行没写」会让人以为某道闸 30 天没红过，而真相是这 30 天没记账。
+        try:
+            n = write_ledger(records)
+            print(f"台账：往 gov_check_run 写了 {n} 行（环与预算在 details，没有加列）")
+        except Exception as e:  # noqa: BLE001 - 连库失败原因很多，一律当黄报出来
+            print(f"  [黄] 台账没写进去（{type(e).__name__}: {e}）——退出码不受影响，"
+                  "但「哪道闸多久没红」这批是空的")
 
     if red:
         print(f"有红 {len(red)} 道：{'、'.join(red)}——修完再提交。")

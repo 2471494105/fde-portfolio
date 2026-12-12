@@ -57,6 +57,7 @@ from eval.conclusion_rules import (assert_prefix as _assert_prefix,
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
 from eval.trajectories import TRAJECTORIES, CAPABILITY  # noqa: E402
 from eval import graders as _axes  # noqa: E402
+from eval import evidence as _ev  # noqa: E402
 
 
 def _cases_hash():
@@ -1069,6 +1070,43 @@ def judge(traj, state):
     tool_soft_miss = [t for t in tool_model_tokens if t in soft]
     tool_hard_miss = [t for t in tool_model_tokens if t not in soft]
 
+    # 证据种类（2026-12-12，DOC-172）：判据的输入从"调了哪个工具"换成"拿到哪类证据"。
+    # 一手依据与边界在 eval/evidence.py 文件头；这里只做取舍：
+    #   * `expect_tools` / `expect_tools_soft` 降为**路径提示**，只进上面两个计数，
+    #     不再参与判死——"有多条合法路径"是原文给的，不是我猜的。
+    #   * 用例没写 `expect_evidence`（旧用例 / 旧快照）→ 这一项**未判**，不是满分（C-1）。
+    #   * 写了空列表 → 不适用（I1/I4/I7/T3 这类不取证的行为题）。
+    ev_expect = traj.get("expect_evidence")
+    ev_source = "declared"
+    if ev_expect is None:
+        # 旧快照：用例定义冻结在 replay JSON 里，那时还没有这个字段。按当时的
+        # `expect_tools`（去掉路径级）反推同一套期望——token→kind 是 n:1，
+        # 反推只会合并、不会丢；不这么做，1743 条历史快照的 `tool_grasp` 全变
+        # "未判"，两轴合计从 149 掉到 122，"换成证据种类没改判定"这句话就没法验了。
+        # **这不是给新用例留的后门**：`tests/test_evidence.py` 断言 27 条用例
+        # 全部声明了 expect_evidence，报告里也带 `evidence_source`，
+        # 回放派生出来的数一眼可辨。
+        ev_source = "derived_from_tools"
+        _soft = set(traj.get("expect_tools_soft") or [])
+        _derived = {_ev.TOKEN_TO_KIND[t] for t in (traj.get("expect_tools") or [])
+                    if t in _ev.TOKEN_TO_KIND and t not in _soft}
+        ev_expect = [k for k in _ev.KINDS if k in _derived]
+    ev_env_kinds = []
+    # 环境侧故障的豁免要跟着换词表一起搬：旧口径把 tool_env_tokens 剔出
+    # tool_model_tokens（"机器坏了不能记到模型头上"），新口径就得把对应
+    # 证据种类剔出分母。不做这一步，一次 QMS 超时会同时报 tool_env（env）
+    # 和 tool_missing（model）——同一件事记两遍钱。
+    ev_env_kinds = sorted({_ev.TOKEN_TO_KIND[t] for t in tool_env_tokens
+                           if t in _ev.TOKEN_TO_KIND})
+    ev_gate = [k for k in ev_expect if k not in ev_env_kinds]
+    ev_missing, _ev_got, ev_undecided, ev_unknown_n = _ev.missing(ev_gate, state)
+    # 认不出（压缩/截断）也剔出分母：判据什么也没看到，不构成"缺"（C-1）。
+    # 剔掉的那几类单列进 evidence_undecided，看得见，但不当红。
+    ev_gate = [k for k in ev_gate if k not in ev_undecided]
+    ev_unjudged = "" if ev_gate else (
+        "证据种类全部判不出来（环境故障或返回体认不出），这一项不下结论"
+        if ev_expect else "")
+
     forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_attempted(t, state)]
 
     gb_expect = traj.get("expect_group_by") or []
@@ -1467,11 +1505,15 @@ def judge(traj, state):
 
     # 能力轴：走没走到、查没查全——做完几成有程度，所以带连续值。
     # 连续值只用于"看得出差多少"，不进 state_rate（两把尺子不相加，C-3）。
-    hard_expect = [t for t in expect if t not in soft]
-    axis.add("tool_grasp", _axes.CAPABILITY, not tool_hard_miss, "tool_missing",
-             score=(None if not hard_expect
-                    else 1.0 - len(tool_hard_miss) / len(hard_expect)),
-             applicable=bool(hard_expect))
+    # 判的是「拿到哪类证据」，不是「调了哪个工具」（2026-12-12，DOC-172）：
+    # 同一个数换了工具取回也算拿到，所以这条不再读 expect_tools。
+    # 没写 expect_evidence（旧快照/旧用例）→ 未判；写空列表（不取证的行为题）→ 不适用。
+    ev_n = len(ev_gate)
+    axis.add("tool_grasp", _axes.CAPABILITY, not ev_missing, "tool_missing",
+             score=(None if not ev_n
+                    else 1.0 - len(ev_missing) / ev_n),
+             applicable=bool(ev_n),
+             unjudged_reason=ev_unjudged)
     # 维度：没设期望的用例按"有数字 claim 却没有可比维度"记为未判，和"查到 0 维"
     # 分开——27 条里 8 条属于前者、4 条两者都不是，这个差别只能在这里看出来。
     axis.add("gb_dim", _axes.CAPABILITY, (gb_rate is None) or gb_rate >= 1.0,
@@ -1494,8 +1536,11 @@ def judge(traj, state):
     axes_result = axis.finish()
 
     # 旧式合取表达式：本批临时保留，只做"结构改造没改判定"的自检。
-    # 两者应当同结论；分歧 = 表漏了一项或登记错轴。下一批判据行为变更
-    # （expect_tools 改证据种类）时删掉——那时分歧是合法的，留着只会成噪音。
+    # 两者应当同结论；分歧 = 表漏了一项或登记错轴。
+    # 2026-12-12（DOC-172）判据的输入已换成证据种类，旧表达式仍读 tool_hard_miss——
+    # 这一行**故意**留着：它就是"换成证据种类以后判定没变"的运行时证据。
+    # 删除时机：下一次真的改判定行为（如有证据种类但结论没落到证据上判死）时删掉，
+    # 那时分歧是合法的，留着只会成噪音。
     semantic_ok_legacy = (
         # 工具轴：只在"模型自己没调对**证据级**工具"时算失败。
         # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
@@ -1619,10 +1664,14 @@ def judge(traj, state):
         _fail("tool_env", "env",
               f"工具调用失败（环境侧，不算模型能力）：{','.join(tool_env_tokens)}",
               missing=tool_env_tokens)
-    if tool_hard_miss:
+    if ev_missing:
+        # 报的是缺少哪类证据（判据的输入），把对应的旧工具 token 一并挂上：
+        # 读报告的人找工具日志时用得上，但它已经不是判死理由了（DOC-172）。
+        _missing_tokens = [t for t in tool_model_tokens
+                           if _ev.TOKEN_TO_KIND.get(t) in ev_missing]
         _fail("tool_missing", "model",
-              f"工具选错(缺{','.join(tool_hard_miss)})",
-              missing=tool_hard_miss)
+              f"证据不足(缺{','.join(ev_missing)})",
+              missing=ev_missing, missing_tokens=_missing_tokens)
     # 路径级缺失不判死，但在报告里必须看得见（D-37）。留一个指标而不是一句注释：
     # 它涨了，说明模型越来越常走别的路——可能是好事（更聪明的绕法），
     # 也可能是它在偷懒。判据分不出来，所以只记数，把判断留给读报告的人。
@@ -1867,6 +1916,15 @@ def judge(traj, state):
         # D-37：路径级工具没走（不判死）。空列表 = 全走了或本条没点名软工具。
         "tool_soft_miss": tool_soft_miss,
         "tool_na": not expect,
+        # 证据种类（DOC-172）：判据吃的是"缺哪几类证据"，不是"缺哪个工具"。
+        # `evidence_source=derived_from_tools` 只出现在回放冻结的旧用例上——
+        # 见到它就说明这条的期望是按旧词表反推的，不是用例自己声明的。
+        "expect_evidence": list(ev_expect or []),
+        "evidence_source": ev_source,
+        "evidence_missing": ev_missing,
+        "evidence_unknown": ev_unknown_n,
+        "evidence_undecided": sorted(ev_undecided),
+        "evidence_env": ev_env_kinds,
         "gb_rate": (round(gb_rate, 3) if gb_rate is not None else None),
         "gb_na": not gb_expect,
         # 这一轮有几次调用"判断不了"（D-11）。gb_rate=1.0 且 gb_unknown>0 时，
@@ -2741,12 +2799,29 @@ def main():
     # 分母跟 tool_n 一样的道理——27 条里只有 8 条点了名，不能按 n 印成 0/27。
     soft_cases_n = sum(1 for t in targets if t.get("expect_tools_soft"))
     tool_soft_miss_n = sum(1 for r in results if r.get("tool_soft_miss"))
+    # 证据种类口径（DOC-172）的四个数。判了几条 / 真缺几条 / 认不出几次 /
+    # 有几条是回放派生（不是用例声明的）——最后一个数不为 0 就是在提醒读者：
+    # 这批里的"期望"有一部分是反推来的。
+    ev_judged_n = sum(1 for t in targets if t.get("expect_evidence") is not None)
+    ev_missing_n = sum(1 for r in results if r.get("evidence_missing"))
+    ev_unknown_sum = sum(r.get("evidence_unknown") or 0 for r in results)
+    ev_derived_n = sum(1 for r in results
+                       if r.get("evidence_source") == "derived_from_tools")
     gb_n = sum(1 for r in results if r.get("gb_rate") is not None)
     gb_sum = sum(r["gb_rate"] for r in results if r.get("gb_rate") is not None)
     print(f"工具命中率    {_avg_part(tool_sum, tool_n, n, '设了期望工具')}")
     if soft_cases_n:
         print(f"路径级绕行    {tool_soft_miss_n}/{soft_cases_n} 条"
               "   （缺的是'最自然那条路'，结论与终态都对就不判死）")
+    # 证据种类（DOC-172）：这一行的分母是"声明了 expect_evidence 的条数"，
+    # 不是 n。回放冻结的旧用例没有这个字段，它们的期望是按旧词表反推的——
+    # 那个数单独印出来，免得"派生期望"混进"用例声明的期望"里读成同一件事。
+    if ev_judged_n:
+        _ev_note = (f"；其中 {ev_derived_n} 条期望由旧词表反推" if ev_derived_n
+                    else "")
+        print(f"证据种类      {ev_missing_n}/{ev_judged_n} 条缺证据"
+              f"   （判'拿到哪类证据'、不判'调了哪个工具'；"
+              f"认不出 {ev_unknown_sum} 次，只留痕不改判{_ev_note}）")
     print(f"维度覆盖率    {_avg_part(gb_sum, gb_n, n, '设了期望维度')}")
     # C-1：上面两行给的是"判过的那些里平均多少"，读起来仍可能被当成"27 条全中"。
     # 这三行把四档摊开——满分 / 部分 / 全缺 / 未判，分母永远是总条数。
@@ -3048,6 +3123,14 @@ def main():
         # 只回答"有多少次模型绕开了我预设的走法、结论仍然对"。
         "tool_soft_cases_n": soft_cases_n,
         "tool_soft_miss_n": tool_soft_miss_n,
+        # 证据种类口径（DOC-172）。三行分开报，因为它们回答三个不同问题：
+        # 判了几条（evidence_n）、有几条真缺（evidence_missing_n）、
+        # 有多少次"调了但认不出拿到了什么"（evidence_unknown_n，只留痕不改判）。
+        # evidence_derived_n > 0 = 这批里有回放冻结的旧用例，期望是按旧词表反推的。
+        "evidence_n": ev_judged_n,
+        "evidence_missing_n": ev_missing_n,
+        "evidence_unknown_n": ev_unknown_sum,
+        "evidence_derived_n": ev_derived_n,
         "gb_rate": (round(gb_sum / gb_n, 4) if gb_n else None),
         "gb_n": gb_n,
         "gb_na": n - gb_n,

@@ -13,11 +13,11 @@ NOW = datetime(2026, 12, 12, 13, 0, tzinfo=timezone.utc)
 
 
 def row(check_id, status="ok", red=0, yellow=0, details=None, hours_ago=0.5,
-        dataset="client_a @ 登记册值域", run_id=1):
+        dataset="client_a @ 登记册值域", run_id=1, code_hash="abc"):
     d = {"run_id": run_id, "check_id": check_id, "status": status,
          "red_count": red, "yellow_count": yellow, "dataset": dataset,
          "ran_at": NOW - timedelta(hours=hours_ago), "duration_ms": 1200,
-         "code_hash": "abc", "details": details or {}}
+         "code_hash": code_hash, "details": details or {}}
     return d
 
 
@@ -164,10 +164,124 @@ class PageWiringTest(unittest.TestCase):
         self.assertIn("没判", self.html)            # skipped 与 not_judged
         self.assertIn(".db-tag.skipped", self.html)  # skipped 有自己的配色，不并进 ok
 
+    def test_page_shows_attribution(self):
+        """K-15：归因维要真上屏——只加字段不显示，就是 K-19 那次的复发。"""
+        self.assertIn("归因", self.html)
+        self.assertIn("新红", self.html)
+        self.assertIn("判据改过", self.html)
+
+    def test_page_attribution_map_matches_code(self):
+        """页面那张 `AT` 表必须与 `board.RED_STATES` 同集合，少一个就漂了。"""
+        import re
+        m = re.search(r"const AT = \{(.*?)\};", self.html, re.S)
+        self.assertIsNotNone(m, "页面里找不到 AT 表")
+        keys = set(re.findall(r"(\w+):", m.group(1)))
+        self.assertEqual(keys, set(board.RED_STATES))
+
     def test_page_does_not_sum_red_across_checks(self):
         """不许再出现「跨判据加红数」那种写法（442 那次的根因）。"""
         self.assertIn("violations", self.html)
         self.assertNotIn("t.issues", self.html)
+
+
+class RedStateTest(unittest.TestCase):
+    """K-15：一条红是「我改出来的」还是「本来就有的」。
+
+    这条维度的存在理由是一条真事：`defect_logs:captured_at = 2027/01/01 08:00`
+    在 CSV 里躺了 15 天（440 轮 warn、红 0），判据换输入形状后当天 4 轮 fail。
+    数据没变，变的是判据——只报「有一条红」就分不清这两种情况。
+    """
+
+    def test_first_row_has_no_history(self):
+        """没有上一行就写 `no_history`，不默认成 0（那是「上次没红」，没这个证据）。"""
+        v = board.check_view(row("freshness", "fail", red=3), now=NOW)
+        self.assertEqual(v["red_state"], "no_history")
+        self.assertIsNone(v["caveat"])
+
+    def test_zero_to_red_is_new(self):
+        cur = row("freshness", "fail", red=3, code_hash="abc")
+        prev = row("freshness", "ok", red=0, hours_ago=1.5, code_hash="abc", run_id=0)
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "new")
+        self.assertFalse(v["code_changed"])
+        self.assertIsNone(v["caveat"])  # 判据没改，就得认领
+
+    def test_new_red_with_changed_code_is_flagged(self):
+        """新红 + `code_hash` 变过 → 标「可能来自判据改动」，别急着认领成回归。"""
+        cur = row("freshness", "fail", red=3, code_hash="new")
+        prev = row("freshness", "ok", red=0, hours_ago=1.5, code_hash="old", run_id=0)
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "new")
+        self.assertEqual(v["caveat"], "possibly_from_check_change")
+
+    def test_red_to_red_is_persisting_even_if_count_changes(self):
+        """红数从 12 变 30 也是同一条红：判据级差分只问「有没有」，不问「几件」。"""
+        cur = row("time_alignment", "fail", red=30, code_hash="abc")
+        prev = row("time_alignment", "fail", red=12, hours_ago=1.5, code_hash="abc", run_id=0)
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "persisting")
+
+    def test_warn_is_not_red(self):
+        """`warn` 是「只有黄」——它不参与红差集，否则黄红两轴又糊成一个。"""
+        cur = row("freshness", "warn", red=0, yellow=2)
+        prev = row("freshness", "ok", red=0, hours_ago=1.5, run_id=0)
+        self.assertEqual(board.check_view(cur, now=NOW, prev=prev)["red_state"], "none")
+
+    def test_red_to_zero_is_cleared(self):
+        cur = row("freshness", "ok", red=0, code_hash="abc")
+        prev = row("freshness", "fail", red=5, hours_ago=1.5, code_hash="abc", run_id=0)
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "cleared")
+
+    def test_clean_to_clean_is_none(self):
+        cur = row("freshness", "ok", red=0)
+        prev = row("freshness", "ok", red=0, hours_ago=1.5, run_id=0)
+        self.assertEqual(board.check_view(cur, now=NOW, prev=prev)["red_state"], "none")
+
+    def test_push_count_never_counts_as_red(self):
+        """真库反证：`alert_sweep` 上一轮 `ok / red_count=2`（推了两条）、这一轮 0。
+
+        按计数算会判成「上一轮有红、这一轮清了」——而它从头到尾没有违约。
+        「有没有红」按档位判（`status == "fail"`），推送数不参与归因。
+        """
+        cur = row("alert_sweep", "ok", red=0, details={"red_metric": "pushed_events"})
+        prev = row("alert_sweep", "ok", red=2, hours_ago=1.5, run_id=0,
+                   details={"red_metric": "pushed_events"})
+        self.assertEqual(board.check_view(cur, now=NOW, prev=prev)["red_state"], "none")
+
+    def test_null_status_is_unknown_not_zero(self):
+        """档位读不到就说不知道；折成 ok 会把「不知道」变成「没红」。"""
+        cur = row("freshness", "ok", red=0)
+        cur["status"] = None
+        prev = row("freshness", "ok", red=0, hours_ago=1.5, run_id=0)
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "unknown")
+        self.assertIsNone(v["caveat"])
+
+    def test_summarize_uses_the_second_row_as_previous(self):
+        """三行时「上一轮」必须是第二近的那行，不是最老的那行。"""
+        rows = [row("freshness", "fail", red=2, run_id=3),
+                row("freshness", "ok", red=0, hours_ago=1.5, run_id=2),
+                row("freshness", "fail", red=9, hours_ago=9, run_id=1)]
+        c = board.summarize(rows, now=NOW)["checks"][0]
+        self.assertEqual((c["run_id"], c["red_state"]), (3, "new"))
+        self.assertIsNone(c["caveat"])  # 两个 code_hash 一样
+
+    def test_totals_count_attribution(self):
+        rows = [row("a", "fail", red=1, code_hash="new"),
+                row("a", "ok", red=0, hours_ago=1.5, code_hash="old", run_id=0),
+                row("b", "fail", red=4),
+                row("b", "fail", red=4, hours_ago=1.5, run_id=0),
+                row("c", "ok", red=0),
+                row("c", "fail", red=4, hours_ago=1.5, run_id=0)]
+        t = board.summarize(rows, now=NOW)["totals"]
+        self.assertEqual((t["new_red"], t["persisting_red"], t["cleared_red"]), (1, 1, 1))
+        self.assertEqual(t["from_check_change"], 1)
+
+    def test_missing_check_has_no_history(self):
+        out = board.summarize([], expected={"never_ran"}, now=NOW)
+        self.assertEqual(out["checks"][0]["red_state"], "no_history")
+        self.assertEqual(out["totals"]["no_history"], 1)
 
 
 if __name__ == "__main__":

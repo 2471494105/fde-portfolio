@@ -32,6 +32,32 @@ K-18 加了 `reason` 正交、K-13 让语料成为身份的一维，**页面一�
    所以这里只给**违约族**算 `violations`（认 `details.violation_count` 这个显式标记，
    K-16 起由 `collect_issues` 写入），其余判据如实回传它自己的 `red` 与 `red_metric`。
 
+第五条：红是「新翻出来的」还是「本来就有的」（K-15）
+------------------------------------------------
+判据一旦看得见，历史红会成批翻出来。`defect_logs:captured_at = 2027/01/01 08:00`
+在 CSV 里躺了 15 天（440 轮 `warn`、红 0），判据换输入形状后当天 4 轮 `fail`——
+数据没变，变的是判据。这时若只报「有一条红」，改判据的人会以为是自己弄坏的，
+而真正的问题（源端写错了日期）反而被当成自己造的。
+
+所以每行多一个**归因维**：`red_state ∈ {new, persisting, cleared, none,
+no_history, unknown}`，取的是「这一行」与「同一个 `check_id` 的上一行」的比较。
+判据改过（`code_hash` 不同）时，`new` 一律带 `possibly_from_check_change`——
+这正是 dbt 的做法：`state:modified` 只检测代码/配置/manifest 元数据的变化，
+「not changes to the data itself」，两条通道分开报，不合并成一个红数。
+
+两条不许省的边界：
+- **上一行取不到就写 `no_history`**，不默认成 0（那是「上次没红」，我们没有这个证据）。
+  依据同 dbt：「If a seed file is >1 MiB in size, dbt cannot compare its contents and
+  will raise a warning as such」——比不了就说比不了。
+- **「有没有红」按档位判（`status == "fail"`），不按 `red_count > 0` 判。**
+  真库反证：`alert_sweep` 上一轮 `ok / red_count=2`（推了两条），按计数算会判成
+  「上一轮有红、这一轮清了」——而它从来没有违约。档位是 K-17/K-18 统一过的那根轴。
+
+局限（写进 DOC-164）：差分只到**判据级**。同一判据里「上周红的是 A 列、这周红的是 B 列」
+会显示成 `persisting`——因为台账里普遍没有逐项身份（只有 `time_alignment` 写了
+`red_ids`，而它是 2 个库名，不是行身份）。要做到逐项差分，得由写侧补一份稳定的
+`details.red_items`，那条登记在 K-20。
+
 失效条件
 --------
 - 这份读侧只在「每个 `check_id` 只有一份语料」时成立（K-13 的闸在守）。
@@ -96,9 +122,64 @@ def _age_hours(stamp, now: datetime) -> float | None:
     return (now - stamp).total_seconds() / 3600.0
 
 
+def _is_red(row: dict) -> bool | None:
+    """这一行算不算「有红」。判据是**档位**，不是 `red_count`。
+
+    真库反证（2026-12-12）：`alert_sweep` 上一轮 `status=ok, red_count=2`
+    （推了两条），按 `red_count>0` 算「上一轮有红」会把它判成 `cleared`——
+    而它从头到尾没有违约，只是「这一轮推了、下一轮没推」。档位才是 K-17/K-18
+    统一过的那个轴：`fail` = 判出了违约，`warn` = 只有黄，`ok` = 干净。
+    `status` 缺失（NULL）→ `None`，不猜。
+    """
+    s = row.get("status")
+    if s is None:
+        return None
+    return str(s) == "fail"
+
+
+def _code_changed(cur: dict, prev: dict) -> bool | None:
+    a, b = cur.get("code_hash"), prev.get("code_hash")
+    if not a or not b:
+        return None
+    return str(a) != str(b)
+
+
+RED_STATES = ("new", "persisting", "cleared", "none", "no_history", "unknown")
+
+
+def red_state(row: dict, prev: dict | None) -> dict:
+    """这一行的红相对「同一个 check_id 的上一行」是什么来历（K-15）。
+
+    返回 `{state, code_changed, caveat}`。`caveat` 只有一种取值
+    `possibly_from_check_change`：新红 + 判据改过 → 别急着认领成自己的回归。
+    """
+    if prev is None:
+        return {"state": "no_history", "code_changed": None, "caveat": None}
+    cur, old = _is_red(row), _is_red(prev)
+    if cur is None or old is None:
+        return {"state": "unknown", "code_changed": None, "caveat": None}
+    if cur and not old:
+        state = "new"
+    elif cur:
+        state = "persisting"
+    elif old:
+        state = "cleared"
+    else:
+        state = "none"
+    changed = _code_changed(row, prev)
+    return {
+        "state": state,
+        "code_changed": changed,
+        "caveat": "possibly_from_check_change" if (state == "new" and changed) else None,
+    }
+
+
 def check_view(row: dict, now: datetime | None = None,
-               stale_hours: float = STALE_HOURS) -> dict:
-    """一行台账 → 页面要的字段。`status` 原样透传，不改写、不合并。"""
+               stale_hours: float = STALE_HOURS, prev: dict | None = None) -> dict:
+    """一行台账 → 页面要的字段。`status` 原样透传，不改写、不合并。
+
+    `prev` 传同一个 `check_id` 的上一行（没有就传 `None`），只用于归因维（K-15）。
+    """
     status = row.get("status")
     status = str(status) if status is not None else None
     if status is not None and status not in runlog.STATUSES:
@@ -115,6 +196,7 @@ def check_view(row: dict, now: datetime | None = None,
     # `collect_issues.from_values` 会写），没有它就说明这个 check 的 red 是别的单位。
     violations = d.get("violation_count")
     violations = int(violations) if isinstance(violations, (int, float)) else None
+    attribution = red_state(row, prev)
     return {
         "check_id": row.get("check_id") or "?",
         "run_id": row.get("run_id"),
@@ -137,6 +219,10 @@ def check_view(row: dict, now: datetime | None = None,
         "age_hours": None if age is None else round(age, 1),
         "stale": bool(stale),
         "details_ok": bool(d),
+        # 归因维（K-15）：这一行的红是新翻出来的、还是本来就有的。
+        "red_state": attribution["state"],
+        "code_changed": attribution["code_changed"],
+        "caveat": attribution["caveat"],
     }
 
 
@@ -146,27 +232,34 @@ def summarize(rows: list[dict], expected=None,
 
     `expected`：应当有记录的 `check_id` 集合（页面默认传 `coverage` 的那张班次表）。
     名单里有、台账里没有的，补一行 `status=None` 的「未跑过」——**它不是 0**。
+
+    `rows` 里同一个 `check_id` 可以有多行：最近一行当「这一轮」，第二近的当「上一轮」
+    （只给归因维用）。传一行就是 `no_history`，不猜。
     """
     now = now or datetime.now(timezone.utc)
-    have = {}
+    groups: dict[str, list[dict]] = {}
     for row in rows:
         cid = row.get("check_id")
         if not cid:
             continue
-        # 同一 check_id 多行时取最近一行（按 ran_at）。K-13 的闸保证只有一份语料；
-        # 真接第二份那天这里必须改成 (check_id, dataset)，见模块注释。
-        old = have.get(cid)
-        if old is None or _newer(row, old):
-            have[cid] = row
+        groups.setdefault(cid, []).append(row)
 
-    checks = [check_view(r, now=now, stale_hours=stale_hours) for r in have.values()]
-    for cid in sorted(set(expected or ()) - set(have)):
+    checks = []
+    for grp in groups.values():
+        # K-13 的闸保证只有一份语料；真接第二份那天这里必须改成 (check_id, dataset)，
+        # 见模块注释。
+        grp.sort(key=_order_key, reverse=True)
+        checks.append(check_view(grp[0], now=now, stale_hours=stale_hours,
+                                 prev=grp[1] if len(grp) > 1 else None))
+
+    for cid in sorted(set(expected or ()) - set(groups)):
         checks.append({
             "check_id": cid, "run_id": None, "status": None, "status_label": _LABEL[None],
             "red": 0, "issues": None, "violations": None, "red_metric": "",
             "yellow": 0, "not_judged": 0, "notes": 0,
             "judged": 0, "considered": 0, "dataset": "",
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
+            "red_state": "no_history", "code_changed": None, "caveat": None,
         })
 
     checks.sort(key=lambda c: (_RANK.get(c["status"], 9),
@@ -188,33 +281,45 @@ def summarize(rows: list[dict], expected=None,
                           if c.get("violations") is not None),
         "violations_checks": sum(1 for c in checks if c.get("violations") is not None),
         "missing": sum(1 for c in checks if c["status"] is None),
+        # 归因维（K-15）：新翻出来的红、持续的红、这轮清掉的红，各数各的。
+        # 「可能来自判据改动」单列，因为它不是一个结论，只是一个提醒。
+        "new_red": sum(1 for c in checks if c["red_state"] == "new"),
+        "persisting_red": sum(1 for c in checks if c["red_state"] == "persisting"),
+        "cleared_red": sum(1 for c in checks if c["red_state"] == "cleared"),
+        "no_history": sum(1 for c in checks if c["red_state"] == "no_history"),
+        "from_check_change": sum(1 for c in checks
+                                 if c["caveat"] == "possibly_from_check_change"),
         "stale_hours": stale_hours,
     }
     return {"generated_at": now.isoformat(), "checks": checks, "totals": totals}
 
 
+def _order_key(row: dict) -> tuple:
+    """排序键 `(ran_at, run_id)`；`ran_at` 读不出来时给最早的时刻（排到最后）。"""
+    t = row.get("ran_at")
+    if isinstance(t, str):
+        try:
+            t = datetime.fromisoformat(t.replace("Z", "+00:00"))
+        except ValueError:
+            t = None
+    if t is None:
+        t = datetime.min.replace(tzinfo=timezone.utc)
+    elif t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return (t, int(row.get("run_id") or 0))
+
+
 def _newer(a: dict, b: dict) -> bool:
-    def key(r):
-        t = r.get("ran_at")
-        if isinstance(t, str):
-            try:
-                t = datetime.fromisoformat(t.replace("Z", "+00:00"))
-            except ValueError:
-                t = None
-        if t is None:
-            return datetime.min.replace(tzinfo=timezone.utc)
-        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-    ra, rb = key(a), key(b)
-    if ra == rb:
-        return int(a.get("run_id") or 0) > int(b.get("run_id") or 0)
-    return ra > rb
+    return _order_key(a) > _order_key(b)
 
 
-def fetch_rows(dsn: str = runlog.CLIENT_DSN, limit: int = 5000) -> list[dict]:
-    """每个 `check_id` 取最近一行。
+def fetch_rows(dsn: str = runlog.CLIENT_DSN, limit: int = 5000,
+               per_check: int = 2) -> list[dict]:
+    """每个 `check_id` 取最近 `per_check` 行（默认 2：这一行 + 上一行）。
 
-    为什么用 `DISTINCT ON` 而不是「取最近 N 行再在 Python 里归约」：后者在判据
-    数量增长后会把老判据挤出窗口——页面于是显示「未跑过」，而它其实在跑。
+    为什么用窗口函数而不是「取最近 N 行再在 Python 里归约」：后者在判据数量增长后会把
+    「上次没红」的记忆挤出去——页面于是把一条老红判成「新红」，正好把 K-15 要防的
+    误读自己造出来。`per_check=2` 是归因维的最小需求：多取没用，少取算不出差集。
     `limit` 只兜住「check_id 数量爆炸」这种事故，正常远用不到。
     """
     import psycopg
@@ -222,10 +327,13 @@ def fetch_rows(dsn: str = runlog.CLIENT_DSN, limit: int = 5000) -> list[dict]:
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT DISTINCT ON (check_id) run_id, check_id, ran_at, duration_ms, status,"
-            " red_count, yellow_count, dataset, code_hash, details"
-            " FROM gov_check_run ORDER BY check_id, ran_at DESC, run_id DESC LIMIT %s",
-            (int(limit),),
+            "SELECT run_id, check_id, ran_at, duration_ms, status,"
+            " red_count, yellow_count, dataset, code_hash, details FROM ("
+            "  SELECT *, row_number() OVER (PARTITION BY check_id"
+            "    ORDER BY ran_at DESC, run_id DESC) AS rn"
+            "  FROM gov_check_run) t"
+            " WHERE rn <= %s ORDER BY check_id, rn LIMIT %s",
+            (int(per_check), int(limit)),
         )
         return [dict(r) for r in cur.fetchall()]
 

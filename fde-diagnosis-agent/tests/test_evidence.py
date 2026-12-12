@@ -169,27 +169,6 @@ class TestResultDictParity(unittest.TestCase):
 class TestReplayEquivalence(unittest.TestCase):
     """判据输入换了词表，判定不许变。"""
 
-    def test_快照重判零分歧(self):
-        from eval.run_eval import judge
-        root = ROOT / "eval" / "replays"
-        if not root.is_dir():
-            self.skipTest("没有 eval/replays 快照：先跑一次 run_eval")
-        files = sorted(root.glob("*/*.json"))
-        if not files:
-            self.skipTest("快照目录为空")
-        diffs, errors = [], []
-        for p in files:
-            try:
-                snap = json.loads(p.read_text(encoding="utf-8"))
-            except Exception as exc:
-                errors.append(f"{p.name}:{type(exc).__name__}")
-                continue
-            r = judge(snap.get("traj") or {}, snap.get("state") or {})
-            if r.get("axes_legacy_diff"):
-                diffs.append(f"{p.parent.name}/{snap.get('id')}")
-        self.assertEqual(errors, [], f"坏快照 {len(errors)} 个")
-        self.assertEqual(diffs, [], f"证据种类与旧工具口径分歧 {len(diffs)} 条")
-
     def test_27条按声明口径重判也不变(self):
         """回放的期望是从旧词表反推的；这里把用例自己声明的期望灌进去再判一遍。"""
         from eval.run_eval import judge

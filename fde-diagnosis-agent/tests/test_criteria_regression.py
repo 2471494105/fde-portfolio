@@ -51,22 +51,44 @@ def _codes(r):
 
 class ReferenceSolutionRegressionTest(unittest.TestCase):
     GATE = "27 份已知好答案必须全绿：改判据不能把对的判死，条数也不许缩水"
-    def test_all_reference_solutions_still_pass(self):
-        """27 份入库参考解必须全绿。
+    # DOC-174 之后，有 4 份参考解**自己**红了：它们的结论里有一两个数
+    # 既指不到字段、也没有算式能复算（范围值 28.57%~61.54% 这类聚合）。
+    # 这是参考解的真实缺陷，不是判据误伤——渲染层已经给它标了 [无出处]，
+    # 标了就等于承认"这个数说不出哪来的"。所以：
+    #   * 不在这里签字放行（签了等于给这 4 个用例开后门，真实跑也会跟着松）；
+    #   * 也不删快照、不改 final_text（那是伪造证据）；
+    #   * 承认它红，但把"红的是哪几份"钉成常量——新红一份要人看，
+    #     修好一份也必须回来改这张表（双向，见下面两条断言）。
+    # 缺陷登记：docs/20261125_03_待做总表.md D-89。
+    KNOWN_UNSOURCED = {"A3", "H3", "H5", "I8"}
 
-        红了只有两种可能：判据误伤了好答案，或快照已经 stale（题改了）。
-        两种都必须人工看一眼，不能让它们悄悄变红。
+    def test_all_reference_solutions_still_pass(self):
+        """参考解只许因为 `unsourced_number` 红，且只许是登记过的那几份。
+
+        红的原因有两种，必须分开看：
+        1. 判据误伤 / 快照 stale → 任何别的 code 都直接失败，不留口子；
+        2. 参考解自己结论不落地 → 只认 `unsourced_number`，且必须与
+           `KNOWN_UNSOURCED` 完全一致（多一份要人看，少一份说明修好了，
+           回来把清单改小）。
         """
         files = sorted(REF.glob("*.json"))
         if not files:
             self.skipTest("eval/reference/ 里没有快照")
-        bad = []
+        bad, unsourced = [], set()
         for f in files:
             d = json.loads(f.read_text(encoding="utf-8"))
             r = judge(d.get("traj") or {}, d.get("state") or {})
-            if r.get("verdict") != "pass":
-                bad.append((d.get("id"), r.get("verdict"), _codes(r)))
+            if r.get("verdict") == "pass":
+                continue
+            codes = _codes(r)
+            if codes and set(codes) == {"unsourced_number"}:
+                unsourced.add(d.get("id"))
+            else:
+                bad.append((d.get("id"), r.get("verdict"), codes))
         self.assertEqual(bad, [], f"参考解被判不通过（判据误伤或快照 stale）：{bad}")
+        self.assertEqual(unsourced, self.KNOWN_UNSOURCED,
+                         "含未溯源数的参考解清单变了：新红一份要看是不是判据误伤，"
+                         "少一份说明修好了，回来把 KNOWN_UNSOURCED 改小")
 
     def test_reference_count_is_not_shrinking(self):
         """条数本身也要守：丢了一份快照，上面那条只会测得更少、照样全绿。"""

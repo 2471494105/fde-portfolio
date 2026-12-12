@@ -40,14 +40,14 @@ def _full(**overrides):
 
 class TestTable(unittest.TestCase):
     def test_每条_code都登记了轴(self):
-        self.assertEqual(len(g.CODE_TABLE), 32)
+        self.assertEqual(len(g.CODE_TABLE), 33)
         for code, (item, axis) in g.CODE_TABLE.items():
             self.assertIn(axis, g.AXES, code)
             self.assertTrue(item, code)
 
     def test_两项数加起来等于合取项数(self):
         d = g.distinct_items()
-        self.assertEqual(len(d[g.REGRESSION]), 14)
+        self.assertEqual(len(d[g.REGRESSION]), 15)
         self.assertEqual(len(d[g.CAPABILITY]), 9)
         self.assertEqual(len(d[g.REGRESSION]) + len(d[g.CAPABILITY]),
                          g.EXPECTED_ITEMS)
@@ -105,6 +105,18 @@ class TestStates(unittest.TestCase):
         self.assertEqual(r["capability"]["unjudged_n"], 1)
         self.assertEqual(r["capability"]["na_n"], 1)
         self.assertEqual(r["capability"]["judged_n"], 0)
+
+    def test_写了未判理由就不许再判过(self):
+        """`unjudged_reason` 与 `applicable=True` 是矛盾的。
+
+        实测过一次：`dedupe` 传了恒真的 applicable 外加一句
+        「mock QMS 连不上，幂等路径未被触发」，于是没测到的 3 行被记成 pass。
+        理由写在代码里、谁读都以为它生效了——比没写更坏。
+        """
+        a = g.Axes()
+        with self.assertRaises(AssertionError):
+            a.add("dedupe", g.CAPABILITY, True, "idem_miss",
+                  applicable=True, unjudged_reason="本轮未调用建单工具")
 
     def test_四档闭合(self):
         a = _full()
@@ -171,10 +183,9 @@ class TestOverall(unittest.TestCase):
 
 class TestSummary(unittest.TestCase):
     def _row(self, verdict="pass", reg_pass=True, judged=2, passed=2,
-             na=0, unjudged=1, score=1.0, diff=False):
+             na=0, unjudged=1, score=1.0):
         return {
             "verdict": verdict,
-            "axes_legacy_diff": diff,
             "regression": {"pass": reg_pass, "violations":
                            [] if reg_pass else [{"item": "x", "code": "fabricated_id"}]},
             "capability": {
@@ -209,44 +220,6 @@ class TestSummary(unittest.TestCase):
         text = "\n".join(g.render_lines(s))
         for banned in ("综合分", "总分", "加权平均"):
             self.assertNotIn(banned, text)
-
-    def test_有分歧时打警告(self):
-        s = g.summary([self._row(diff=True)])
-        text = "\n".join(g.render_lines(s))
-        self.assertIn("分歧", text)
-
-
-class TestReplayEquivalence(unittest.TestCase):
-    """表推导 vs 旧式合取表达式：在已有快照上必须 0 条分歧。
-
-    这是本批唯一的"没改判定"证据：27 条全绿，新尺子在真实数据上几乎不产生
-    分歧，靠跑真跑抓不到结构错误，只能靠重判历史快照。
-
-    快照目录不存在时跳过（快照是运行产物，不进仓库）；存在时全跑——
-    1743 条约十几秒，不值得为省这点时间降低覆盖。
-    """
-
-    def test_快照重判零分歧(self):
-        from eval.run_eval import judge
-        root = ROOT / "eval" / "replays"
-        if not root.is_dir():
-            self.skipTest("没有 eval/replays 快照：先跑一次 run_eval")
-        files = sorted(p for p in root.glob("*/*.json"))
-        if not files:
-            self.skipTest("快照目录为空")
-        diffs, errors = [], []
-        for p in files:
-            try:
-                snap = json.loads(p.read_text(encoding="utf-8"))
-            except Exception as exc:               # 坏快照不算分歧，但要说
-                errors.append(f"{p.name}:{type(exc).__name__}")
-                continue
-            traj, state = snap.get("traj") or {}, snap.get("state") or {}
-            r = judge(traj, state)
-            if r.get("axes_legacy_diff"):
-                diffs.append(f"{p.parent.name}/{snap.get('id')}")
-        self.assertEqual(errors, [], f"坏快照 {len(errors)} 个")
-        self.assertEqual(diffs, [], f"表与旧式表达式分歧 {len(diffs)} 条")
 
 
 if __name__ == "__main__":

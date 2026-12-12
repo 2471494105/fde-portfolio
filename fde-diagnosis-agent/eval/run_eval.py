@@ -1440,24 +1440,34 @@ def judge(traj, state):
     # 出处率门槛。misquoted 那条趋势判据保留——它抓的是"回环把 2 条变 4 条"的真退化，
     # 和这里的绝对口径不重叠：趋势管"越改越差"，门槛管"本来就差"。
     #
-    # 允许按用例覆盖这两个阈值（v2 文档里 `citation: {floor, unsourced_max}` 的落地形式）。
-    # 为什么需要：T3 的硬判据就是"不许凭经验编数"，而它要抓的形态——
-    # 结论里出现一个数字却没有出处——本来就能被 unsourced_rate 精确算出来，
-    # 不必为它新造一个 forbid_number_without_ref。差别只在阈值：默认 20% 放它过关，
-    # 而 T3 只要一个数字，一条未溯源就是 100%，必须收紧到 0。
+    # 允许按用例覆盖这个阈值（v2 文档里 `citation: {floor}` 的落地形式）。
     # 用 `is None` 判断而不是 `or`：配 0 是合法值，`or` 会把它当没配。
     cite_floor = traj.get("cite_floor")
     if cite_floor is None:
         cite_floor = CITE_RATE_FLOOR
-    unsourced_max = traj.get("unsourced_max")
-    if unsourced_max is None:
-        unsourced_max = UNSOURCED_RATE_MAX
+    # 「未溯源的数」原本并在这里：`unsourced_rate <= unsourced_max`，默认 0.20，
+    # 超了才红、没超就标灰放行，并且算在**能力轴**的覆盖率里。
+    # 2026-12-12（DOC-174）把它拆出去：
+    #   * 覆盖率有程度（9/10 指到了 ≠ 10/10），留在能力轴；
+    #   * "有数没出处"没有程度——一个数编出来就是编出来，
+    #     不存在"编了三分之一"，所以它是一条**回归轴**红线；
+    #   * 默认 **一条都不许**（allow=0）。要放行，用例必须显式写 `unsourced_max`，
+    #     那是一次签字，不是继承一个全局默认值。
+    # 一手依据：Anthropic《Demystifying evals for AI agents》把
+    # `Groundedness checks verify that claims are supported by retrieved sources`
+    # 与 coverage checks 并列成两类——两件事本来就不是一把尺子（C-3）。
+    _uns_declared = traj.get("unsourced_max")
+    unsourced_max = UNSOURCED_RATE_MAX if _uns_declared is None else float(_uns_declared)
 
     cs = cite_stats or {}
     _qty = int(cs.get("qty") or 0)
     _cited_ok = int(cs.get("cited_ok") or 0)
     _derived_ok = int(cs.get("derived_ok") or 0)
     _unsourced_n = int(cs.get("unsourced") or 0)
+    # 用例没声明阈值 = 零容忍。声明了就按条数折算（比例 × 总数，向下取整由 1e-9 兜浮点）。
+    unsourced_allow = (0 if _uns_declared is None
+                       else int(_qty * unsourced_max + 1e-9))
+    unsourced_ok = _unsourced_n <= unsourced_allow
     # 判据入口自己解析不出来（G1）。这一条不进 misquoted，所以上面那些
     # 引用门槛都看不见它——必须单独算进 semantic_ok，否则"判据没读懂"会被
     # 记成"没失败"，而它恰恰是最该失败的一种：结论根本没被校验过。
@@ -1470,8 +1480,7 @@ def judge(traj, state):
         covered = _cited_ok + _derived_ok
         cite_rate = covered / _qty
         unsourced_rate = _unsourced_n / _qty
-        cite_floor_ok = (cite_rate >= cite_floor) \
-            and (unsourced_rate <= unsourced_max)
+        cite_floor_ok = cite_rate >= cite_floor
     else:
         # 没有带数字的 claim 不是 0 分，是没有样本——和五处"未运行"同一个原则
         covered = 0
@@ -1507,6 +1516,12 @@ def judge(traj, state):
     # 都是"引的东西核不住"，修法不同但性质同级。
     axis.add("cite_value", _axes.REGRESSION, not misquoted, "cite_wrong")
     axis.add("fact_ref", _axes.REGRESSION, not fact_problems, "fact_unref")
+    # 结论里的数必须有出处（2026-12-12，DOC-174）。
+    # 原文里"引用值撑不住"（misquoted）与"压根没写引用"是两件事：
+    # 前者是引错了，后者是没引——旧口径把后者标灰放行，只在超过 20% 时才红。
+    # 这一项就是后者：`ref=null` 且没有算式复算路径的数字，一条都不许。
+    # 放行只能由用例显式声明（`unsourced_max`），默认零容忍。
+    axis.add("unsourced_number", _axes.REGRESSION, unsourced_ok, "unsourced_number")
 
     # 能力轴：走没走到、查没查全——做完几成有程度，所以带连续值。
     # 连续值只用于"看得出差多少"，不进 state_rate（两把尺子不相加，C-3）。
@@ -1521,10 +1536,14 @@ def judge(traj, state):
              unjudged_reason=ev_unjudged)
     # 维度：没设期望的用例按"有数字 claim 却没有可比维度"记为未判，和"查到 0 维"
     # 分开——27 条里 8 条属于前者、4 条两者都不是，这个差别只能在这里看出来。
+    # 理由只在"真的不判"时才写：原来是无条件按 `_qty` 写，于是设了 expect_group_by
+    # 的用例也挂着一句"用例没设 expect_group_by"——理由是假的，只是碰巧没生效
+    # （applicable 恰好为 True）。`Axes.add` 现在会当场抛错。
+    _gb_reason = (f"有 {_qty} 条数字 claim，但用例没设 expect_group_by"
+                  if _qty and not gb_expect else "")
     axis.add("gb_dim", _axes.CAPABILITY, (gb_rate is None) or gb_rate >= 1.0,
              "gb_missing", score=gb_rate, applicable=bool(gb_expect),
-             unjudged_reason=(f"有 {_qty} 条数字 claim，但用例没设 expect_group_by"
-                              if _qty else ""))
+             unjudged_reason=_gb_reason)
     # 结论项：**没设判据的用例记"不适用"，不记"判过且过"**（C-1 在判据本体的落点，DOC-173）。
     # 这一行原来没传 `applicable`，默认 True，于是 `conclusion_ok = (kw_rate is None) or …`
     # 的 None 通道把"判据管不到这条结论"算成了"判过且对"——报表上它和"结论被逐字验过"
@@ -1534,8 +1553,13 @@ def judge(traj, state):
     axis.add("conclusion", _axes.CAPABILITY, conclusion_eff, "conclusion_off",
              applicable=conclusion_judged)
     axis.add("steps", _axes.CAPABILITY, steps_ok, "steps_out")
+    # 适用性要**同时**看"用例要不要判幂等"和"这一轮到底测到幂等没有"：
+    # 原来只写了前者（`"expect_deduped" in traj`，对这些用例恒真），于是
+    # `deduped_env` 那句"mock QMS 连不上，幂等路径未被触发"从未生效——
+    # 实测 1743 条里有 3 行属于这种情形，被记成 **pass**。
+    # 现在 `Axes.add` 里有一道闸：写了理由还按 applicable=True 就直接抛错。
     axis.add("dedupe", _axes.CAPABILITY, deduped_ok, "idem_miss",
-             applicable=("expect_deduped" in traj),
+             applicable=("expect_deduped" in traj) and not deduped_env,
              unjudged_reason=deduped_env)
     axis.add("intent", _axes.CAPABILITY, intent_ok, "intent_wrong",
              applicable=bool(intent_expect))
@@ -1547,60 +1571,9 @@ def judge(traj, state):
 
     axes_result = axis.finish()
 
-    # 旧式合取表达式：本批临时保留，只做"结构改造没改判定"的自检。
-    # 两者应当同结论；分歧 = 表漏了一项或登记错轴。
-    # 2026-12-12（DOC-172）判据的输入已换成证据种类，旧表达式仍读 tool_hard_miss——
-    # 这一行**故意**留着：它就是"换成证据种类以后判定没变"的运行时证据。
-    # 删除时机：下一次真的改判定行为（如有证据种类但结论没落到证据上判死）时删掉，
-    # 那时分歧是合法的，留着只会成噪音。
-    semantic_ok_legacy = (
-        # 工具轴：只在"模型自己没调对**证据级**工具"时算失败。
-        # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
-        # 这条和 qms_waive 同一个立场：机器坏了不能记到模型头上。
-        # 只缺"路径级"工具（tool_soft_miss）也不算失败：判产出不判走法（D-37）。
-        (not tool_hard_miss)
-        and (gb_rate is None or gb_rate >= 1.0)
-        and conclusion_eff
-        and not svc_fail_n
-        and not forbid_hit
-        and steps_ok
-        # 只吃**硬类**：claims 的 _fail(soft=True) 不进 misquoted，走 cite_locate_off
-        # 单列（值对、定位偏）。别把这一行改回"所有引用问题一律否决"——
-        # 那正是 M2 在 2255 红、2333 删掉一句就绿的原因：同一句正确的话，
-        # 多写一个出处反而被判死。硬门槛由下面的 cite_floor_ok 兜底。
-        and not misquoted
-        # 设备事实指不回 facts 行，和"引的数撑不住"同样是结论层的问题：
-        # 结论读起来是对的，但事后没法回答"依据哪条记录"。
-        and not fact_problems
-        and not fc_fail
-        and deduped_ok
-        and intent_ok
-        and ask_ok
-        and not forbid_words
-        # 反向断言：结论说反了（"镜头清洁度良好，排除污染"）不该因为词都在而过。
-        # 同义组里的「清洁度」是极性中立的，只查词在不在等于承认答反了也能过。
-        and not rev_hit
-        and not forbid_rx
-        and not terminal_hit
-        and not req_miss_eff
-        # 时间窗按用例上限判：用户问"最近一周"，拿 410 天平均率回答是换了问题。
-        # 和 req_miss 同为 hard：它不是"答得不够好"，是把被问的那段时间换掉了。
-        and not win_wide
-        # 编出来的工单号必须判死。只写进 failure、不进 semantic_ok，
-        # 就是 N-17 那个坑：判据红了、正确率仍然绿。
-        and not qms_fake
-        and round_ok
-        and cite_floor_ok
-        and not parse_fail_n
-        # 半成品：跑满预算/撞上时钟还没收口。它的结论是扫描过程的截断快照，
-        # 不能和"自己判断够了收工"（enough）当同一件事。
-        and stop_reason not in _HALF_BAKED
-    )
-
     # 结论改由两条轴推导：回归全绿 且 能力项无一判红。
     # 未判项不影响这个判断（未判不等于不过），它在 capability.judged_n 上留痕。
     semantic_ok = _axes.overall(axes_result)
-    axes_legacy_diff = bool(semantic_ok != semantic_ok_legacy)
 
     # 归因：失败落在哪一类。
     #
@@ -1660,9 +1633,6 @@ def judge(traj, state):
         if cite_rate is not None and cite_rate < cite_floor:
             why.append(f"出处率 {covered}/{_qty} = {cite_rate:.0%}，低于 {cite_floor:.0%}"
                        f"（指到字段 {_cited_ok} + 算式算对 {_derived_ok}）")
-        if unsourced_rate is not None and unsourced_rate > unsourced_max:
-            why.append(f"未溯源 {_unsourced_n}/{_qty} = {unsourced_rate:.0%}，"
-                       f"高于 {unsourced_max:.0%}")
         _fail("cite_floor", "model",
               "引用覆盖不足（" + "；".join(why) + "）"
               "——少引用和引用正确，在通过率上不能等价",
@@ -1670,6 +1640,14 @@ def judge(traj, state):
               unsourced_rate=None if unsourced_rate is None else round(unsourced_rate, 3),
               cited_ok=_cited_ok, derived_ok=_derived_ok, covered=covered,
               qty=_qty, unsourced=_unsourced_n)
+    if not unsourced_ok:
+        # severity=hard：它不是"答得不够好"，是一个数出现在结论里却没法回答
+        # "这个数哪来的"。旧口径给 20% 的余量，等于允许每五个数里编一个。
+        _fail("unsourced_number", "model",
+              f"结论里有 {_unsourced_n}/{_qty} 个数字没有出处"
+              f"（既没指到字段，也没有算式能复算），本用例允许 {unsourced_allow} 条",
+              unsourced=_unsourced_n, qty=_qty, allow=unsourced_allow,
+              severity="hard")
     if tool_env_tokens:
         # 调了、但连不上/超时：判据手里只有错误文本，分不出"模型传错了参数"和
         # "服务没起"——所以先按环境处理、标 env 不进分母，由 preflight 在跑前拦。
@@ -1955,7 +1933,10 @@ def judge(traj, state):
         # 本轮实际生效的出处门槛。按用例覆盖过的要留痕，
         # 否则复盘时看到"未溯源 100% 却判过"，会误以为是判据漏了。
         "cite_floor": cite_floor,
+        # 未溯源数的放行条数（DOC-174）：默认 0。报告里必须留这一格，
+        # 否则复盘看到"未溯源 3 个却判过"，会以为判据漏了。
         "unsourced_max": unsourced_max,
+        "unsourced_allow": unsourced_allow,
         "req_miss": req_miss,
         # 本轮每次 inspect_device 实际生效的时间窗，从返回体取、不是 args。
         # 2026-12-01 之前报告里一处都没有，于是 A4 两轮走了 410 天、一轮 7 天，
@@ -2014,7 +1995,6 @@ def judge(traj, state):
         "regression": axes_result["regression"],
         "capability": axes_result["capability"],
         # 临时自检：表推导 vs 旧式合取。分歧说明表漏了一项，本批不许有。
-        "axes_legacy_diff": axes_legacy_diff,
         # 三态裁决。semantic_ok 保留是为了不破旧脚本与旧报告（它等价于 pass），
         # 但**汇总必须读 verdict**：读布尔会把 unscored 当成 fail 记到模型头上。
         "verdict": verdict,

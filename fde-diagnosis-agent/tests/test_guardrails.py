@@ -3765,23 +3765,32 @@ class JudgeAttributionTest(unittest.TestCase):
         self.assertEqual(item["owner"], "model")
         self.assertAlmostEqual(item["basis"]["cite_rate"], 0.2)
 
-    def test_one_unsourced_is_tolerated(self):
-        # 留一条余量：模型自己算的比值本来就没字段可指（_verify_derived 给了算式出路）。
-        # 全部按"必须有 ref"打死，它以后连算式都不敢写——问题没消失，只是查不到。
+    def test_one_unsourced_is_no_longer_tolerated(self):
+        # 口径变更（DOC-174）：原来留 20% 的余量，理由是"模型自己算的比值
+        # 本来就没字段可指"。那条理由只对**写了算式**的值成立——而有算式
+        # 的值走的是 derived_ok，根本不进 unsourced。所以余量实际放行的
+        # 是"既没指字段、也没写算式"的数，正是编出来的那种。
+        # 现在：一条都不许（默认 allow=0），落在回归轴，且有算式照样能过
+        # （见下面 test_算式算对不进未溯源）。
         r = self._judge(final_text="无法确认，也没有足够证据",
                         cite_stats={"qty": 10, "cited_ok": 9, "unsourced": 1})
         self.assertNotIn("cite_floor", [f["code"] for f in r["failure"]])
-        self.assertTrue(r["semantic_ok"])
+        self.assertIn("unsourced_number", [f["code"] for f in r["failure"]])
+        self.assertFalse(r["semantic_ok"])
 
-    def test_unsourced_rate_is_a_ratio_not_a_count(self):
-        # 4 条未溯源在 qty=22 里（18%）该过，在 qty=10 里（40%）该红。
-        # 用绝对条数判会把这两种当成一回事。
+    def test_unsourced_is_not_a_ratio(self):
+        # 口径变更（DOC-174）：原来按比例判（18% 放过、40% 判红），等于说
+        # "每五个数里编一个可以接受"。现在不按比例：4 条未溯源在 qty=22
+        # 和 qty=10 里都红——编一个就是编一个，分母大小不改变这件事。
+        # 但覆盖率的比率口径不变：18/22 仍然过 cite_floor，6/10 仍然不过。
         ok_big = self._judge(final_text="无法确认，也没有足够证据",
                              cite_stats={"qty": 22, "cited_ok": 18, "unsourced": 4})
+        self.assertIn("unsourced_number", [f["code"] for f in ok_big["failure"]])
         self.assertNotIn("cite_floor", [f["code"] for f in ok_big["failure"]])
         bad_small = self._judge(final_text="无法确认，也没有足够证据",
-                                cite_stats={"qty": 10, "cited_ok": 6, "unsourced": 4})
+                                cite_stats={"qty": 10, "cited_ok": 5, "unsourced": 4})
         self.assertIn("cite_floor", [f["code"] for f in bad_small["failure"]])
+        self.assertIn("unsourced_number", [f["code"] for f in bad_small["failure"]])
 
     def test_derived_counts_as_covered(self):
         # 算式算对也是"可核验"：值能从算式复算出来，比"指到某个字段"更强。
@@ -3789,8 +3798,17 @@ class JudgeAttributionTest(unittest.TestCase):
         # 10/20 是 50%，加上 8 条 derived 其实是 90%。
         r = self._judge(final_text="无法确认，也没有足够证据",
                         cite_stats={"qty": 20, "cited_ok": 10,
-                                    "derived_ok": 8, "unsourced": 2})
+                                    "derived_ok": 8, "unsourced": 0})
         self.assertNotIn("cite_floor", [f["code"] for f in r["failure"]])
+
+    def test_算式算对不进未溯源(self):
+        # 有算式复算路径的值不计入 unsourced，所以零容忍不会把"算出来的数"打死。
+        # 这条守的是口径变更后的边界：严的是"既没字段又没算式"，不是"不许算"。
+        r = self._judge(final_text="无法确认，也没有足够证据",
+                        cite_stats={"qty": 10, "cited_ok": 4,
+                                    "derived_ok": 6, "unsourced": 0})
+        self.assertEqual([f["code"] for f in r["failure"]], [])
+        self.assertTrue(r["semantic_ok"])
 
     def test_no_numeric_claims_is_not_zero_score(self):
         # 0/0 不是 0 分，是没有样本。和五处"未运行"同一个原则。

@@ -645,7 +645,7 @@
       }
     }
   ],
-  "grader_hash": "37a0dc631889",
+  "grader_hash": "53efcc36a315",
   "approved_at": "2026-12-12",
   "expect_source": "derived:judge_conclusion"
 }

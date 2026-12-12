@@ -76,6 +76,7 @@ CODE_TABLE = {
     "cite_wrong": ("cite_value", REGRESSION),            # 引的数撑不住
     "ref_dup_key": ("cite_value", REGRESSION),           # 选择器不唯一（核不了指的是哪条）
     "fact_unref": ("fact_ref", REGRESSION),              # 设备事实回指不到 facts
+    "unsourced_number": ("unsourced_number", REGRESSION),  # 结论里的数没有出处
 
     # ── 能力轴：走没走到、查没查全，做完几成有程度 ──────────────────────
     "tool_missing": ("tool_grasp", CAPABILITY),          # 证据级工具没调
@@ -100,9 +101,9 @@ CODE_TABLE = {
     "env_qms": ("env_qms", ENV),                         # QMS 不可达
 }
 
-# 项数。23 是 `judge()` 里合取项的数量，由单测钉住：
+# 项数。24 是 `judge()` 里合取项的数量，由单测钉住：
 # 少一项 = 有一条判据在两条轴上同时隐形（报表照出数，红的不见）。
-EXPECTED_ITEMS = 23
+EXPECTED_ITEMS = 24
 
 
 def distinct_items():
@@ -149,6 +150,17 @@ class Axes:
                     f"code={code!r} 在表里属于 {want[1]}，这里却按 {axis} 登记")
         if not isinstance(ok, bool):
             raise ValueError(f"{item}: 裁决必须是 bool，收到 {type(ok).__name__}")
+
+        # 写了「为什么判不了」却仍然判了 —— 那个理由就是装饰。
+        # 2026-12-12 实测到一次：`dedupe` 传了
+        # `applicable=("expect_deduped" in traj)`（恒真）外加
+        # `unjudged_reason=deduped_env`，于是"mock QMS 连不上、幂等根本没测"
+        # 的 3 行被记成 **pass**——而那句理由一直躺在代码里，谁读都以为它生效了。
+        # 这条闸放在唯一的登记入口，不逐项加：理由与适用性本来就是一个决定。
+        if unjudged_reason and applicable:
+            raise AssertionError(
+                f"{item}: 给了未判理由「{unjudged_reason[:40]}」却仍然按 applicable=True "
+                f"判了——理由会被静默忽略。要么 applicable=False，要么别写理由")
 
         if score is not None:
             if axis == REGRESSION:
@@ -265,10 +277,7 @@ def summary(results):
     judged = passed = na = unjudged = 0
     scores = []
     cases_judged = cases_unjudged = 0
-    legacy_diff = 0
     for r in scored:
-        if r.get("axes_legacy_diff"):
-            legacy_diff += 1
         cap = r.get("capability") or {}
         if not cap:
             continue
@@ -302,7 +311,6 @@ def summary(results):
         "capability_mean_score": round(statistics.fmean(scores), 4) if scores else None,
         "capability_cases_judged": cases_judged,
         "capability_cases_unjudged": cases_unjudged,
-        "axes_legacy_diff_n": legacy_diff,
     }
 
 
@@ -351,12 +359,4 @@ def render_lines(s):
     if s.get("unscored_n"):
         out.append(f"              另有 {s['unscored_n']} 条判不出（环境/用例/判据入口），"
                    f"两条轴都不记它的账")
-
-    # 临时自检：表推导的结论 vs 旧式合取表达式。0 条分歧说明这条改造只改结构。
-    # 下一批判据行为变更（expect_tools 改证据种类）时删掉——届时分歧是合法的。
-    if s.get("axes_legacy_diff_n"):
-        out.append(f"口径自检      !! 表与旧式表达式 {s['axes_legacy_diff_n']} 条分歧："
-                   f"先查表漏了哪一项，别当新口径用")
-    else:
-        out.append("口径自检      表 vs 旧式表达式：0 条分歧（临时，见 DOC-171）")
     return out

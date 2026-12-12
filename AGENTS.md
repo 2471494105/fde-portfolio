@@ -1041,3 +1041,52 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 ③ 变异体只覆盖 `cite_rule` 的三处判定点，「写了没人读」本身仍没有自动闸；
 ④ 巡检若改由调度器跑（无人看 stdout），`cite_note` 与 `cite_fail` 仍在台账里，但没人被它挡住——
 那时该补的是界面，不是再写一条注释。
+
+## 二十一、同一格两个值：先对齐起点，再谈判分
+
+> 2026-12-12（`D-78` + `D-79`）：`devices`（档案面）与 `facts.device_fact`（事实面）是同一批
+> 设备属性的两个出口。种子只重放 `devices`、一个字不写 `facts`，于是每复一次位两层必然分叉
+> 32 处；`inspect_device` 的同一次返回里两套值并排给出，模型照工具回答，判据只认事实面——
+> 27 条里 15 条被判「设备事实无法回指」，一条都不是模型写错。同一件事 12-04 已经撞过一次
+> （40.7%），当时用库外脚本绕过，没落进复位。
+
+1. **起点要可复现，而且每一层都要回到同一个起点。** 「复位 = 清表 + 重放种子」只对种子写过
+   的那些表成立。任何一层的数据来自另一条链（SCD、物化、外部同步），复位后必须**现推一次**
+   再断言，不许假设它跟着种子一起回去了。（依据：Anthropic《Demystifying evals for AI agents》
+   Step 4「**Unnecessary shared state between runs … can cause correlated failures** due to
+   infrastructure flakiness rather than agent performance」，及「these trials are not independent
+   … the eval results become unreliable for measuring agent performance」。）
+2. **同一个值只许一处写点。** 一处写、另一处派生（视图/生成列/同步链）；两处都写，就一定会有
+   两个值，而第二个值得等到判据红的那天才被发现。（依据：PostgreSQL《Generated Columns》
+   “A generated column cannot be written to directly.”「updated whenever the row changes and
+   **cannot be overridden**」。）
+3. **复位之后断言的是「同源」，不是「行数对」。** 行数相等只说明表回来了，不说明值回来了；
+   逐键比对要指名设备号、键名与两侧的值——只说「不一致」的告警等于没写。
+4. **判据按 ref 的语义分层，不按「哪个值能对上」。** 后者等于让模型选尺子：引用写错时，判据会
+   在两层里挑一个对得上的，把写错判成写对。（依据：同上 Step 5「it's often better to
+   **grade what the agent produced, not the path it took**」；CORE-Bench 的「rigid grading that
+   penalized “96.12”」就是同一类 grading bug。）
+5. **跨层容忍必须可见。** 两层确实分叉、模型点了另一层时可判过，但必须计数上报告、口径进指标
+   辞典，并写明「这个数非零时该轮不能当基线」。静默放行等于把分叉藏起来。
+6. **降级要连判据一起降级。** 缺一层证据（旧轨迹没有新字段）时，退回旧口径要**整套**退：结构
+   检查、值比对一起回到旧样子。只退一半，就会出现「旧轨迹反而少判两条」的假绿。
+7. **放宽任何一条结构检查，必须同时给出替代保护。** 例：档案面那条不再查「行是否关闭」（它没有
+   历史），替代保护是「值必须逐字相等」，写进文档而不是只在代码里。
+
+**具体方案（复位链三步 + 两道闸、分层判据、`profile_vals` 采集、`LEGACY_OPTIONAL`、七条反证、
+失效条件五条）**：Obsidian `90_生产骨架/00_地图与原则/官方文档对照：诊断Agent模式的一手依据与
+自研Know-how` 第十九节；仓内 `fde-diagnosis-agent/docs/20261212_183_两层分叉起点错不是模型错.md`。
+本节只立规矩。
+
+**怎么发现违反**：
+① 复位函数里只有「重放种子」而没有对其他层的补偿动作——`grep -n "reset" eval/trials.py` 之后
+   看后面有没有第二步；
+② 同一个字段在两张表里都出现、且两张表各有写入方（`grep` 列名，看 `UPDATE`/`INSERT` 目标）；
+③ 判据里出现 `if field in A or field in B` 这种「哪边有值比哪边」的形状——那就是让模型选尺子；
+④ 报告里有容忍计数、汇总里没有——容忍变成了隐形。
+
+失效条件：① `devices` 若改成 `stg.devices` 的派生面，第 2 条的「一处写点」才算真正做到，本节
+在那之前只能保证「复位后同源」；② 分叉检测只覆盖 `eval/layers.FIELDS` 里 7 个键，新增字段忘了
+登记就漏检（漏检方向，不是误报方向）；③ 跨层容忍的判定粒度是「claim 的值或正文命中任一层」，
+不是「两套口径都被点出」——后者需要句子级引文，本代没有；④ 旧快照（41 份）走降级分支，等于用
+旧口径被验证，新口径只在新录的轨迹上成立。

@@ -159,6 +159,21 @@ class State(TypedDict, total=False):
     # 取代后会判「指到已关闭行」——结论用了过期事实，本来就该红。
     fact_refs: Annotated[list, _add_list]
 
+    # 档案面的结构化值（D-79）：每项 {"entity_id", "field", "value", "turn"}，
+    # 来自 `inspect_device` 返回里 `profile` 的**顶层**字段（`devices` 那一侧）。
+    #
+    # 为什么和 `fact_refs` 并列而不是合并：同一台设备的同一个属性有两个出处，
+    # 档案面（`devices`，客户登记的现值）和事实面（`facts.device_fact`，带时间轴的
+    # 认定值）。判据按 ref 的语义分层比——`profile.line` 比这一层，
+    # `profile.fact_refs{fact_key=line}.value` 比那一层。
+    # 合并成一个字段，就只剩"一套值"，判据只能猜模型引用的是哪一侧；
+    # 2026-12-12 那轮 12/27（15 条 `fact_unref`）就是判据只有事实面、
+    # 模型只能看见档案面造成的——工具一次返回里带着两套值，而判据只认一套。
+    #
+    # 同样累积（`_add_list`）的理由见 `fact_refs`：多轮里第 2 轮引第 1 轮查到的档案，
+    # 每轮清空就会把合法跨轮引用判成没写出处。取用时按 `turn` 取最近一条。
+    profile_vals: Annotated[list, _add_list]
+
     # 本轮字段（每轮重写）
     tool_names: list
     blocked: list

@@ -93,6 +93,11 @@ fde-diagnosis-agent/logs/
 # 数字逐条判"不符"，readme_numbers 变异体的控制组跟着红，两个 job 一起红。
 # 本机绿不算数：本机有未入库的报告，CI 没有。
 !fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json
+# 2026-12-12 换基线（D-78 / D-79：复位链补对齐、判据按 ref 语义分层）：2434 是当前基线。
+# 它是批 C 的第 3 轮（`eval/trials.py --n=3` 的最后一轮），README 点名的那一份必须在库里，
+# 否则 CI 的 numbers / grader 两个 job 会退回扫最新、拿到上一代入库的报告而逐条判不符
+# （这个坑 2115、2241 各踩过一次，教训写在上面两段）。
+!fde-diagnosis-agent/eval/report_20261212_2324_5e4874a.json
 # k=3 的另外两轮（2026-12-01 深夜，DOC-114）：只作「三轮对照」的证据，不是基线。
 # 放子目录还有一个硬理由：check_readme_numbers.py 只认 eval/report_2*.json，
 # 留在根目录会被当成「最新报告」，把 README 里 1926 的数字全判成不符。

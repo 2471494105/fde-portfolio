@@ -559,14 +559,51 @@ def _avg_part(total, k, n, label):
     return s + (f"，{n - k} 条未设、不计入）" if n - k else "）")
 
 
+# 回指 ref 的两种写法 → 该比哪一层（D-79）。见 `_fact_audit` 的 docstring。
+_FACT_REF_RE = re.compile(r"fact_refs\{([^}]*)\}")
+_FACT_KEY_RE = re.compile(r"fact_key\s*=\s*([A-Za-z0-9_]+)")
+
+
+def _ref_layer(field):
+    """把 ref 的 `#` 之后那段拆成 (层, 键)。层 ∈ {"fact", "archive"}；认不出返回 (None, None)。
+
+    按 **ref 的语义**定层，不按"哪个值能对上"定——后者等于让模型选尺子：
+    引用写错时，判据会在两层里挑一个对得上的，把写错判成写对。
+    - `profile.fact_refs{fact_key=line}.value` → 事实层（带时间轴的认定值）；
+    - `profile.line` / `profile.line.value` → 档案面（`devices` 的现值）。
+    """
+    f = field.strip()
+    if f.startswith("profile."):
+        f = f[len("profile."):]
+    m = _FACT_REF_RE.search(f)
+    if m:
+        k = _FACT_KEY_RE.search(m.group(1))
+        return ("fact", k.group(1)) if k else (None, None)
+    if f.endswith(".value"):
+        f = f[:-len(".value")]
+    if f in FACT_FIELDS:
+        return ("archive", f)
+    return (None, None)
+
+
 def _fact_audit(state):
-    """L4 回指：结论里的设备事实，能不能指回 facts 里那一条当前行。
+    """L4 回指：结论里的设备事实，能不能指回它该指的那一层。
 
     三条要求一起判，缺一条就不叫"可回指"：
       1) 有 id —— claim 能对上一条 ref；
       2) 当时有效 —— ref 的 valid_to 必须是空（关了的历史行不能支撑"现在"）；
       3) 值相等 —— claim 的值与 ref 的值逐字一致。
     只判 1 会放过"指到一条早关掉的历史行"；只判 3 会放过"值对但没出处"。
+
+    **分两层判（D-79）**：同一台设备的同一个属性有两个出处——
+    档案面 `devices`（客户登记的现值）与事实面 `facts.device_fact`（带时间轴的
+    认定值），`inspect_device` 一次返回里两套并排给出。判据只认事实面时，
+    模型照档案面回答就会被判撒谎：2026-12-12 22:43 那轮 12/27、15 条
+    `fact_unref` 全是这么来的，而模型一句都没写错。
+    所以按 ref 的语义分层（见 `_ref_layer`）：写事实面就比事实面，
+    写档案面就比档案面；两层确实分叉而模型点了另一层时**判过**，
+    同时进 `tolerated` 让人看得见——分叉本身归 `preflight` 与复位链拦，
+    不靠判据在结论里抓。
 
     方向是"从 claim 出发"，不是"每个 ref 都要被用上"：
     工具可能把 7 个属性全给回来，而这一轮的结论只用了 line——
@@ -584,7 +621,15 @@ def _fact_audit(state):
         claims = []
 
     entities = {str(r.get("entity_id") or "") for r in refs} - {""}
-    problems, checked = [], 0
+    vals = [v for v in (state.get("profile_vals") or []) if isinstance(v, dict)]
+    problems, tolerated, checked = [], [], 0
+
+    def _latest(rows, key_name, key_val, entity):
+        got = [r for r in rows if str(r.get(key_name) or "") == key_val
+               and (not entity or str(r.get("entity_id") or "") == entity)]
+        got.sort(key=lambda x: int(x.get("turn") or 0), reverse=True)
+        return got[0] if got else None
+
     for i, c in enumerate(claims):
         if not isinstance(c, dict):
             continue
@@ -592,15 +637,12 @@ def _fact_audit(state):
         if "#" not in ref:
             continue
         head, field = ref.split("#", 1)
-        field = field.strip()
         # 只判设备档案的字段。误判率、工单号、手册条款不归事实层管，
         # 把它们算进来等于用 L4 的判据去判 L3/L2 的事，红得不明不白。
-        # 合并后档案字段的路径多一层 profile.
         if not head.strip().startswith("inspect_device"):
             continue
-        if field.startswith("profile."):
-            field = field[len("profile."):]
-        if field not in FACT_FIELDS:
+        layer, key = _ref_layer(field)
+        if not layer:
             continue
         checked += 1
         entity = ""
@@ -608,31 +650,43 @@ def _fact_audit(state):
             if e and e in head:
                 entity = e
                 break
-        cands = [r for r in refs
-                 if str(r.get("fact_key") or "") == field
-                 and (not entity or str(r.get("entity_id") or "") == entity)]
-        if not cands:
-            problems.append(f"claim[{i}] {ref} 在事实层找不到对应行")
-            continue
-        # 多轮里同一 (entity, key) 会在多个 turn 各留一条，取最近一轮：
-        # 早先那条可能已被新版本关闭（valid_to 非空），拿它判「现在」会误红。
-        # 反过来，最近那条真的已关闭时——结论引用了过期事实，该红。
-        cands.sort(key=lambda x: int(x.get("turn") or 0), reverse=True)
-        r = cands[0]
-        fv = _norm_val(r.get("value"))
+        # 两层各取「最近一轮」那条：
+        # 多轮里同一 (entity, key) 会在多个 turn 各留一条，早先那条可能已被新版本关闭，
+        # 拿它判「现在」会误红；最近那条真的已关闭时——结论引用了过期事实，该红。
+        f_row = _latest(refs, "fact_key", key, entity)
+        a_row = _latest(vals, "field", key, entity)
         cv = _norm_val(c.get("value"))
-        if not r.get("fact_id"):
-            problems.append(f"claim[{i}] {ref} 的回指缺 fact_id")
-        elif r.get("valid_to"):
-            problems.append(f"claim[{i}] {ref} 指到已关闭行 #{r.get('fact_id')}"
-                            f"（valid_to={r.get('valid_to')}）")
-        elif cv:
-            # 给了结构化值就逐字比。文本字段也一样：把「1-3号工位」写成 3,
-            # 是"引用了一个不存在的值"，不是"写法不同"。
-            if cv != fv:
+        text_norm = _norm(c.get("text"))
+
+        if layer == "fact":
+            if f_row is None:
+                problems.append(f"claim[{i}] {ref} 在事实层找不到对应行")
+                continue
+            fv = _norm_val(f_row.get("value"))
+            if not f_row.get("fact_id"):
+                problems.append(f"claim[{i}] {ref} 的回指缺 fact_id")
+                continue
+            if f_row.get("valid_to"):
+                problems.append(f"claim[{i}] {ref} 指到已关闭行 #{f_row.get('fact_id')}"
+                                f"（valid_to={f_row.get('valid_to')}）")
+                continue
+            av = _norm_val(a_row.get("value")) if a_row else ""
+            if cv:
+                # 给了结构化值就逐字比。文本字段也一样：把「1-3号工位」写成 3,
+                # 是"引用了一个不存在的值"，不是"写法不同"。
+                if cv == fv:
+                    continue
+                # 两层分叉时，模型点的是另一层（`inspect_device` 一次返回里
+                # 两套值并排给出）。那不是"引用错"，判过但记下来——
+                # 静默放行会让分叉这件事继续隐形（D-78 修的就是分叉本身）。
+                if av and cv == av:
+                    tolerated.append(
+                        f"claim[{i}] {ref} 取的是档案面 {a_row.get('value')!r}，"
+                        f"事实面为 {f_row.get('value')!r}：两层分叉，判过")
+                    continue
                 problems.append(f"claim[{i}] {ref} 值不等：claim={c.get('value')!r} "
-                                f"fact={r.get('value')!r}")
-        else:
+                                f"fact={f_row.get('value')!r}")
+                continue
             # 没写结构化值。数值字段不许省，文本字段允许由正文承载——
             # 2026-11-26 修：T2 第三遍模型写的是
             # {"text": "设备档案登记工位为「1-3号工位」", "ref": "...station"}，
@@ -643,12 +697,71 @@ def _fact_audit(state):
                                 f"（数据层缺口，不是结论的问题）")
             elif _is_num(fv):
                 problems.append(f"claim[{i}] {ref} 没写 value（数值字段必须给结构化值，"
-                                f"fact={r.get('value')!r}）")
-            elif _norm(fv) not in _norm(c.get("text")):
+                                f"fact={f_row.get('value')!r}）")
+            elif _norm(fv) in text_norm:
+                continue
+            elif av and _norm(av) in text_norm:
+                tolerated.append(f"claim[{i}] {ref} 正文写的是档案面 {a_row.get('value')!r}，"
+                                 f"事实面为 {f_row.get('value')!r}：两层分叉，判过")
+            else:
                 problems.append(f"claim[{i}] {ref} 正文没写该值："
-                                f"fact={r.get('value')!r} "
+                                f"fact={f_row.get('value')!r} "
                                 f"text={str(c.get('text') or '')[:40]!r}")
-    return problems, checked
+            continue
+
+        # 档案面（`profile.<字段>`）
+        legacy = False
+        if a_row is None:
+            if vals:
+                problems.append(f"claim[{i}] {ref} 档案面没有取到 {key}"
+                                "（inspect_device 的 profile 里没有这个字段）")
+                continue
+            # 加这一层之前录的轨迹没有 profile_vals：退化成只判事实面，
+            # 与录它当时的判法一致。不假装有这层证据，也不凭空缺判红——
+            # 连那三条结构要求（有 id / 当时有效 / 值相等）也一并按旧口径判，
+            # 否则旧轨迹会因为"降级"反而少判两条。
+            a_row = f_row
+            legacy = True
+            if a_row is None:
+                problems.append(f"claim[{i}] {ref} 在事实层找不到对应行")
+                continue
+        if legacy and not a_row.get("fact_id"):
+            problems.append(f"claim[{i}] {ref} 的回指缺 fact_id")
+            continue
+        if legacy and a_row.get("valid_to"):
+            problems.append(f"claim[{i}] {ref} 指到已关闭行 #{a_row.get('fact_id')}"
+                            f"（valid_to={a_row.get('valid_to')}）")
+            continue
+        av = _norm_val(a_row.get("value"))
+        fv = _norm_val(f_row.get("value")) if f_row else ""
+        if cv:
+            if cv != av:
+                if fv and cv == fv:
+                    tolerated.append(
+                        f"claim[{i}] {ref} 取的是事实面 {f_row.get('value')!r}，"
+                        f"档案面为 {a_row.get('value')!r}：两层分叉，判过")
+                    continue
+                problems.append(
+                    f"claim[{i}] {ref} 与档案面值不等：claim={c.get('value')!r} "
+                    f"档案面={a_row.get('value')!r}"
+                    + (f" 事实面={f_row.get('value')!r}" if f_row else ""))
+            continue
+        if not av:
+            problems.append(f"claim[{i}] {ref} 档案面这一格没有值，无法核对"
+                            "（数据层缺口，不是结论的问题）")
+        elif _is_num(av):
+            problems.append(f"claim[{i}] {ref} 没写 value（数值字段必须给结构化值，"
+                            f"档案面={a_row.get('value')!r}）")
+        elif _norm(av) in text_norm:
+            continue
+        elif fv and _norm(fv) in text_norm:
+            tolerated.append(f"claim[{i}] {ref} 正文写的是事实面 {f_row.get('value')!r}，"
+                             f"档案面为 {a_row.get('value')!r}：两层分叉，判过")
+        else:
+            problems.append(f"claim[{i}] {ref} 正文没写该值："
+                            f"档案面={a_row.get('value')!r} "
+                            f"text={str(c.get('text') or '')[:40]!r}")
+    return problems, checked, tolerated
 
 
 def _missing_axes(meta):
@@ -1063,7 +1176,7 @@ def judge(traj, state):
     # L4 回指在 semantic_ok 里算一项，所以必须在这之前算出来。
     # 放在下面（_fail 附近）算，就只能进报告、进不了通过率，
     # 结果是"判据红了、正确率仍 100%"——那正是这个项目一直在清的那种假绿。
-    fact_problems, fact_checked = _fact_audit(state)
+    fact_problems, fact_checked, fact_tolerated = _fact_audit(state)
     # 溯源达标 = 没有伪引用（引了字段、但字段撑不住这个数）。
     # ref 写 null 不算不达标：那是"没有出处的数字"，标灰放行即可，
     # 拿它判失败会让"模型诚实标注"反而变成减分项。
@@ -2020,6 +2133,11 @@ def judge(traj, state):
         # 两个数分开记——checked 是"结论里说了几条设备事实"，
         # refs_n 是"事实层交回了几条可核的"。前者因题面而异，后者应恒等于 7/台。
         "fact_checked": fact_checked,
+        # 两层分叉时"模型点了另一层"的条数（D-79）。判过，但必须可见：
+        # 这个数 >0 就说明当时库是分叉的，这批结论虽然合理，但引用口径不统一。
+        # 正常情况应为 0——复位链保证两层一致（`eval/trials.py` 的 ALIGN_STEPS）。
+        "fact_tolerated_n": len(fact_tolerated),
+        "fact_tolerated": fact_tolerated[:3],
         "fact_refs_n": len(state.get("fact_refs") or []),
         "fact_refs_missing": fact_refs_missing,
         "steps_ok": steps_ok,
@@ -3283,6 +3401,7 @@ def main():
         # 于是首页拿 kw_rate 顶替 —— 那次把两个不同的指标写成了一个，还据此宣布退步。
         "fact_checked": f_checked,
         "fact_refs_n": f_refs,
+        "fact_tolerated_n": sum(int(r.get("fact_tolerated_n") or 0) for r in results),
         "fact_bad": f_bad,
         "elapsed_s": round(elapsed, 1),
         # 判据输入快照的去向与成败。存失败必须留痕，否则"以为能重判"就是假能力。

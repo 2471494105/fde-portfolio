@@ -13,6 +13,9 @@
   那次没有判据，"我记得做过"就是全部依据（`N-21`）。
 - 事实层缺口：`client_a` 只有 27 行/4 台时，CX-105 的任何结论都不可能被回指，
   评测却只会记"模型没写出处"（`N-16`）。
+- 两层分叉：`devices` 还在种子态（`3号线 / 1-3号工位 / 90`）、`facts` 已是上次
+  对齐后的值（`A线 / 1号工位 / 30`）——2026-12-04 40.7%（11/27）与 2026-12-12
+  12/27 那两轮就是这么红的，15 条 `fact_unref` 全是起点错（`D-78`）。
 
 **它不拦什么。**
 模型会答成什么样，这份脚本一个字都不判——那是评测的事。这里只回答一个问题：
@@ -143,6 +146,47 @@ def coverage_problems(expected, missing):
         "补：venv\\Scripts\\python.exe scripts\\check_facts.py --seed-prod --seed-from=devices"]
 
 
+def layers_problems(diff):
+    """档案面与事实面分叉（D-78）。空 = 一致。
+
+    与"缺口"分开报，因为处置完全不同：缺口是"事实层少了几行"，补数据；
+    分叉是"两层都有值但不相等"，那是起点错了——`inspect_device` 会把两个值
+    一起交给模型，模型照档案面答，判据按事实面判它错。
+    2026-12-12 22:43 那轮 12/27 就是这么来的（15 条红全是 `fact_unref`）。
+    """
+    if not diff:
+        return []
+    shown = "；".join(diff[:4]) + ("…" if len(diff) > 4 else "")
+    return [
+        f"两层分叉 {len(diff)} 处：{shown}。"
+        "这时每条涉设备的结论都会被判「设备事实无法回指」，而那不是模型的问题。"
+        "对齐：venv\\Scripts\\python.exe scripts/align_client_mes.py --apply"
+        " 再 venv\\Scripts\\python.exe scripts/sync_facts_from_stg.py --apply"
+        "（`eval/trials.py` 的复位已经连着这条链）"]
+
+
+def _layers(prod):
+    """档案面与事实面逐键比。两侧都读**同一个库**（`fde_rag`）。
+
+    为什么不是 sandbox × prod（`_device_facts` 那种读法）：评测进程连的是
+    `fde_rag`，`inspect_device` 的同一次返回里既有 `devices` 又有 `facts`，
+    分叉就在这一个库里发生。跨库比会把"两个库各自的本分"也算成分叉——
+    2026-12-12 第一版写的就是跨库，sandbox 停在种子、`fde_rag` 已对齐，
+    于是永远红，而真正要拦的那一对是绿的。
+    """
+    from eval.layers import layer_diff, FIELDS
+    with prod.cursor() as cur:
+        cur.execute("SELECT device_id, " + ", ".join(FIELDS) + " FROM public.devices")
+        devices = {r["device_id"]: r for r in cur.fetchall()}
+    with prod.cursor() as cur:
+        cur.execute("SELECT entity_id, fact_key, value FROM facts.device_fact_current"
+                    " WHERE tenant = %s", (FACT_TENANT,))
+        facts = {}
+        for r in cur.fetchall():
+            facts.setdefault(r["entity_id"], {})[r["fact_key"]] = r["value"]
+    return layer_diff(devices, facts)
+
+
 def _device_facts(sbx, prod):
     """每台设备 × 7 个属性，返回 (有值属性数, 缺回指的键)。
 
@@ -228,6 +272,10 @@ def main():
         expected, missing = _device_facts(sbx, prod)
         print(f"  事实覆盖 {FACT_TENANT}：应有 {expected} 个键，缺 {len(missing)} 个")
         failures.extend(coverage_problems(expected, missing))
+
+        diff = _layers(prod)
+        print(f"  两层一致 devices↔facts：{len(diff)} 处分叉")
+        failures.extend(layers_problems(diff))
     finally:
         sbx.close()
         prod.close()

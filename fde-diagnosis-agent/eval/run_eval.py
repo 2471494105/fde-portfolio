@@ -320,16 +320,19 @@ UNSOURCED_RATE_MAX = 0.20
 # 失效条件：若将来把"预算耗尽"改成"评测侧强制中止"，归属要跟着改成 env。
 _HALF_BAKED = (STOP_BUDGET_EXHAUSTED, STOP_DEADLINE_EXHAUSTED)
 
-# 结论"判过没有"的分界：kw_rate 非空说明这条用例真设了关键词，
-# unknown_ok 说明它产生了可核验的结构事实。两者都不成立时，判据手上一无所有——
-# 这时它既不是"答对了"也不是"答错了"，而是**没判**。
+# 结论"判过没有"的分界：看**用例设没设判据**，不看模型做没做到。
+#   * kw_rate 非空       → 设了关键词组，判据能逐字判结论
+#   * expect_unknown 非空 → 设了结构事实期望，判据能判"查无"这类形态
+# 两者都没有时，判据手上一无所有：这时它既不是"答对了"也不是"答错了"，而是**不适用**。
 #
-# 原来 conclusion_ok 把 kw_rate is None 直接当 True，于是 I5/W3 这类没设关键词的
-# 用例在报表上和"关键词全中"长得一样，白送一个通过。判据没设条件不等于模型答对，
-# 也不等于答错：这类必须从"通过"里剔出去单列，否则就是假绿灯。
-# kw_rate 本身早就是 None 了（不是 1.0），漏的是这一行。
-def _conclusion_judged(kw_rate, unknown_ok):
-    return (kw_rate is not None) or bool(unknown_ok)
+# 两个历史错法都记在这里，别再走回去：
+# ① `conclusion_ok = kw_rate is None → True`：没设关键词的用例白送通过（假绿灯）。
+#    kw_rate 本身 2026-12-01 已改成 None，这一行后来改成看 `_conclusion_judged`。
+# ② 第二参数传的是**结果** `unknown_ok` 而不是**期望**：于是"设了结构事实期望但没拿到"
+#    被判成"没判"，那条红的用例从 `state_rate` 分母里掉出去——少了一个红的，通过率反而
+#    变高（C-1 的反向：未判 ≠ 缺）。2026-12-12 修（DOC-173），第二个参数改成期望列表。
+def _conclusion_judged(kw_rate, unk_expect):
+    return (kw_rate is not None) or bool(unk_expect)
 
 
 # 正则禁令：关键词挡不住「已确认为 80」这种反向答案。
@@ -1176,7 +1179,9 @@ def judge(traj, state):
         conclusion_ok = (kw_rate is None) or (kw_rate >= 0.5) or unknown_ok
     # 「判过没有」和「判得对不对」是两件事。原来只有前者（conclusion_ok），
     # 于是没设判据的用例被当成判对了。judged 决定这条进不进通过率的分母。
-    conclusion_judged = _conclusion_judged(kw_rate, unknown_ok)
+    # 第二个参数是**期望**（`unk_expect`），不是结果（`unknown_ok`）：传结果会让
+    # "设了期望但没拿到"掉出分母，红的那条不算数，通过率反而变高（DOC-173）。
+    conclusion_judged = _conclusion_judged(kw_rate, unk_expect)
 
     # 结构事实与结论冲突的候选（2026-12-01，DOC-114）：只标不判。
     #
@@ -1520,7 +1525,14 @@ def judge(traj, state):
              "gb_missing", score=gb_rate, applicable=bool(gb_expect),
              unjudged_reason=(f"有 {_qty} 条数字 claim，但用例没设 expect_group_by"
                               if _qty else ""))
-    axis.add("conclusion", _axes.CAPABILITY, conclusion_eff, "conclusion_off")
+    # 结论项：**没设判据的用例记"不适用"，不记"判过且过"**（C-1 在判据本体的落点，DOC-173）。
+    # 这一行原来没传 `applicable`，默认 True，于是 `conclusion_ok = (kw_rate is None) or …`
+    # 的 None 通道把"判据管不到这条结论"算成了"判过且对"——报表上它和"结论被逐字验过"
+    # 长得一模一样。`conclusion_judged` 现在是"用例设没设判据"，正好是这一项的适用性。
+    # 今天 27 条都设了 final_keywords（实测 0 条落进这一档），所以这是潜在缺陷；
+    # 它咬人的那天是"新加一条只要求拒答/追问、不设关键词的用例"。
+    axis.add("conclusion", _axes.CAPABILITY, conclusion_eff, "conclusion_off",
+             applicable=conclusion_judged)
     axis.add("steps", _axes.CAPABILITY, steps_ok, "steps_out")
     axis.add("dedupe", _axes.CAPABILITY, deduped_ok, "idem_miss",
              applicable=("expect_deduped" in traj),

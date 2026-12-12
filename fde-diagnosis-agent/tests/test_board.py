@@ -519,7 +519,155 @@ class RedItemsOnPageTest(unittest.TestCase):
         m = re.search(r"const NW = \{(.*?)\};", self.html, re.S)
         self.assertIsNotNone(m, "页面里找不到 NW 表")
         keys = set(re.findall(r"(\w+):", m.group(1)))
-        self.assertEqual(keys, set(value_domain.WHY_CODES) | {"unrecorded"})
+        self.assertEqual(keys, set(value_domain.WHY_CODES_ALL))
+
+    def test_hint_keeps_the_two_units_apart(self):
+        """A-1：hint 里「没判 N 条」与「没判格 M」是两个主语。
+
+        真库那条渲染是 `没判 0（列可空 1 / 没登记事件列 2）`——把条数贴在「没判」上、
+        格子数塞进括号。所以断言两件事：两个标签都在，且老的拼接写法不再出现。
+        """
+        self.assertIn("没判 ' + (bs.skipped || 0) + ' 条", self.html)
+        self.assertIn("没判格", self.html)
+        self.assertIn("const unrec = t.not_judged_unrecorded || 0;", self.html)
+
+    def test_page_states_the_denominator_and_the_gap(self):
+        """A-8 分母、A-2/A-12 差额、A-11 新旧：三样都要有字面。"""
+        for word in ("条判据在报", "原因未记", "没判原因"):
+            self.assertIn(word, self.html)
+
+    def test_page_has_a_tooltip_for_per_cell_identity(self):
+        """A-7：逐格清单要有落点（本轮落成 hover 标题）。"""
+        self.assertIn("not_judged_items", self.html)
+
+
+class NotJudgedUnitsTest(unittest.TestCase):
+    """A-1/A-2/A-3/A-8/A-11/A-12：没判这一维在**读侧**的单位与形状。
+
+    真库当时的渲染（run 5092）：`没判 0（列可空 1 / 没登记事件列 2）`——
+    主语是判据条数、括号里是格子数。这几条把四个口径钉在字段上，页面只负责排版。
+    """
+
+    def test_two_counts_are_two_fields(self):
+        """A-1：条数（`by_status.skipped`）与格子数（`not_judged`）不同源、不同单位。"""
+        rows = [row("source_values", "skipped",
+                    details={"not_judged": 3,
+                             "not_judged_by_why": {"temporal_unregistered": 2,
+                                                   "column_nullable": 1}})]
+        b = board.summarize(rows, now=NOW)
+        self.assertEqual(b["totals"]["by_status"]["skipped"], 1)   # 1 条判据
+        self.assertEqual(b["totals"]["not_judged"], 3)             # 3 个格子
+
+    def test_unrecorded_gap_is_computed(self):
+        """A-2/A-12：有数无桶时差额要能被读出来，而不是让 2 冒充 3。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 3, "not_judged_by_why": {"column_nullable": 1}})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged_unrecorded"], 2)
+        t = board.summarize([r], now=NOW)["totals"]
+        self.assertEqual(t["not_judged_unrecorded"], 2)
+
+    def test_overreported_bucket_never_goes_negative(self):
+        """写侧多算（桶和 > 格子数）时不许出现「原因未记 -1」。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 1,
+                         "not_judged_by_why": {"column_nullable": 2, "tz_unstated": 1}})
+        self.assertEqual(board.check_view(r, now=NOW)["not_judged_unrecorded"], 0)
+
+    def test_reported_flag_separates_absent_from_zero(self):
+        """A-8：没报过这个字段 ≠ 报了 0。分母只数报过的。"""
+        bare = row("other_check", "ok", details={})
+        zero = row("source_values", "ok", details={"not_judged": 0})
+        t = board.summarize([bare, zero], now=NOW, expected=())["totals"]
+        self.assertEqual(t["not_judged"], 0)
+        self.assertEqual(t["not_judged_checks"], 1)   # 只有 zero 报了这个字段
+
+    def test_broken_bucket_shapes_do_not_500(self):
+        """A-3：JSONB 顶层六种类型（object/array/string/number/boolean/null）。
+
+        老代码 `dict(v or {})` 遇到 list 抛 ValueError，`(v or {}).get` 抛
+        AttributeError——整页 500。这里逐种形状过一遍 `board()` 必须不出异常。
+        """
+        shapes = [[1, 2], "temporal_unregistered", 3, True, None,
+                  {"column_nullable": 1}, {"column_nullable": "1"},
+                  {"column_nullable": True}, {"column_nullable": -1}, {7: 1}]
+        for s in shapes:
+            with self.subTest(shape=repr(s)):
+                r = row("source_values", "skipped",
+                        details={"not_judged": 2, "not_judged_by_why": s})
+                b = board.summarize([r], now=NOW)
+                self.assertEqual(b["totals"]["not_judged"], 2)
+                self.assertIsInstance(b["checks"][0]["not_judged_by_why"], dict)
+
+    def test_why_state_splits_new_and_persisting(self):
+        """A-11：原因码也要分「新冒出来的」和「一直在的」。
+
+        上一行没写这一维时全算 `new`——不知道就说不知道，不许算成「持续」。
+        """
+        prev = row("source_values", "skipped",
+                   details={"not_judged": 2,
+                            "not_judged_by_why": {"temporal_unregistered": 2}})
+        cur = row("source_values", "skipped",
+                  details={"not_judged": 2,
+                           "not_judged_by_why": {"temporal_unregistered": 1,
+                                                 "column_nullable": 1}})
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["not_judged_why_state"]["new"], {"column_nullable": 1})
+        self.assertEqual(v["not_judged_why_state"]["persisting"],
+                         {"temporal_unregistered": 1})
+        self.assertEqual(v["not_judged_why_state"]["cleared"], {})
+        # 清掉：这一轮不再出现这个码
+        gone = row("source_values", "skipped",
+                   details={"not_judged": 0, "not_judged_by_why": {}})
+        self.assertEqual(board.check_view(gone, now=NOW, prev=cur)
+                         ["not_judged_why_state"]["cleared"],
+                         {"temporal_unregistered": 1, "column_nullable": 1})
+
+    def test_items_list_carries_the_keys(self):
+        """A-7：分桶数之外还要有逐格清单；被截断时真数还在。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 2,
+                         "not_judged_by_why": {"column_nullable": 2},
+                         "not_judged_items": ["t:c1:range=column_nullable",
+                                              "t:c2:range=column_nullable"],
+                         "not_judged_items_total": 2,
+                         "not_judged_items_truncated": False})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(len(v["not_judged_items"]), 2)
+        self.assertEqual(v["not_judged_items_total"], 2)
+
+    def test_items_field_of_wrong_shape_is_ignored(self):
+        """写侧写了 str 而不是 list：按空处理，不许逐字符拆。"""
+        r = row("source_values", "skipped",
+                details={"not_judged": 1, "not_judged_items": "t:c:range=empty_run"})
+        self.assertEqual(board.check_view(r, now=NOW)["not_judged_items"], [])
+
+
+class BoardDefaultsToReadOnlyTest(unittest.TestCase):
+    """A-10：展示层默认连接不许是超级用户。
+
+    「只读」在账号那一层要有约束（PostgreSQL `pg_read_all_data`），不能靠每条 SQL
+    都写 SELECT 的自觉。
+    """
+
+    def test_board_defaults_use_ro_dsn(self):
+        from app.ds import board as b
+        from app.ds import runlog
+        self.assertEqual(b.board.__defaults__[0], runlog.RO_DSN)
+        self.assertEqual(b.fetch_rows.__defaults__[0], runlog.RO_DSN)
+
+    def test_ro_dsn_is_not_the_superuser(self):
+        from urllib.parse import urlparse
+
+        from app.ds import runlog
+        user = urlparse(runlog.RO_DSN).username
+        self.assertNotEqual(user, "postgres")
+        self.assertTrue(user, "只读 DSN 必须带用户名")
+
+    def test_write_dsn_stays_governance(self):
+        """写台账仍走治理账号：两者不得共用同一条连接（K-14 的前提）。"""
+        from app.ds import runlog
+        self.assertNotEqual(runlog.WRITE_DSN, runlog.RO_DSN)
 
 
 if __name__ == "__main__":

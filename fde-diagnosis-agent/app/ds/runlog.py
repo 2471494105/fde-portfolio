@@ -23,6 +23,25 @@ CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
 # 台账写入单独一条：判据读客户库走只读账号，写台账走治理表账号，两者不得共用同一条连接
 WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client")
 
+# 展示层专用只读连接（2026-12-12 补，A-10）。
+#
+# 为什么要它：`CLIENT_DSN` 是**超级用户**（postgres），而 `board.board()` →
+# `GET /api/data-health` 整条读路径默认就用它——「只读接口」四个字当时靠的是
+# 每条 SQL 都写 SELECT，账号那一层零约束。真出事的形状很具体：有人在读路径上
+# 顺手加一句写、或者把 details 回写，机器不拦，而页面还叫「只读」。
+#
+# 依据（PostgreSQL 21.5 Predefined Roles）：
+#   "`pg_read_all_data` allows reading all data (tables, views, sequences, large
+#    objects), as if having `SELECT` rights on those objects and `USAGE` rights on
+#    all schemas."——PG 自己把「只读」做成了一个角色，那就该用角色，而不是用约定。
+#
+# 失效条件：① 只读账号在别的机器上不存在 → 页面直接连不上（宁可报错，不要静默降级回
+# 超级用户）；② 只读账号没有某张表的 SELECT → 报 `permission denied`，补授权而不是换账号；
+# ③ 走的是 `pg_read_all_data` 角色而不是逐表 GRANT 时，新增表会自动可读——这不是漏洞，
+# 但若将来要「某张表不许给展示层」，必须改成逐表授权。
+RO_DSN = os.getenv("FDE_CLIENT_RO_DSN",
+                   "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client")
+
 # 台账的五态（2026-12-12 加第五态，K-14）。
 #   ok      这一轮判过，没发现越界
 #   warn    有越界但没到拒跑

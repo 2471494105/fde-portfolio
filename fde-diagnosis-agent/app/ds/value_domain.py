@@ -74,6 +74,21 @@ TZ_UNSTATED = "tz_unstated"                           # 库里有 tz、登记没
 WHY_CODES = (EMPTY_RUN, NO_BASELINE, BASELINE_BROKEN, TEMPORAL_UNREGISTERED,
              COLUMN_NULLABLE, TZ_UNSTATED)
 
+# 读侧兜底码（A-9）：`unrecorded` **不是**写侧能产出的码，它只出现在「这一行有
+# `not_judged` 却没有分桶」的时候，用来把差额说出来。以前它自由地写在
+# `scripts/collect_issues.py` 和前端 `NW` 表里，两套码表各改各的——写侧加一个码
+# 前端不显示（显示生码），前端加一个码谁也校验不到。
+#
+# 依据（k8s api-conventions, Conditions）：“Use of the `Reason` field is required.”
+# 以及 “the absence of a condition `status` should be interpreted the same as
+# `Unknown`”——缺失要被赋一个明确的、可枚举的理由，而不是留空。
+#
+# 失效条件：若将来读侧需要区分「原因未记」的多种成因（老行 / 写侧崩了 / 截断），
+# 必须在这里新增独立常量并同时改前端，不许在字符串里拼后缀。
+UNRECORDED = "unrecorded"
+READ_SIDE_WHY = (UNRECORDED,)
+WHY_CODES_ALL = WHY_CODES + READ_SIDE_WHY
+
 DATE_CANDIDATES = ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M",
                    "%Y-%m-%dT%H:%M:%S")
 

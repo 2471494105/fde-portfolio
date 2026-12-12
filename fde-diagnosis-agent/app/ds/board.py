@@ -208,6 +208,54 @@ def red_state(row: dict, prev: dict | None) -> dict:
     }
 
 
+def _why_map(v) -> dict:
+    """原因码分桶的**唯一**入口（2026-12-12，A-3）。
+
+    为什么要有它：老代码写 `dict(d.get("not_judged_by_why") or {})`——值若是 list
+    或 str，`dict()` 直接抛 `ValueError`，整个 `/api/data-health` 500；`summarize`
+    里那句 `(c.get(...) or {}).get(k, 0)` 遇到 list 则 `AttributeError`。
+    一个写侧从来没写过的形状，能把整页打死，而错误现场是一句 `dict() takes ...`。
+
+    依据（PostgreSQL 9.17 `jsonb_typeof`）：“Returns the type of the top-level JSON
+    value as a text string. Possible types are `object`, `array`, `string`, `number`,
+    `boolean`, and `null`.”——JSONB 顶层有六种类型，读侧假设「一定是 object」就是把
+    六种当一种；归一成「不是 object 就按空桶」，并让调用方用 `not_judged_unrecorded`
+    把差额说出来，而不是静默吞掉。
+
+    口径：只收 `{非空字符串: 非负整数}`；`True` 是 int 的子类，挡掉。
+    失效条件：若哪天真的需要「桶里带样本键」，值是 dict 时就该换结构，
+    不许在这个函数里猜——它会静默把 dict 当 0，页面显示「原因未记」。
+    """
+    if not isinstance(v, dict):
+        return {}
+    out = {}
+    for k, n in v.items():
+        if not isinstance(k, str) or not k:
+            continue
+        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+            continue
+        out[k] = n
+    return out
+
+
+def _why_state(cur: dict, prev: dict) -> dict:
+    """原因码的新旧三分（A-11）：`{new: {码: 数}, persisting: {...}, cleared: {...}}`。
+
+    口径与 `red_state` 一致：**按码**比，不按格子比。上一行没写这一维（老行）时
+    `prev` 是空 dict，此时所有码都算 `new` —— 这比笼统说「持续」诚实：我们确实
+    不知道它以前在不在。
+    失效条件：只比相邻两行。判据停跑一轮再回来，「新」会重新算一遍——这是刻意的，
+    两行之外的「是不是真新」要靠 `run_id` 序列，不是这一层能回答的。
+    """
+    out = {"new": {}, "persisting": {}, "cleared": {}}
+    for k, n in cur.items():
+        (out["persisting"] if k in prev else out["new"])[k] = n
+    for k, n in prev.items():
+        if k not in cur:
+            out["cleared"][k] = n
+    return out
+
+
 def check_view(row: dict, now: datetime | None = None,
                stale_hours: float = STALE_HOURS, prev: dict | None = None) -> dict:
     """一行台账 → 页面要的字段。`status` 原样透传，不改写、不合并。
@@ -236,6 +284,11 @@ def check_view(row: dict, now: datetime | None = None,
     # 的差集；两者都要透传，页面才能说「新增 2 项 · 清掉 1 项」而不是「持续红」。
     items = red_items.payload_of(d)
     idiff = red_items.diff(d, _details(prev) if prev is not None else None)
+    # 没判的两个数必须分开算（A-1 的读侧根因）：`not_judged` 是**格子数**，
+    # `by_status.skipped` 是**判据条数**。老页面把后者贴在「没判」上、把前者塞进
+    # 括号，于是出现「没判 0（列可空 1 / 没登记事件列 2）」——一个主语配两个单位。
+    _nj = _count(d.get("not_judged"))
+    _why = _why_map(d.get("not_judged_by_why"))
     return {
         "check_id": row.get("check_id") or "?",
         "run_id": row.get("run_id"),
@@ -249,10 +302,31 @@ def check_view(row: dict, now: datetime | None = None,
         "violations": violations,
         "red_metric": str(d.get("red_metric") or ""),
         "yellow": yellow,
-        "not_judged": _count(d.get("not_judged")),
+        "not_judged": _nj,
         # 没判的原因码分桶（K-22）：老行没这一维时给空 dict——页面据此显示「原因未记」，
         # 不许把它显示成「没有没判的」。口径与写侧一致：只涵盖 `reason=not_judged` 的格子。
-        "not_judged_by_why": dict(d.get("not_judged_by_why") or {}),
+        "not_judged_by_why": _why,
+        # 有数无桶／有桶不足（A-2/A-12）：格子数减去各桶之和，就是「知道没判、但不知道
+        # 为什么」的那部分。页面必须把它单独说出来——否则读者会把「已归因的 2 格」
+        # 当成「全部的 3 格」，剩下 1 格从此隐身。取 max(0, ...) 是防写侧多算带来的负数。
+        "not_judged_unrecorded": max(0, _nj - sum(_why.values())),
+        # 写侧到底有没有报过这个字段（A-8）：`not_judged` 缺省与 `not_judged = 0`
+        # 在页面上长得一模一样，所以分母要另算——「有几条判据报了没判」。
+        "not_judged_reported": "not_judged" in d,
+        # 原因码的新旧（A-11）：和 `red_state` 一个道理——「新冒出来的原因」要有人管，
+        # 「一直在那儿的原因」是存量。按码比，不按格子比。
+        # 依据（Prometheus alerting rules）："The optional `for` clause causes Prometheus
+        # to wait for a certain duration between first encountering a new expression output
+        # vector element and counting an alert as firing for this element."——「第一次见到」
+        # 与「持续」在告警语义里是两个状态，不能只留一个数。
+        "not_judged_why_state": _why_state(_why, _why_map(_details(prev).get("not_judged_by_why"))
+                                           if prev is not None else {}),
+        # 逐格身份（A-7）：分桶只回答「几格」，这三件回答「哪几格」。`items` 是
+        # 被 `red_items.CAP` 截断过的样本，`total` 是真实格数——两个数不许合成一个。
+        "not_judged_items": ([str(x) for x in d.get("not_judged_items")]
+                             if isinstance(d.get("not_judged_items"), list) else []),
+        "not_judged_items_total": int(d.get("not_judged_items_total") or 0),
+        "not_judged_items_truncated": bool(d.get("not_judged_items_truncated")),
         "notes": _count(d.get("notes")),
         "judged": int(d.get("judged") or 0),
         "considered": int(d.get("considered") or 0),
@@ -307,6 +381,12 @@ def summarize(rows: list[dict], expected=None,
             "check_id": cid, "run_id": None, "status": None, "status_label": _LABEL[None],
             "red": 0, "issues": None, "violations": None, "red_metric": "",
             "yellow": 0, "not_judged": 0, "notes": 0, "not_judged_by_why": {},
+            "not_judged_unrecorded": 0, "not_judged_reported": False,
+            "not_judged_why_state": {"new": {}, "persisting": {}, "cleared": {}},
+            # 没跑过就没有逐格身份：`total` 是 0、清单是空，与「零格没判」同形——
+            # 这一行由 `status=None` 自己说明「没跑过」，不靠这一维。
+            "not_judged_items": [], "not_judged_items_total": 0,
+            "not_judged_items_truncated": False,
             "judged": 0, "considered": 0, "dataset": "",
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
             "red_state": "no_history", "code_changed": None, "caveat": None,
@@ -327,6 +407,21 @@ def summarize(rows: list[dict], expected=None,
         # 「这一轮没判的项」与「说明」分开数：前者是能力缺口，后者是观察富余。
         # 这两样只来自值域判据族（`collect_issues`），合计有明确单位。
         "not_judged": sum(int(c["not_judged"] or 0) for c in checks),
+        # 分母（A-8）：`totals.not_judged` 是**格子数**，而真正在报这个数的判据只有
+        # 值域族那 14 条里的一部分。只给分子，读者会以为「全站只有 3 格没判」。
+        # 依据（Prometheus `absent()`）：“returns an empty vector if the vector passed
+        # to it has any elements … and a 1-element vector with the value 1 if the vector
+        # passed to it has no elements.”——「没有这个序列」与「序列值为 0」必须分开表达，
+        # 所以这里数的是「报了这个字段的判据数」，不是「值为 0 的判据数」。
+        "not_judged_checks": sum(1 for c in checks if c.get("not_judged_reported")),
+        # 有数无桶的那部分（A-2/A-12）：单独加总，页面用「其中 N 格原因未记」显示。
+        "not_judged_unrecorded": sum(int(c.get("not_judged_unrecorded") or 0)
+                                     for c in checks),
+        # 原因码新旧（A-11）：数的是**判据道数**（有任一新码/持续码/清掉码），
+        # 与 `items_diffed` 同口径——码在判据之间不通用，跨判据加码数没有意义。
+        "not_judged_why_state": {s: sum(1 for c in checks
+                                       if (c.get("not_judged_why_state") or {}).get(s))
+                                 for s in ("new", "persisting", "cleared")},
         # 原因分桶可以跨判据相加：单位统一成「格子数」（`表:列:判据`）。这与
         # `violations` 那条相反——那边是行/条/项混在一起，相加无意义。
         "not_judged_by_why": {k: sum(int((c.get("not_judged_by_why") or {}).get(k, 0))
@@ -390,7 +485,7 @@ def _newer(a: dict, b: dict) -> bool:
     return _order_key(a) > _order_key(b)
 
 
-def fetch_rows(dsn: str = runlog.CLIENT_DSN, limit: int = 5000,
+def fetch_rows(dsn: str = runlog.RO_DSN, limit: int = 5000,
                per_check: int = 2) -> list[dict]:
     """每个 `check_id` 取最近 `per_check` 行（默认 2：这一行 + 上一行）。
 
@@ -427,7 +522,7 @@ def expected_checks() -> set[str]:
         | set(coverage.UNMANNED_CHECK_IDS) | set(coverage.EXTERNAL_SCHEDULED_CHECK_IDS)
 
 
-def board(dsn: str = runlog.CLIENT_DSN, now: datetime | None = None,
+def board(dsn: str = runlog.RO_DSN, now: datetime | None = None,
           stale_hours: float = STALE_HOURS) -> dict:
     """页面用的完整数据：`summarize(fetch_rows(), expected)`。"""
     return summarize(fetch_rows(dsn), expected=expected_checks(), now=now,

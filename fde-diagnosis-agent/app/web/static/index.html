@@ -904,11 +904,36 @@ async function loadDataHealth(){
               temporal_unregistered: '没登记事件列', column_nullable: '列可空',
               tz_unstated: '时区没登记', unrecorded: '原因未记'};
   hint.textContent = t.checks + ' 条 · 拒跑 ' + (bs.fail || 0) + ' · 没跑成 ' + (bs.error || 0)
-    + ' · 有黄 ' + (bs.warn || 0) + ' · 没判 ' + (bs.skipped || 0)
+    + ' · 有黄 ' + (bs.warn || 0)
+    /* 「没判」有两个单位，不许放同一个主语里（A-1）：
+       `bs.skipped` 是**判据条数**（跑完了但一条结论没下），`t.not_judged` 是**格子数**。
+       老版本写成「没判 <条数>（<码> <格数>…）」，真库渲染出「没判 0（列可空 1 / 没登记事件列 2）」
+       ——一个数配了两个单位。现在：先报条数，再另起一段报格子数，括号内的合计必须等于格子数。 */
+    + ' · 没判 ' + (bs.skipped || 0) + ' 条'
     + (function () {
-        /* 没判的格子按原因码分开报（K-22）：合计只说明「有多少」，原因才说明「找谁」。 */
         const w = t.not_judged_by_why || {}, ks = Object.keys(w);
-        return ks.length ? '（' + ks.map(k => (NW[k] || k) + ' ' + w[k]).join(' / ') + '）' : '';
+        const sum = ks.reduce((a, k) => a + (w[k] || 0), 0);
+        /* 「没报过这个字段」与「报了且为 0」必须分得开（A-8）：分母是报了的判据数。
+           Prometheus 用 `absent()` 而不是把缺失当 0，同一个道理。 */
+        const den = (typeof t.not_judged_checks === 'number' && t.not_judged_checks)
+          ? '（' + t.not_judged_checks + '/' + t.checks + ' 条判据在报）' : '（无判据报此维）';
+        const head = ' · 没判格 ' + (t.not_judged || 0) + den;
+        const unrec = t.not_judged_unrecorded || 0;
+        const tail = ks.length
+          ? ks.map(k => (NW[k] || k) + ' ' + w[k]).join(' / ')
+            + (unrec ? ' / 原因未记 ' + unrec : '')
+            + (sum + unrec !== (t.not_judged || 0) ? ' · 合计不符 ' + (sum + unrec) + '≠' + (t.not_judged || 0) : '')
+          : (unrec ? '原因未记 ' + unrec : '');
+        return head + (tail ? '（' + tail + '）' : '');
+      })()
+    + (function () {
+        /* 原因码的新旧（A-11）：老行没有上一维时全算「新」——那是诚实的，
+           我们确实不知道它以前在不在。数的是判据道数。 */
+        const s = t.not_judged_why_state || {};
+        const p = (s.new ? '新 ' + s.new + ' 道' : '')
+          + (s.persisting ? (s.new ? ' / ' : '') + '持续 ' + s.persisting + ' 道' : '')
+          + (s.cleared ? ((s.new || s.persisting) ? ' / ' : '') + '清 ' + s.cleared + ' 道' : '');
+        return p ? ' · 没判原因 ' + p : '';
       })()
     + ' · 未跑过 ' + t.missing + ' · 静默 ' + t.stale
     + ' · 新红 ' + (t.new_red || 0) + ' / 持续 ' + (t.persisting_red || 0)
@@ -937,8 +962,23 @@ async function loadDataHealth(){
     const whyTxt = Object.keys(c.not_judged_by_why || {}).length
       ? '：' + Object.keys(c.not_judged_by_why).map(k => (NW[k] || k) + ' ' + c.not_judged_by_why[k]).join(' / ')
       : '';
-    const nj = (c.not_judged ? String(c.not_judged) + whyTxt : '—')
+    /* 有数无桶（A-2/A-12）：`not_judged` 有值但分桶没盖住它，差额必须写在脸上，
+       否则「列可空 1」会被读成「全部就 1 格」。老行会一直走到这里（停跑的判据不自愈）。 */
+    const unrec = (c.not_judged_unrecorded || 0);
+    const unrecTxt = unrec
+      ? (whyTxt ? ' / ' : '：') + '其中 ' + unrec + ' 格原因未记'
+      : '';
+    const nj = (c.not_judged ? String(c.not_judged) + whyTxt + unrecTxt : '—')
       + (c.notes ? ' · 说明 ' + c.notes : '');
+    /* 逐格身份（A-7）：分桶只给个数，悬停才看得到是哪几格。截断时说真数，
+       不许把「前 500 条」当成全部。 */
+    const njList = Array.isArray(c.not_judged_items) ? c.not_judged_items : [];
+    const njTitle = njList.length
+      ? njList.slice(0, 20).join('\n')
+        + (c.not_judged_items_truncated
+            ? '\n…共 ' + (c.not_judged_items_total || njList.length) + ' 格（已截断）' : '')
+        + (njList.length > 20 ? '\n…本屏只列 20 格' : '')
+      : (c.not_judged ? '这一行没写逐格原因（老行或写侧未升级）' : '');
     const AT = {new: '新红', persisting: '持续', cleared: '已清', none: '—',
                 no_history: '无历史', unknown: '无法判定'};
     const att = (AT[c.red_state] || '无法判定')
@@ -980,7 +1020,7 @@ async function loadDataHealth(){
       + '<span><span class="db-tag ' + cls + '">' + esc(c.status_label) + '</span></span>'
       + '<span class="db-num">' + cnt + '</span>'
       + '<span class="db-num">' + judged + '</span>'
-      + '<span class="db-num">' + nj + '</span>'
+      + '<span class="db-num" title="' + esc(njTitle) + '">' + nj + '</span>'
       + '<span class="db-num">' + att + '</span>'
       + '<span class="db-num" title="' + esc(itemTitle) + '">' + esc(itemCell) + '</span>'
       + '<span class="db-note">' + dbAgo(c) + ' · ' + esc(c.dataset || '未写语料') + '</span>'

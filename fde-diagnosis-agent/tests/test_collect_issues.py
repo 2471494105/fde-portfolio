@@ -181,6 +181,44 @@ class FromValuesFifthState(unittest.TestCase):
         self.assertEqual(row["details"]["not_judged"], 1)
         self.assertEqual(row["details"]["not_judged_by_why"], {"unrecorded": 1})
 
+
+class FromValuesNotJudgedItems(unittest.TestCase):
+    """A-7/A-9：逐格身份要落库；兜底码只认一处常量。"""
+
+    def test_items_carry_the_cell_key(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "captured_at", "check": "future", "severity": "yellow",
+             "reason": "not_judged", "why": "temporal_unregistered"},
+            {"column": "conf_pct", "check": "range", "severity": "yellow",
+             "reason": "not_judged", "why": "column_nullable"},
+        ]))
+        items = row["details"]["not_judged_items"]
+        self.assertEqual(len(items), 2)
+        self.assertIn("biz_defect_record:captured_at:future=temporal_unregistered", items)
+        self.assertIn("biz_defect_record:conf_pct:range=column_nullable", items)
+        self.assertEqual(row["details"]["not_judged_items_total"], 2)
+        self.assertFalse(row["details"]["not_judged_items_truncated"])
+
+    def test_default_code_comes_from_the_single_constant(self):
+        """A-9：`unrecorded` 不许在调用点写字符串副本。"""
+        from app.ds import value_domain as vd
+        self.assertIn(vd.UNRECORDED, vd.READ_SIDE_WHY)
+        self.assertNotIn(vd.UNRECORDED, vd.WHY_CODES)   # 写侧不许产出它
+        src = (Path(collect_issues.__file__)).read_text(encoding="utf-8")
+        self.assertNotIn('or "unrecorded"', src)
+        self.assertIn("vd.UNRECORDED", src)
+
+    def test_items_are_capped_and_flag_says_so(self):
+        """截断口径与 `red_items.CAP` 同源：清单只留样本，真数照报。"""
+        many = [{"column": f"c{i}", "check": "range", "severity": "yellow",
+                 "reason": "not_judged", "why": "column_nullable"}
+                for i in range(collect_issues.dsred.CAP + 5)]
+        row = collect_issues.from_values(_payload(many))
+        d = row["details"]
+        self.assertEqual(len(d["not_judged_items"]), collect_issues.dsred.CAP)
+        self.assertEqual(d["not_judged_items_total"], collect_issues.dsred.CAP + 5)
+        self.assertTrue(d["not_judged_items_truncated"])
+
     def test_note_does_not_swallow_red(self):
         row = collect_issues.from_values(_payload([
             {"column": "(表)", "check": "stale", "severity": "note"},

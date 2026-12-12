@@ -47,6 +47,7 @@ if str(ROOT) not in sys.path:
 
 from app.ds import runlog  # noqa: E402
 from app.ds import red_items as dsred  # noqa: E402
+from app.ds import value_domain as vd  # noqa: E402
 
 PY = sys.executable
 DSN_DEFAULT = "postgresql://postgres:postgres@localhost:5432/fde_client"
@@ -104,6 +105,18 @@ def from_contract(payload: dict) -> dict:
     }
 
 
+def _nj_items(nj_why: dict[str, str]) -> list[str]:
+    """`{键: 码}` → `["键=码", …]`，按 `red_items.CAP` 截断（A-7）。
+
+    为什么是字符串列表而不是嵌套 dict：`details` 是 JSONB，键本身带 `表:列:判据`
+    三段冒号，再套一层对象会让「键里能不能有冒号」重新变成歧义；一行一个
+    `键=码`，页面直接 `join` 就能显示。
+    失效条件：若某天键里真的出现 `=`（现在不会——键只由表名/列名/判据名拼），
+    必须换成两段式数组，不许在前端 `split('=')` 猜。
+    """
+    return [f"{k}={v}" for k, v in sorted(nj_why.items())[:dsred.CAP]]
+
+
 def from_values(payload: dict) -> dict:
     """值域判据 → 台账行。只数 `reason=violation` 的「越界」和「必填却空」。
 
@@ -142,7 +155,9 @@ def from_values(payload: dict) -> dict:
                 notes.append(key)
                 # K-22：一格一码。老 payload 没有 `why` 时记 `unrecorded`——**它表示
                 # 「这一轮记不下来原因」，不是「没有原因」**，页面要照它显示，不许吞掉。
-                nj_why.setdefault(key, str(f.get("why") or "unrecorded"))
+                # A-9：这个码不再写死字符串，从 `value_domain.READ_SIDE_WHY` 取，
+                # 前端 `NW` 表与它同源，三处（写侧常量 / 这里 / 页面）由单测对齐。
+                nj_why.setdefault(key, str(f.get("why") or vd.UNRECORDED))
                 continue
             if sev in ("red", "breaking"):
                 counts["red" if sev == "red" else "breaking"] += 1
@@ -224,6 +239,17 @@ def from_values(payload: dict) -> dict:
             # 修复动作一个是补登记册、一个是接受它。只给合计等于让人去查。
             "not_judged_by_why": {k: list(nj_why.values()).count(k)
                                   for k in sorted(set(nj_why.values()))},
+            # 逐格身份（A-7）：`not_judged_by_why` 只留 `{码: 个数}`，落库后
+            # 「3 格没判」查不出是哪三格——而三格的修复动作可能完全不同。这里补
+            # 一份 `键=码` 清单，与 `red_items` 同一套截断口径（`red_items.CAP`）。
+            # 依据（GX `result_format` 字段表）：“The total count of unexpected values
+            # that violate this Expectation.”（`unexpected_count`，真值）与
+            # “A list of up to 20 unexpected values”（`partial_unexpected_list`，样本）
+            # 是两个字段——计数与清单从不同一个字段兼得，所以这里也给三件套：
+            # 清单 / 真数 / 是否截断。
+            "not_judged_items": _nj_items(nj_why),
+            "not_judged_items_total": len(nj_why),
+            "not_judged_items_truncated": len(nj_why) > dsred.CAP,
             "judged": judged,
             "considered": considered,
             "coverage": thin,

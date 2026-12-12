@@ -1155,6 +1155,19 @@ S1 只看得到「列还在不在」。量纲从百分制改成小数、日期�
 
 
 
+# 表级档位 → 屏幕上那个方括号标签（K-17，2026-12-12）。**只此一张表**：
+# 原来这里写的是 `{0: "ok" if not r["findings"] else "warn"}`，即按 findings「有没有」又算了一遍，
+# 与 payload 里的 `r["status"]` 各算一遍——同一张表「屏幕是 warn、JSON 是 skipped」。
+# 两把尺子判同一件事，必有一天只改一把。现在标签只读 `r["status"]`，值不认识就 KeyError（宁可炸，
+# 也不让新档位悄悄顶着旧标签出场）。
+# 词面区别是有意的：`warn` 保留英文小写表示「有值越线但没到红」，`skipped` 印成 `skip` 免得
+# 跟旁边那行「warn」混成一个词；`breaking` 印成 `FAIL-拒跑` 是因为它伴随 exit=3。
+# 失效条件：若哪天 status 改成不止这五个值，这里必须同步——`tests/test_value_domain.py`
+# 里有一条断言两张表的值集合相等，不同步会直接红。
+TABLE_TAG = {"breaking": "FAIL-拒跑", "red": "FAIL", "warn": "warn",
+             "skipped": "skip", "ok": "ok"}
+
+
 def main_source_values(argv: list) -> int:
     client, only_table, source, json_out, dsn = "client_a", "", "", "", ""
     limit = vd.DEFAULT_LIMIT
@@ -1191,7 +1204,7 @@ def main_source_values(argv: list) -> int:
         r = vd.analyze(client, t, source or None, limit, dsn or None, prev=prev)
         results.append(r)
         worst = max(worst, r["exit"])
-        tag = {3: "FAIL-拒跑", 1: "FAIL", 0: "ok" if not r["findings"] else "warn"}[r["exit"]]
+        tag = TABLE_TAG[r["status"]]
         print(f"[{tag}] {client}/{t}  rows={r['rows_scanned']}  列={r['domains_checked']}")
         # 基线有两种"没有"：从没跑过、和上次的列集合对不上。两种都要说出来，
         # 因为「这次没跟过去比」和「比过且没变化」在输出里必须长得不一样。

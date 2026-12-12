@@ -554,6 +554,42 @@ def check_derived(col: str, rows: list, dom: dict, values: list) -> Findings:
 
 
 
+# 表级五档（K-17，2026-12-12）。词与台账（`collect_issues.from_values`）刻意对齐，顺序也一致：
+# 拒跑 > 红 > 黄 > 只剩 note > 干净。与台账唯一的不对称是「红」在这里分成 breaking/red 两格，
+# 因为 breaking 伴随 exit=3（拒跑），台账那边两者都记 fail；台账另有一格 `error`（判据自己抛异常），
+# 表级没有这个概念——表级抛异常会让整节 exit=2，不会走到这里。
+TABLE_STATUSES = ("breaking", "red", "warn", "skipped", "ok")
+
+
+def table_status(severities) -> str:
+    """把一张表的 findings 档位归成一格状态（K-17）。
+
+    依据（一手）：GX 的 `ExpectationSuiteValidationResult` 汇总只给 `success` 一个布尔 +
+    `statistics{evaluated_expectations, successful_expectations, unsuccessful_expectations}`，
+    不造 warn 这一档，「没求值」靠 evaluated 分母体现；DataHub 有 `INIT`/`INSUFFICIENT_DATA`，
+    Soda 有 `error` 第三态。我们多留一格 `skipped` 而不是只给布尔——布尔正是 DOC-159 要防的假绿；
+    借的是它们「一个词只表示一件事」。
+
+    2026-12-12 之前这里写的是 `"ok" if not findings else "warn"`：凡是「只有 note」的表都记 warn，
+    而 warn 在别处一直表示「有值越线了」。一张没人登记 `temporal_role` 的表于是天天假黄，
+    假黄教会人忽略真黄（K-17，与 DOC-158 的 note 不升黄同一课）。
+
+    局限：一格装不下「判了几个值、哪些没判」，明细在 `coverage` / `findings`。
+    失效条件：下游若只渲染 status 不看 findings/coverage，`skipped` 会被读成「整表没判」。
+    """
+    unknown = set(severities) - {BREAKING, RED, YELLOW, NOTE}
+    if unknown:
+        # 加一种 severity 就必须同时想清楚它落哪一格。宁可炸，也不让新档位悄悄继承一个错结论。
+        raise ValueError(f"未知的 severity：{sorted(unknown)}——加档位必须同时改这里的映射")
+    if BREAKING in severities:
+        return "breaking"
+    if RED in severities:
+        return "red"
+    if YELLOW in severities:
+        return "warn"
+    return "skipped" if severities else "ok"     # 只剩 note：这一表没下任何结论
+
+
 def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMIT,
             dsn: str | None = None, now=None, prev: dict | None = None) -> dict:
     """`now` 只为测试注入——未来时刻判据不能靠"跑的时候刚好没超"来证明它对。
@@ -675,7 +711,12 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
             f"——停更判据在这张表上不会红，是没声明，不是没停更"))
 
     severities = {f["severity"] for f in findings}
+    # exit 是给 shell / 台账的口径：3=拒跑（量纲或整体换了语义）、1=有红、0=其余。
+    # 它与 `status` 同源（都从 severities 推），但不互相读——两把尺子各管一头不算重复，
+    # 前提是两边都不许再从 findings「有没有」另算一遍（K-17 就是这么坏的）。
     exit_code = 3 if BREAKING in severities else (1 if RED in severities else 0)
+    # 档位归口只在这一处（`table_status`），屏幕标签也只读它——原来屏幕那份是另算一次的（K-17）。
+    status = table_status(severities)
     return {
         "client": client,
         "table": table,
@@ -691,6 +732,6 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
                     # 结论却写不出来 → exit=2「判据自己出错」）。2026-12-12 真跑暴露过一次。
                     "baseline": {"used": bool(prev_cols), "reason": base_reason or "ok",
                                  "run_at": _iso((prev or {}).get("run_at"))}},
-        "status": {3: "breaking", 1: "red", 0: "ok" if not findings else "warn"}[exit_code],
+        "status": status,
         "exit": exit_code,
     }

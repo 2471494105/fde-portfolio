@@ -291,6 +291,9 @@ class CliProfileWiringTest(unittest.TestCase):
             return {
                 "rows_scanned": 1, "domains_checked": [], "exit": 0, "findings": [],
                 "coverage": [], "source": source or "db",
+                # `status` 是 payload 契约的一部分（K-17 之后屏幕标签只读它）：假 payload 也得给，
+                # 少一个键就等于把「契约里没这个字段」当成事实钉进测试。
+                "status": "ok",
                 "profile": {"schema_hash": "x", "snapshot": {"_rows": 1, "columns": {}},
                             "baseline": {"used": prev is not None,
                                          "reason": "ok" if prev else "no_baseline",

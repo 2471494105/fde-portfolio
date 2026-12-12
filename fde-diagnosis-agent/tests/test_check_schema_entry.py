@@ -164,5 +164,47 @@ class SourceValuesPrintsDenominator(unittest.TestCase):
         self.assertNotIn("分母", out, out)
 
 
+class TableTagReadsStatus(unittest.TestCase):
+    """屏幕上那个方括号标签只读 payload 的 `status`，不许按 findings 另算一遍（K-17）。
+
+    旧写法 `{3:"FAIL-拒跑", 1:"FAIL", 0:"ok" if not findings else "warn"}[exit]` 与 payload 各算一遍，
+    于是同一张表「屏幕是 warn、JSON 是 skipped」。两把尺子判同一件事，必有一天只改一把。
+    """
+
+    def test_tag_covers_exactly_the_declared_vocabulary(self):
+        from app.ds import value_domain as vd
+        self.assertEqual(set(check_schema.TABLE_TAG), set(vd.TABLE_STATUSES))
+
+    @staticmethod
+    def _payload(status, findings):
+        return {"client": "client_a", "table": "devices", "rows_scanned": 5,
+                "domains_checked": ["equip_no"], "findings": findings, "coverage": [],
+                "profile": {"baseline": {"used": False, "reason": "no_baseline"}},
+                "status": status, "exit": 0}
+
+    def _run_with(self, payload):
+        from app.ds import value_domain as vd
+        saved = vd.analyze
+        vd.analyze = lambda *a, **k: payload
+        try:
+            return _quiet(check_schema.main_source_values,
+                          ["--client=client_a", "--table=devices", "--no-profile"])
+        finally:
+            vd.analyze = saved
+
+    def test_note_only_prints_skip(self):
+        r = self._payload("skipped", [{"column": "equip_no", "check": "empty",
+                                       "severity": "note", "message": "列可空", "samples": []}])
+        code, out = self._run_with(r)
+        self.assertIn("[skip] client_a/devices", out, out)
+        self.assertNotIn("[warn]", out, out)
+        self.assertEqual(code, 0)
+
+    def test_unknown_status_is_loud(self):
+        """值不认识就 KeyError：新档位不许顶着旧标签出场。"""
+        with self.assertRaises(KeyError):
+            self._run_with(self._payload("weird", []))
+
+
 if __name__ == "__main__":
     unittest.main()

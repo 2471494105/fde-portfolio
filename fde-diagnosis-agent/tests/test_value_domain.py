@@ -454,5 +454,48 @@ class TestFormatJudgesTypeNotRendering(unittest.TestCase):
         self.assertIn("08:00:00.500000", r[0]["samples"][0])
 
 
+class TestTableStatus(unittest.TestCase):
+    """K-17：表级档位一词一义，屏幕标签与 payload 共用同一个函数。
+
+    2026-12-12 之前表级写的是 `"ok" if not findings else "warn"`：凡是「只有 note」的表都记 warn，
+    而 warn 在别处一直表示「有值越线了」。一张没人登记 `temporal_role` 的表于是天天假黄。
+    """
+
+    def test_note_only_is_skipped_not_warn(self):
+        self.assertEqual(vd.table_status({vd.NOTE}), "skipped")
+
+    def test_yellow_is_warn(self):
+        self.assertEqual(vd.table_status({vd.YELLOW}), "warn")
+
+    def test_red_beats_note(self):
+        """一条 note 不许把真红洗成黄。"""
+        self.assertEqual(vd.table_status({vd.RED, vd.NOTE}), "red")
+
+    def test_breaking_beats_everything(self):
+        self.assertEqual(vd.table_status({vd.BREAKING, vd.RED, vd.YELLOW, vd.NOTE}), "breaking")
+
+    def test_clean_is_ok(self):
+        self.assertEqual(vd.table_status(set()), "ok")
+
+    def test_unknown_severity_raises(self):
+        """加档位必须同时改映射：宁可炸，也不许新档位默认继承 warn。"""
+        with self.assertRaises(ValueError) as cm:
+            vd.table_status({"blocking"})
+        self.assertIn("blocking", str(cm.exception))
+
+    def test_vocabulary_is_exactly_five_and_reachable(self):
+        cases = [set(), {vd.NOTE}, {vd.YELLOW}, {vd.RED}, {vd.BREAKING}, {vd.NOTE, vd.YELLOW}]
+        self.assertEqual({vd.table_status(c) for c in cases}, set(vd.TABLE_STATUSES))
+
+    def test_real_tables_say_what_they_mean(self):
+        """真样本：devices 第一次跑没有基线，漂移那条黄是「没跑」而不是「越线」；
+        defect_logs 有红（未来时间戳）。这两个值是这次改动的结果，不是为了让测试变绿放宽。
+        """
+        dev = vd.analyze("client_a", "devices")
+        self.assertEqual(dev["status"], "warn", dev["findings"])
+        logs = vd.analyze("client_a", "defect_logs")
+        self.assertEqual(logs["status"], "red", logs["findings"])
+
+
 if __name__ == "__main__":
     unittest.main()

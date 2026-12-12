@@ -258,6 +258,7 @@ if __name__ == "__main__":
 # 余量留给远端库和慢盘。失效条件：库里十几万行以后单次扫描超 300 s，换 R3。
 GATE = {
     "label": "客户库有没有人认领",
+    "judges": "client_table:claimed",
     "ring": 2,
     "deps": "db",
     "severity": "block",

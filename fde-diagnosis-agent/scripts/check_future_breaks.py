@@ -252,6 +252,7 @@ if __name__ == "__main__":
 # 60 s 就会变成假保证——那时该换环，不是把数字调大。
 GATE = {
     "label": "未来兼容提醒",
+    "judges": "assumption:future_break",
     "ring": 0,
     "deps": "none",
     "severity": "block",

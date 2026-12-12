@@ -1209,7 +1209,8 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
-1. **每道闸在文件末尾写 `GATE`（七字段）**：`label / ring / deps / severity / owner / promotion / budget_s`。
+1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
+   `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。
    它不是注释，是 `scripts/gate_manifest.py` 用 AST 读的唯一入口；**新闸不写门籍，测试直接红**。
 2. **环按资格分，不按主题分**：R0 提交前（≤60 s，不连库）→ R1 合并门（≤300 s）→
    R2 真库契约（≤900 s）→ R3 周期/发布（≤3600 s）。预算档照抄 Bazel 的 `size→timeout`，
@@ -1225,3 +1226,10 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 7. **加闸的人自己归类，不许丢进基线。** `tests/test_run_gates.py` 的 `LEGACY_36` 钉住
    「`DOC-187` 当时就有的那 36 道」，基线必须是它的子集；新加的闸只要没写 `GATE`，
    测试就红。想混进基线得先改那张常量表——那是一次看得见的改动，赖不掉。
+
+8. **`judges` 撞车只报不拦，但必须报出来。** `scripts/check_gate_claims.py`（R0）按 `judges` 归类，
+   同一个键被两道闸声明就退 1、runner 记黄。它只能查「声明相同」，判不出语义重判——所以分类时人要读一遍。
+   同一对象确实要两道闸（写侧/读侧），把键拆成 `x:write` / `x:read`，**不给同一键放行**（放行就是把重复合法化）。
+9. **CI 不再逐个点名闸。** `.github/workflows/ci.yml` 的 `gate-r0` job 跑
+   `python -X utf8 scripts/run_gates.py --ring 0`；新闸写进门籍就自动进 CI。R0 里有 5 道在
+   `docs` / `gates` / `numbers` 三个 job 里仍逐个跑（多 17 秒换更好的归因），等 `gate-r0` 连绿若干轮再删重复步骤。

@@ -64,7 +64,8 @@ RINGS: dict[int, dict] = {
 # 那时该做的是把慢闸往 R1/R2 挪，而不是把上限调大。
 BATCH_BUDGET_S = 600
 
-REQUIRED_KEYS = ("label", "ring", "deps", "severity", "owner", "promotion", "budget_s")
+REQUIRED_KEYS = ("label", "judges", "ring", "deps", "severity", "owner", "promotion",
+                 "budget_s")
 DEPS = ("none", "db", "db-optional")
 SEVERITIES = ("block", "warn")
 PROMOTIONS = ("blocking", "informing")
@@ -141,6 +142,15 @@ def problems(gate: dict, rel: str) -> list[str]:
     label = gate["label"]
     if not isinstance(label, str) or not label.strip():
         bad.append(f"{rel}: label 空")
+
+    # 受判对象：`实体:维度`。同一个键只许一道闸声明（由 check_gate_claims.py 查撞车）。
+    judges = gate["judges"]
+    if not isinstance(judges, str) or judges.count(":") != 1:
+        bad.append(f"{rel}: judges={judges!r} 要写成 实体:维度（如 client_table:claimed）")
+    else:
+        ent, dim = judges.split(":")
+        if not ent.strip() or not dim.strip():
+            bad.append(f"{rel}: judges={judges!r} 的实体或维度为空")
 
     return bad
 

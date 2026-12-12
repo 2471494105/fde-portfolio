@@ -685,6 +685,7 @@ if __name__ == "__main__":
 # 超过 300 s 就该挪到 R2（真库契约），而不是调上限。
 GATE = {
     "label": "逐节覆盖",
+    "judges": "gate:section_coverage",
     "ring": 1,
     "deps": "db-optional",
     "severity": "block",

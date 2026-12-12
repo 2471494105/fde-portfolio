@@ -28,6 +28,21 @@
 逐条解释在登记表里；没登记的名字打 `[?]` 组，仍算黄（不判红），
 免得把「闸还没给理由」伪装成「判据违约」。
 
+语料身份（K-13，2026-12-12 加）
+------------------------------
+同一个 `check_id` 只许挂一份 `dataset`。判据身份是**两列**：`check_id`（判什么）
+与 `dataset`（判的是哪份语料）。读侧（`app/ds/alerts.py`、`app/ds/issues.py`）
+只按 `check_id` 取最近一行，于是「两份语料共用一个 id」的真实后果是：
+页面上的红数在两次运行之间交替，而两边说的都不是「现在」。
+
+一手对照：OpenLineage《Naming Conventions》——dataset 身份 = `namespace` + `name`，
+Job 的 `name` 只在自己 namespace 内唯一。把两种语料挂在同一个名字下，等于把两个
+对象合成一个身份。
+
+这条**不解决**「客户库到底有没有越界值」（那是判据要不要跑第二条语料的事，
+2026-12-12 决定暂不接，理由见 `docs/20261212_162`）。它只保证：真要接的那天，
+读侧必须先改成 `(check_id, dataset)`，否则这道闸先红。
+
 退出码：0 绿（或只有黄）/ 1 红。
 
 两条取数路径
@@ -147,13 +162,104 @@ def audit(rows: list[dict], must_have: tuple[str, ...] = MUST_HAVE,
     return red, sorted(yellow)
 
 
+# 「现在还在写」的窗口（语料身份那一条）。依据与本闸的行级定位同一条原则：
+# 契约管的是**现在还在写的东西**，不是历史。巡检一轮 30 分钟，24 小时 ≈ 48 轮，
+# 足够覆盖任何真实调度；窗口内出现第二种语料 = 它正在被交替写入，页面会来回跳。
+# 失效条件：判据改成按天粒度跑（`EXTERNAL_SCHEDULED` 那一类）时，窗口要跟着放大，
+# 否则一条日跑的判据换了语料要等一天才报——那时该改的是这个常量，不是删这条判据。
+CORPUS_WINDOW_HOURS = 24
+
+
+def corpus_conflicts(rows: list[dict], *, now=None,
+                     window_hours: int = CORPUS_WINDOW_HOURS) -> tuple[list[str], list[str]]:
+    """同一个 `check_id` 挂了两份 `dataset`：窗口内 → 红；仅历史 → 黄（K-13）。
+
+    为什么分两档：红是「读侧现在就会被覆盖」（`alerts`/`issues` 只按 `check_id`
+    取最近一行），黄是「历史上被别的语料写过一笔」——后者多半是一次探针/演示跑
+    写进了正式台账（2026-12-03 那行 `client_probe` 就是这么来的），要人看一眼，
+    但眼下的判据结论没被换掉。
+
+    只看非空 `dataset`：`alert_sweep` / `autodiag` 这类自审判据本来不写语料，
+    空值不是「第二份语料」。
+    """
+    from datetime import datetime, timedelta, timezone
+
+    now = now or datetime.now(timezone.utc)
+    cut = now - timedelta(hours=window_hours)
+    per: dict[str, dict[str, list]] = {}
+    for r in rows:
+        cid = str(r.get("check_id") or "")
+        ds = str(r.get("dataset") or "").strip()
+        if not cid or not ds:
+            continue
+        per.setdefault(cid, {}).setdefault(ds, []).append(r.get("ran_at"))
+
+    red: list[str] = []
+    yellow: list[str] = []
+    for cid, by_ds in sorted(per.items()):
+        if len(by_ds) < 2:
+            continue
+        recent = []
+        for ds, stamps in by_ds.items():
+            fresh = [t for t in stamps if _recent(t, cut, now)]
+            if fresh:
+                recent.append(ds)
+        msg = (f"{cid} 挂了 {len(by_ds)} 份语料：{sorted(by_ds)}"
+               f"——读侧只按 check_id 取最近一行，两份会互相覆盖；"
+               f"要么统一 dataset，要么先把读侧改成 (check_id, dataset)")
+        if len(recent) > 1:
+            red.append(f"[{window_hours}h 内] {msg}")
+        else:
+            yellow.append(f"{cid}（历史：{sorted(set(by_ds) - set(recent)) or '无'}"
+                          f"，现在：{recent[0] if recent else '都没在跑'}）")
+    return red, yellow
+
+
+def _recent(stamp, cut, now) -> bool:
+    """`ran_at` 可能是 datetime、ISO 串或 None。判不出来就按「不新鲜」处理：
+    宁可把「说不清」当成历史（黄），也不许把没有时间的行当成「正在写」（红）。"""
+    from datetime import datetime, timezone
+
+    if stamp is None:
+        return False
+    if isinstance(stamp, str):
+        try:
+            stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+    if not isinstance(stamp, datetime):
+        return False
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return cut <= stamp <= now + (now - cut)
+
+
+def fetch_corpora(dsn: str) -> list[dict]:
+    """全表取 (check_id, dataset, ran_at)。
+
+    为什么不复用 `fetch(limit=50)`：那张只看最近 50 条，**历史语料正好看不见**——
+    这条判据要回答的两个问题（「现在是不是两路在写」「历史上有没有被别的语料
+    写过一笔」）都需要全表。
+    """
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT check_id, dataset, ran_at FROM gov_check_run"
+            " WHERE dataset IS NOT NULL AND dataset <> ''"
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
 def fetch(dsn: str, limit: int) -> list[dict]:
     import psycopg
     from psycopg.rows import dict_row
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT run_id, check_id, details FROM gov_check_run ORDER BY run_id DESC LIMIT %s",
+            "SELECT run_id, check_id, dataset, details FROM gov_check_run"
+            " ORDER BY run_id DESC LIMIT %s",
             (int(limit),),
         )
         return [dict(r) for r in cur.fetchall()]
@@ -183,6 +289,17 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     red, yellow = audit(rows, strict=args.strict)
+    # 语料身份（K-13）：全表看，不看这 50 条——第二种语料往往躺在历史里。
+    if args.fixture:
+        corpus_rows = rows
+    else:
+        try:
+            corpus_rows = fetch_corpora(args.dsn)
+        except Exception as exc:  # 查不到就是没测成，不许静默当绿
+            print(f"[!] 查不到语料身份：{type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+    corpus_red, corpus_yellow = corpus_conflicts(corpus_rows)
+    red.extend(corpus_red)
     head = f"fixture {args.fixture}（{len(rows)} 行）" if args.fixture else f"台账最近 {len(rows)} 条"
     print(f"{head}，必须声明 locate 的：{', '.join(MUST_HAVE)}")
     if yellow:
@@ -207,13 +324,22 @@ def main(argv: list[str] | None = None) -> int:
         # 那行信息量更大（它还说清了 assert 侧为什么不可能行级）。
         # 这里只剩「闸看到它带了样本、但没人给它登记理由」的那种，是要补文档的信号。
         print(f"[i] 另走隔离行样本定位，但还没登记理由：{', '.join(by_sample)}")
+    for msg in corpus_yellow:
+        print(f"[黄·corpus] 同一判据有过第二份语料，眼下只有一路在写：{msg}")
     for msg in red:
         print(f"[fail] {msg}")
     if red:
-        print(f"\n红 {len(red)} 条：行级定位不合契约。读写两侧都按这一条来，"
-              f"写侧见 `docs/20261204_26_缺陷盘点` 第九节。")
+        print(f"\n红 {len(red)} 条：身份不合契约（行级定位 / 语料身份）。"
+              f"定位那半见 `docs/20261204_26_缺陷盘点` 第九节，"
+              f"语料那半见 `docs/20261212_162`。")
         return 1
-    print("一致。进了名单的判据都声明了合规的 locate。")
+    tail = "一致。进了名单的判据都声明了合规的 locate。"
+    if corpus_yellow:
+        # 只有黄时不许说「语料也一致」——历史那一笔确实发生过，只是现在没在写。
+        tail += "语料身份：眼下每个判据只有一路在写，历史见上面 [黄·corpus]。"
+    else:
+        tail += "语料身份：每个判据只有一份 dataset。"
+    print(tail)
     return 0
 
 

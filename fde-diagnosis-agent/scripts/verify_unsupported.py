@@ -156,7 +156,9 @@ def main() -> int:
     print("== T14-6 端到端：五条判据（B 客户）")
     env = dict(os.environ, FDE_STATUS_CLIENT="client_b_odoo", PYTHONIOENCODING="utf-8")
     import subprocess
-    r = subprocess.run([sys.executable, "-X", "utf8", "scripts/check_status_policy.py", "--skip-db"],
+    # `--no-record`：夹具跑出来的 ok/fail 不属于客户现场，见 K-13 文档第三节。
+    r = subprocess.run([sys.executable, "-X", "utf8", "scripts/check_status_policy.py",
+                        "--skip-db", "--no-record"],
                        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", env=env)
     print("  " + "\n  ".join(l for l in (r.stdout or "").strip().splitlines()))
     chk("T14-6 E ok 且 exit 0", r.returncode == 0 and "E_unsupported_checks" in r.stdout

@@ -145,10 +145,12 @@ def main(argv: list[str]) -> int:
 
     print("== 基线（干净）")
     base = [
-        ("A/B/C", ["scripts/check_status_policy.py"], 0, []),
-        ("S1–S4", ["scripts/check_source_schema.py", "--client=client_mes", "--dsn=" + DSN], 0,
+        ("A/B/C", ["scripts/check_status_policy.py", "--no-record"], 0, []),
+        ("S1–S4", ["scripts/check_source_schema.py", "--client=client_mes", "--dsn=" + DSN,
+             "--no-record"], 0,
          ["S2 未消费"]),
-        ("S5", ["scripts/check_source_values.py", "--client=client_mes", "--dsn=" + DSN], 0,
+        ("S5", ["scripts/check_source_values.py", "--client=client_mes", "--dsn=" + DSN,
+           "--no-record"], 0,
          ["S5 黄 conf_pct"]),
     ]
     for name, cmd, want, tokens in base:
@@ -173,7 +175,7 @@ def main(argv: list[str]) -> int:
         extra = {"name": "tmp_note", "type": "text", "required": False} if tbl == "e5b" else None
         reg = probe_registry(tbl, tbl, extra)
         code, out = run(["scripts/check_source_schema.py", "--client=client_probe",
-                         "--table=" + tbl, "--dsn=" + DSN])
+                         "--table=" + tbl, "--dsn=" + DSN, "--no-record"])
         chk("%s exit" % name, code, want_code)
         for t in tokens:
             chk("%s 含「%s」" % (name, t), t in out, True)
@@ -186,7 +188,8 @@ def main(argv: list[str]) -> int:
     n = probe_csv(tmp, divide=True)
     print("  探针 %s：%d 行，conf_pct 已 ÷100（库里 150/-10 两行脏值原样带入）" % (tmp, n))
     code, out = run(["scripts/check_source_values.py", "--client=client_mes",
-                     "--table=biz_defect_record", "--source=" + str(tmp), "--limit=20"])
+                     "--table=biz_defect_record", "--source=" + str(tmp), "--limit=20",
+                     "--no-record"])
     chk("e8_量纲缩小100倍(带脏值) exit", code, 3)
     chk("e8 含「量纲疑似缩小 100 倍」", "量纲疑似缩小 100 倍" in out, True)
     chk("e8 含「中位数」", "中位数" in out, True)
@@ -198,7 +201,8 @@ def main(argv: list[str]) -> int:
     n2 = probe_csv(tmp2, divide=False)
     print("  探针 %s：%d 行，conf_pct 一个数没改（只带 150/-10 两行脏值）" % (tmp2, n2))
     code, out = run(["scripts/check_source_values.py", "--client=client_mes",
-                     "--table=biz_defect_record", "--source=" + str(tmp2), "--limit=20"])
+                     "--table=biz_defect_record", "--source=" + str(tmp2), "--limit=20",
+                     "--no-record"])
     chk("e9_脏值但量纲未变 exit", code, 0)
     chk("e9 不含「量纲疑似」", "量纲疑似" in out, False)
     chk("e9 仍报「超出声明」", "超出声明" in out, True)
@@ -210,9 +214,10 @@ def main(argv: list[str]) -> int:
         cleanup()
         chk("probe schema 已清", psql("select 1")[0], 0)
         chk("临时登记已清", len(list(REG_DIR.glob("client_probe_*.json"))), 0)
-    code, out = run(["scripts/check_source_schema.py", "--client=client_mes", "--dsn=" + DSN])
+    code, out = run(["scripts/check_source_schema.py", "--client=client_mes", "--dsn=" + DSN,
+                     "--no-record"])
     chk("清完基线仍 exit 0", code, 0)
-    code, out = run(["scripts/check_source_schema.py"])
+    code, out = run(["scripts/check_source_schema.py", "--no-record"])
     chk("旧客户 client_a 仍 exit 0", code, 0)
 
     print("\n档位汇总：")

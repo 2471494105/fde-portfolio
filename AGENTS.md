@@ -453,6 +453,23 @@ DOC-152 第三节那张表，越界即红。七条断言：新增 `.py` 必须�
 `tests/test_runlog_statuses.py::DdlMatchesCode` 三条：状态 `CHECK` == `STATUSES`、
 `record()` 的 `INSERT` 列 ⊆ DDL 列、需要分列的两个计数都在。
 
+**第六件事：夹具跑过的地方要脱账；一个名字只许挂一份数据。**
+
+`--no-record` 不是可选项。验证夹具（`scripts/verify_*.py`）跑的是真判据，
+一旦留痕，台账里就多出一行「客户现场」——而读侧只按 `check_id` 取最近一行，
+探针跑在巡检之后就会顶替真实结论。2026-12-12 实测：`source_schema` 里躺着
+一份 `client_probe`（`verify_switch.py` 用 `--client=client_probe` 跑、没带 `--no-record`）。
+
+身份是**两列**：`check_id`（判什么）+ `dataset`（判的是哪份语料）。
+依据是 OpenLineage：Job `identified by a unique name within a namespace`、
+Dataset `unique name within the datasource namespace`——名字只在 namespace 内唯一。
+把两份语料塞进同一个名字，等于把两个对象合成一个身份。
+
+怎么发现违反：`scripts/check_ids_contract.py::corpus_conflicts()`（同 id 第二个
+`dataset`：24h 窗口内红、只在历史黄）；夹具侧由
+`tests/test_ids_contract.py::VerifyHarnessDoesNotRecordTest` 静态钉住（找 argv 列表，
+**不要按 `run([` 找调用**——`CASES` 里先登记后执行的探针会漏掉，变异反证时全绿）。
+
 **一句话版本：不看分母的绿，不算绿；没有过去的自己，「变了」也不算判过。**
 
 **数据面改动前的必读**（笔记库 `90_生产骨架/34_E_数据面/`）：

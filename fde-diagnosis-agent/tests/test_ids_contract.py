@@ -56,6 +56,106 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(yellow, [])
 
 
+class CorpusIdentityTest(unittest.TestCase):
+    """语料身份（K-13）：同一 `check_id` 挂两份 `dataset`，窗口内红、历史黄。
+
+    为什么这条要测：`alerts` / `issues` 只按 `check_id` 取最近一行。两份语料共用
+    一个 id 时，页面上的红数会在两次运行之间来回跳，而两边说的都不是「现在」。
+    一手对照 OpenLineage《Naming Conventions》：dataset 身份 = namespace + name。
+    """
+
+    NOW = __import__("datetime").datetime(2026, 12, 12, 13, 0, tzinfo=__import__("datetime").timezone.utc)
+
+    def _r(self, check_id, dataset, hours_ago):
+        return {"check_id": check_id, "dataset": dataset,
+                "ran_at": self.NOW - __import__("datetime").timedelta(hours=hours_ago)}
+
+    def test_two_live_corpora_is_red(self):
+        red, yellow = gate.corpus_conflicts(
+            [self._r("source_schema", "client_a", 1), self._r("source_schema", "client_probe", 2)],
+            now=self.NOW)
+        self.assertEqual(len(red), 1)
+        self.assertIn("source_schema", red[0])
+        self.assertIn("24h 内", red[0])
+        self.assertEqual(yellow, [])
+
+    def test_second_corpus_only_in_history_is_yellow(self):
+        red, yellow = gate.corpus_conflicts(
+            [self._r("source_schema", "client_a", 1), self._r("source_schema", "client_probe", 100)],
+            now=self.NOW)
+        self.assertEqual(red, [])
+        self.assertEqual(len(yellow), 1)
+        self.assertIn("client_probe", yellow[0])
+
+    def test_window_boundary(self):
+        """23 小时算「在写」，25 小时算「历史」——边界要钉住，否则窗口会悄悄漂。"""
+        red, _ = gate.corpus_conflicts(
+            [self._r("x", "a", 1), self._r("x", "b", 23)], now=self.NOW)
+        self.assertEqual(len(red), 1)
+        red, yellow = gate.corpus_conflicts(
+            [self._r("x", "a", 1), self._r("x", "b", 25)], now=self.NOW)
+        self.assertEqual(red, [])
+        self.assertEqual(len(yellow), 1)
+
+    def test_single_corpus_is_silent(self):
+        self.assertEqual(gate.corpus_conflicts([self._r("freshness", "fde_client", 0.5)],
+                                               now=self.NOW), ([], []))
+
+    def test_empty_dataset_is_not_a_second_corpus(self):
+        """`alert_sweep` / `autodiag` 这类自审判据本来不写语料，空值不算第二份。"""
+        rows = [self._r("alert_sweep", "", 1), self._r("alert_sweep", None, 2),
+                self._r("alert_sweep", "fde_client @ gov_alert", 3)]
+        self.assertEqual(gate.corpus_conflicts(rows, now=self.NOW), ([], []))
+
+    def test_unparsable_timestamp_counts_as_history(self):
+        """判不出时间就按历史算：宁可漏报一次红，也不许把没有时间的行当成「正在写」。"""
+        rows = [self._r("x", "a", 1), {"check_id": "x", "dataset": "b", "ran_at": "昨晚"}]
+        red, yellow = gate.corpus_conflicts(rows, now=self.NOW)
+        self.assertEqual(red, [])
+        self.assertEqual(len(yellow), 1)
+
+
+class VerifyHarnessDoesNotRecordTest(unittest.TestCase):
+    """验证夹具（`scripts/verify_*.py`）不许把探针跑写进正式台账。
+
+    这条是 K-13 的真凶订正：台账里 `source_schema` 出现过第二份语料
+    `client_probe`（2026-12-03 单行），来源就是 `verify_switch.py` 用
+    `--client=client_probe` 跑真判据、没带 `--no-record`。后果不是「多了几行」：
+    读侧按 `check_id` 取最近一行，探针一旦跑在巡检之后，页面就会拿探针的结论
+    当客户现场。同类的还有 `verify_k5_fold.py`（临时 schema 上的一次 fail
+    会顶替 `status_policy` 的最近一行）。
+
+    判据**不解析调用**，直接找每一份 argv 列表（形如 `["scripts/check_x.py", ...]`），
+    要求里面必须有 `--no-record`。上一版按 `run([` 找调用，漏掉了 `CASES` 表里
+    先登记、后由 `run(argv)` 执行的六条——那正是探针所在的位置，变异反证时
+    全绿，等于闸没关。argv 是唯一绕不过去的形状。
+
+    为什么不含 `demo_closeout.py`：它的 `run_check(dsn, record)` **故意**带
+    `record` 开关，演示要展示「回填进台账」这件事本身；夹具与演示的区别是
+    前者不该留痕、后者以留痕为目的。
+    """
+
+    HARNESSES = ("verify_switch.py", "verify_k5_fold.py", "verify_unsupported.py")
+
+    def _argvs(self):
+        import re
+
+        out = {}
+        for name in self.HARNESSES:
+            src = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+            out[name] = [m.group(1) for m in
+                         re.finditer(r'\[([^\[\]]*?"scripts/check_[^\[\]]*?)\]', src)]
+        return out
+
+    def test_every_check_invocation_is_dry(self):
+        argvs = self._argvs()
+        total = sum(len(v) for v in argvs.values())
+        # 8（switch）+ 2（k5）+ 1（unsupported）。降下来说明解析器坏了，不是闸绿了。
+        self.assertGreaterEqual(total, 11, "只解析到 %s 处调用：%s" % (total, argvs))
+        naked = [(name, a) for name, v in argvs.items() for a in v if "--no-record" not in a]
+        self.assertEqual(naked, [], "这些探针跑会写正式台账：%s" % naked)
+
+
 class YellowReasonTest(unittest.TestCase):
     """黄名单必须带理由：说不清为什么不该迁，就不许当成「没排期」。
 

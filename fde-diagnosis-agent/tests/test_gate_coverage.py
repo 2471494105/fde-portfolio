@@ -363,6 +363,112 @@ class ObserverTest(unittest.TestCase):
                          "station_contract / device_station / time_alignment")
 
 
+class RegisteredTest(unittest.TestCase):
+    """登记型：红是已知外部事实、本仓库修不了，所以不判——但必须写清为什么、谁认的、哪天复查。
+
+    这一组守三件反面的事：
+    1. 登记型不许悄悄记成 `observed`（那会把"没人接也不需要接"混回"有人接"）；
+    2. 登记型不许豁免身份比对（多出来一条仍是新工单，照样红）；
+    3. 登记写坏了 / 复查日过了 / 与 consumer·due 并存，按 observer-invalid 判红，
+       不许"差不多也算登记"——读不懂的豁免只能是更严。
+    """
+
+    def setUp(self):
+        self.obs = {"requires": [], "kind": "observer",
+                    "observer": {"expect": "red", "consumer": None, "why": "w"}}
+        self.entry = {"ids": ["4"], "consumer": None,
+                      "registered": {"why": "客户侧分五批造样本留下的时间错位，本仓库修不了",
+                                     "owner": "本仓库·数据面",
+                                     "review_by": "2099-12-31"}}
+
+    def test_a_registered_red_is_neither_observed_nor_orphan(self):
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4"])
+        self.assertEqual(v, "registered")
+        for bit in ("时间错位", "本仓库·数据面", "2099-12-31"):
+            self.assertIn(bit, why, "登记型的结论必须把『为什么不判 / 谁认的 / 哪天复查』一起说出来")
+
+    def test_a_registered_red_that_turned_green_is_stale_not_empty(self):
+        """外部事实变绿了不是"观测器瞎了"，是一份过期的登记——单列一档，指向要做的动作。"""
+        v, why = cgc.observe_verdict("ok", self.obs, self.entry)
+        self.assertEqual(v, "registered_stale")
+        self.assertIn("撤", why)
+
+    def test_a_registered_section_still_pins_the_ids(self):
+        """登记型只免"谁接"，不免"红的是哪几条"：多出来一条照样是新工单。"""
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4", "77"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("多出来 1 条", why)
+
+    def test_a_registration_missing_its_reason_is_not_a_registration(self):
+        for field in cgc.REGISTERED_FIELDS:
+            with self.subTest(missing=field):
+                entry = {"ids": ["4"], "consumer": None,
+                         "registered": {"why": "w", "owner": "o", "review_by": "2099-12-31"}}
+                entry["registered"][field] = ""
+                self.assertEqual(cgc.observe_verdict("red", self.obs, entry, ["4"])[0],
+                                 "observer-invalid", f"缺 {field} 的登记不许放行")
+
+    def test_an_expired_review_date_goes_back_to_red(self):
+        """复查日过期 = 这条"不判"必须重新签字；不许用登记型续命。"""
+        self.entry["registered"]["review_by"] = "2020-01-01"
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4"],
+                                     today=dt.date(2026, 12, 12))
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("复查", why)
+
+    def test_a_broken_review_date_is_not_read_as_no_deadline(self):
+        self.entry["registered"]["review_by"] = "2027/03/31"
+        self.assertEqual(cgc.observe_verdict("red", self.obs, self.entry, ["4"])[0],
+                         "observer-invalid")
+
+    def test_registered_with_a_consumer_is_two_claims(self):
+        self.entry["consumer"] = "app/ds/issues.py#x"
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("一套说法", why)
+
+    def test_registered_with_a_due_is_two_clocks(self):
+        self.entry["due"] = "2027-03-31"
+        v, why = cgc.observe_verdict("red", self.obs, self.entry, ["4"])
+        self.assertEqual(v, "observer-invalid")
+        self.assertIn("两个", why)
+
+    def test_registered_is_printed_but_does_not_turn_the_round_red(self):
+        """登记型不是判据出事，所以不改退出码；但汇总行与 markdown 头都要有它这一格。"""
+        matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
+        from unittest.mock import patch
+        with patch.object(cgc, "load_matrix", return_value=matrix), \
+                patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(1, {"red_ids": ["4"]})):
+            rep = cgc.build_report(matrix, None, False)
+            self.assertEqual(cgc.main([]), 0)
+        self.assertEqual(rep["sections"]["g.obs"]["verdict"], "registered")
+        self.assertIn("登记 1 节", cgc.render(rep))
+        self.assertIn("登记 1", cgc.render_summary(rep))
+
+    def test_a_stale_registration_is_shown_and_still_green(self):
+        matrix = {"gates": {"g": {"script": "scripts/x.py", "sections": {"obs": self.obs}}}}
+        from unittest.mock import patch
+        with patch.object(cgc, "load_matrix", return_value=matrix), \
+                patch.object(cgc, "load_expect", return_value={"obs": self.entry}), \
+                patch.object(cgc, "run_section", return_value=(0, {"red_ids": []})):
+            rep = cgc.build_report(matrix, None, False)
+            self.assertEqual(cgc.main([]), 0)
+        self.assertEqual(rep["sections"]["g.obs"]["verdict"], "registered_stale")
+        self.assertIn("登记空 1 节", cgc.render(rep))
+        self.assertIn("登记空 1", cgc.render_summary(rep))
+
+    def test_shipped_time_alignment_is_the_downgraded_one(self):
+        """实况一条：`time_alignment` 2026-12-12 降级成登记型，`due` 必须一起撤掉。"""
+        matrix = cgc.load_matrix()
+        exp = cgc.load_expect()
+        self.assertTrue(cgc.is_registered(exp["time_alignment"]))
+        self.assertNotIn("due", exp["time_alignment"])
+        spec = next(s for _, n, s in cgc.sections_of(matrix) if n == "time_alignment")
+        self.assertIsNone(spec["observer"]["consumer"])
+        self.assertTrue(cgc.is_observer(spec), "降级只是换桶，矩阵里它照样是观测员节")
+
+
 class ObserverIdentityTest(unittest.TestCase):
     """观测员的身份账本：`eval/observer_expect.json` 与两处读法。"""
 
@@ -391,10 +497,19 @@ class ObserverIdentityTest(unittest.TestCase):
             with self.subTest(section=n):
                 e = exp[n]
                 self.assertTrue(e.get("ids"), f"{n} 没有编号：等于没有身份")
-                for field in ("why", "due", "consumer", "note"):
+                for field in ("why", "consumer", "note"):
                     self.assertIn(field, e, f"{n} 缺 {field}")
                 self.assertTrue(str(e["why"]).strip())
-                dt.date.fromisoformat(e["due"])
+                if cgc.is_registered(e):
+                    # 登记型要的是复查日，不是认领人：两套期限并存就是两把尺子。
+                    self.assertNotIn("due", e, f"{n} 已降级成登记型，却还写着 due")
+                    for field in cgc.REGISTERED_FIELDS:
+                        self.assertTrue(str(e["registered"].get(field) or "").strip(),
+                                        f"{n} 登记型缺 {field}")
+                    dt.date.fromisoformat(e["registered"]["review_by"])
+                else:
+                    self.assertIn("due", e, f"{n} 既不是登记型，就必须写认领到期日")
+                    dt.date.fromisoformat(e["due"])
 
     def test_shipped_expect_has_no_duplicate_ids(self):
         for n, e in cgc.load_expect().items():

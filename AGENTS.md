@@ -515,6 +515,32 @@ C-2 的失效条件是"证据无法通过字段路径回指"——此时路径�
 **边界**：这三条管「红有没有主人」，不管「红得对不对」。红的内容对不对是判据本身的事；
 `orphan` 不计入退出码，所以它必须出现在汇总行与 Step Summary 里，否则等于没拆。
 
+**「不判」必须落成登记，不许留在注释里（2026-12-12 落地，`DOC-181`）**
+
+> 出处：`fde-diagnosis-agent/docs/20261212_181_红要么有人接要么登记成事实.md`；
+> 一手依据在笔记库第十七节（pytest「You can specify the motive of an expected failure with the `reason` parameter」
+> 且 `strict` 时 XPASS 要红；dbt「By default, a test with `severity: warn` will only ever return a warning,
+> and not cause errors. However, you can promote warnings to errors」）。
+> 实现：`scripts/check_gate_coverage.py::registered_verdict`；登记在 `eval/observer_expect.json` 的 `registered` 块。
+
+1. **一条红只有两种下落**：有人接（`observed`），或者登记成「不是待办」（`registered`）。
+   「没人接、也不知道要不要接」只能是 `orphan`，而且带到期日。注释里写「该降级成登记型」而代码里没有这条路，
+   等于原则没落地——`time_alignment` 就是这么挂了八天的到期闹钟。
+   怎么发现违反：`BUCKETS` 里没有 `registered`，或者某个 `consumer: null` 的条目既没有 `due` 也没有 `registered`。
+2. **登记型三样必填**：`why`（为什么不判）、`owner`（谁认这条判断）、`review_by`（哪天必须重看）。
+   缺一样判 `observer-invalid`；`review_by` 过期同样判红，不许续命。
+   怎么发现违反：登记型能一直红而不需要任何人再看一眼。
+3. **登记型不免身份比对**：编号集合仍逐条钉死，多出来一条就是新工单。它免的是「谁接」，不是「红的是哪几条」。
+   怎么发现违反：`registered` 分支绕过了 `id_diff`。
+4. **两份说法不许并存**：`registered` 与 `consumer` / `due` 同时出现一律判异。本批测试先逮到过一次——
+   顺序写成先判 `consumer`，「有人接」就会静默盖过「已降级」，两份说法只剩一份生效。
+   怎么发现违反：`_consumer_verdict` 里 `consumer` 分支排在 `is_registered` 前面。
+5. **登记型变绿要开口**：记 `registered_stale`，不是 `observed_empty`——那是「登记过期」，不是「观测器瞎了」，
+   两件事要做的动作不一样（撤登记 vs 查数据）。
+
+**边界**：登记型只管「客户侧数据的事实」；判据本身读不懂、跑不了、前提不成立，仍走 `unrun` / `refused` /
+`observer-invalid`，不许借登记型下台阶。它不进退出码，所以必须同时出现在 `render` 与 `render_summary` 两处。
+
 **判分输入物一改，缓存必须重算——「测试绿」不是「被判物变了」（2026-12-12 落地，`DOC-178`）**
 
 > 出处：同上 `DOC-178` 第 2.4 节。现场：改完 4 份参考解的文案后，`tests/test_criteria_regression.py` 仍然全绿，

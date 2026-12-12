@@ -1158,7 +1158,7 @@ S1 只看得到「列还在不在」。量纲从百分制改成小数、日期�
 def main_source_values(argv: list) -> int:
     client, only_table, source, json_out, dsn = "client_a", "", "", "", ""
     limit = vd.DEFAULT_LIMIT
-    save_profile = True
+    no_profile = False
     for a in argv:
         if a.startswith("--client="):
             client = a.split("=", 1)[1]
@@ -1173,7 +1173,7 @@ def main_source_values(argv: list) -> int:
         elif a.startswith("--dsn="):
             dsn = a.split("=", 1)[1]
         elif a == "--no-profile":
-            save_profile = False
+            no_profile = True
 
     reg_dir = ss.REGISTRY_DIR
     tables = sorted(p.stem[len(client) + 1:] for p in reg_dir.glob(f"{client}_*.json"))
@@ -1185,8 +1185,9 @@ def main_source_values(argv: list) -> int:
         dataset = f"{client}/{t}"
         # 探头文件（--source）与库里的基线是**两份不同的语料**，比出来的"变化"必然是假的：
         # 11-25 那次 `b_consistent` 假红就是这么来的（拿客户脏样本比库里干净数据）。
-        # 所以带 --source 时既不读基线、也不写画像——两条腿各走各的。
-        prev = None if source else profile.load_latest(dataset)
+        # `--no-profile` 同理：**读和写要一起关**（只关一半时屏幕上还印着「基线 …」，旗子却写着 no-profile）。
+        use_profile = profile.usable(no_profile, bool(source))
+        prev = profile.load_latest(dataset) if use_profile else None
         r = vd.analyze(client, t, source or None, limit, dsn or None, prev=prev)
         results.append(r)
         worst = max(worst, r["exit"])
@@ -1197,8 +1198,9 @@ def main_source_values(argv: list) -> int:
         base = r["profile"]["baseline"]
         if base["used"]:
             print(f"        基线 上一次画像 {base['run_at']:%Y-%m-%d %H:%M}")
-        elif source:
-            print("        基线 未使用（--source 探头文件不是同一条语料）")
+        elif not use_profile:
+            why = "--source 探头文件不是同一条语料" if source else "--no-profile 关了（既没读历史也没落库）"
+            print(f"        基线 未使用（{why}）——本轮只有绝对判据，漂移判据空转")
         else:
             why = {"no_baseline": "第一次跑，没有过去的自己",
                    "schema_changed": "列集合或类型变了，历史已断代"}.get(
@@ -1221,9 +1223,9 @@ def main_source_values(argv: list) -> int:
         if r["rows_scanned"] >= limit:
             print(f"        注意：样本只抽了前 {limit} 行（--limit 可调），不是全表结论")
 
-        # 这一次的画像就是下一次的「过去的自己」。分配置不写（--no-profile / 探头文件），
+        # 这一次的画像就是下一次的「过去的自己」。关掉时读和写一起关（`profile.usable`），
         # 写失败只打 WARN：**观测缺一条不能把结论变绿，也不能假装写成功了**（同 runlog）。
-        if save_profile and not source:
+        if use_profile:
             try:
                 profile.save(r["profile"]["snapshot"], dataset, r["source"])
             except Exception as exc:            # noqa: BLE001 —— 任何原因都不许中断判定

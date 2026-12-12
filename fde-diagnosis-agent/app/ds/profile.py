@@ -399,3 +399,19 @@ def load_latest(dataset: str, *, dsn: str = DSN) -> dict | None:
             "median": r["median_v"], "distinct_values": r["distinct_values"],
         }
     return out
+
+
+def usable(no_profile: bool = False, has_source: bool = False) -> bool:
+    """这一次要不要用画像——**读和写同一个答案**。
+
+    - `no_profile`（CLI 的 `--no-profile`）：调用方明说不要。**必须读和写一起关**：
+      只关写的时候屏幕上还印着「基线 上一次画像 …」，而旗子写着 `no-profile`，
+      读的人会以为它没看历史——一个开关只关一半，比没有这个开关更糟。
+    - `has_source`（CLI 的 `--source`）：探头文件与库是两份语料，比出来的「变化」必然是假的
+      （11-25 那次 `b_consistent` 假红就是这么来的）。
+    - 其余默认开。
+
+    失效条件：将来若出现「读历史但不落库」的合法用法，这个二值函数就不够用了，
+    得换成显式的 `read/write` 两个开关——那时不要再往里加第三个布尔参数。
+    """
+    return not (no_profile or has_source)

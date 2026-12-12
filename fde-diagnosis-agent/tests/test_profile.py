@@ -245,5 +245,93 @@ class AnalyzeWiringTest(unittest.TestCase):
         self.assertEqual(r["profile"]["snapshot"]["columns"]["captured_at"]["kind"], "time")
 
 
+class UsableTest(unittest.TestCase):
+    GATE = "开关只关一半时屏幕会说谎（写着 no-profile，却仍读历史）"
+
+    def test_default_on(self):
+        self.assertTrue(pf.usable())
+
+    def test_no_profile_turns_off(self):
+        self.assertFalse(pf.usable(no_profile=True))
+
+    def test_source_turns_off(self):
+        self.assertFalse(pf.usable(has_source=True))
+
+    def test_both_off(self):
+        self.assertFalse(pf.usable(no_profile=True, has_source=True))
+
+
+class CliProfileWiringTest(unittest.TestCase):
+    """`--no-profile` 必须**读和写一起关**。
+
+    为什么不只测 `usable()`：那测的是函数，坏的是函数与 CLI 之间那一行（F-36）。
+    这里把 `vd.analyze` 与两个画像 IO 全打桩，跑真的 `main_source_values`，看它有没有去读历史。
+    """
+
+    GATE = "旗子写着 no-profile 却仍在读基线——读的人以为它没看历史"
+
+    def setUp(self):
+        import contextlib
+        import io
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import check_schema
+
+        self.cs = check_schema
+        self.quiet = contextlib.redirect_stdout
+        self.io, self.sys = io, sys
+
+        self.calls = {"load": 0, "save": 0}
+        self._real = (check_schema.vd.analyze, check_schema.profile.load_latest,
+                      check_schema.profile.save)
+
+        def fake_analyze(client, table, source=None, limit=None, dsn=None, prev=None):
+            return {
+                "rows_scanned": 1, "domains_checked": [], "exit": 0, "findings": [],
+                "coverage": [], "source": source or "db",
+                "profile": {"schema_hash": "x", "snapshot": {"_rows": 1, "columns": {}},
+                            "baseline": {"used": prev is not None,
+                                         "reason": "ok" if prev else "no_baseline",
+                                         "run_at": datetime(2026, 12, 12, 12, 0)}},
+            }
+
+        check_schema.vd.analyze = fake_analyze
+        check_schema.profile.load_latest = lambda ds, dsn=None: self.calls.__setitem__(
+            "load", self.calls["load"] + 1) or None
+        check_schema.profile.save = lambda *a, **kw: self.calls.__setitem__(
+            "save", self.calls["save"] + 1)
+
+    def tearDown(self):
+        (self.cs.vd.analyze, self.cs.profile.load_latest, self.cs.profile.save) = self._real
+
+    def _run(self, argv):
+        buf = self.io.StringIO()
+        with self.quiet(buf):
+            code = self.cs.main_source_values(argv)
+        return code, buf.getvalue()
+
+    def _base(self):
+        return ["--client=client_mes", "--table=biz_defect_record"]
+
+    def test_no_profile_reads_nothing_and_writes_nothing(self):
+        code, out = self._run(self._base() + ["--no-profile"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls, {"load": 0, "save": 0})
+        self.assertIn("--no-profile 关了", out)
+
+    def test_default_reads_and_writes(self):
+        code, out = self._run(self._base())
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls, {"load": 1, "save": 1})
+        self.assertIn("没有过去的自己", out)
+
+    def test_source_reads_nothing(self):
+        _code, out = self._run(self._base() + ["--source=whatever.csv"])
+        self.assertEqual(self.calls, {"load": 0, "save": 0})
+        self.assertIn("--source 探头文件不是同一条语料", out)
+
+
 if __name__ == "__main__":
     unittest.main()

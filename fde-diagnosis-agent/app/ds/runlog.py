@@ -23,6 +23,21 @@ CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
 # 台账写入单独一条：判据读客户库走只读账号，写台账走治理表账号，两者不得共用同一条连接
 WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client")
 
+# 台账的五态（2026-12-12 加第五态，K-14）。
+#   ok      这一轮判过，没发现越界
+#   warn    有越界但没到拒跑
+#   fail    到了拒跑档
+#   error   判据自己没跑成（崩了/连不上）
+#   skipped 判据跑完了，但**这一轮一条结论都没下**——能说的只有「我没判」
+# 依据：DataHub `AssertionResultType` 除 SUCCESS/FAILURE/ERROR 外还有 INIT（"assertion
+# 尚未完整求值"），`AssertionResultErrorType` 有 INSUFFICIENT_DATA（"数据不足，无法评估"）；
+# Soda 把「判据自己跑不成」记 error、与 warn/fail 分开。三家都不把「没判」写成成功。
+# 本项目原先只有四态，于是「全空转/只有 note」的一轮落到 ok，读的人以为「都过了一遍」。
+# 失效条件：若下游（中控台、告警、报表）一处都不显示 skipped，它就是只进不出的死状态——
+# 那时应当撤回这一态，而不是留在枚举里显得完整。判据：`grep -r '"skipped"' app scripts`
+# 的消费点数 ≥ 2（页面 + 告警），少于 2 就视为没人看。
+STATUSES = ("ok", "warn", "fail", "error", "skipped")
+
 
 def record(
     check_id: str,
@@ -34,9 +49,9 @@ def record(
     dsn: str = WRITE_DSN,
     code_hash: str | None = None,
 ) -> int:
-    """写一行运行记录，返回 run_id。status 只认 ok / warn / fail / error。"""
-    if status not in ("ok", "warn", "fail", "error"):
-        raise ValueError(f"status 只认 ok/warn/fail/error，收到 {status!r}")
+    """写一行运行记录，返回 run_id。status 只认 STATUSES 里的五态（见常量注）。"""
+    if status not in STATUSES:
+        raise ValueError(f"status 只认 {'/'.join(STATUSES)}，收到 {status!r}")
     if red_count < 0:
         raise ValueError("red_count 不能为负")
     if code_hash is None:

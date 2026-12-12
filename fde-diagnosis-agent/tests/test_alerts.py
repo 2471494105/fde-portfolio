@@ -128,6 +128,48 @@ class Transition(unittest.TestCase):
         self.assertIn("跑挂", out["events"][0]["title"])
 
 
+class SkippedState(unittest.TestCase):
+    """第五态 `skipped` 在告警层的行为（K-14）。
+
+    它最容易出的错不是「不报」，是**报错方向**：把「没判」当成「归零」去关掉上一轮的红。
+    关掉等于宣布「问题没了」，而这一轮根本没看——那是假绿，比不报更贵。
+    """
+
+    GATE = "skipped 关掉上一轮的 :red → 假绿：问题还在，页面说已恢复"
+
+    def _skipped(self, n=2):
+        row = run(n, [], status="skipped")
+        row["details"] = {"not_judged": 2,
+                          "notes": ["defect_logs:(表):stale", "devices:equip_no:empty"],
+                          "judged": 5, "considered": 5}
+        return row
+
+    def test_skipped_is_amber_and_says_so(self):
+        out = al.plan_transition("defect_fields", None, self._skipped())
+        self.assertEqual(len(out["events"]), 1)
+        e = out["events"][0]
+        self.assertEqual((e["dedup_key"], e["severity"]), ("defect_fields:skipped", "amber"))
+        self.assertIn("没判成", e["title"])
+        self.assertEqual(e["detail"]["judged"], 5)      # 判了多少要带走，别只剩一句「没判」
+
+    def test_skipped_does_not_close_a_standing_red(self):
+        prev = run(1, ["4"])                            # 上一轮红着
+        out = al.plan_transition("defect_fields", prev, self._skipped(2))
+        keys = [c["dedup_key"] for c in out["closes"]]
+        self.assertNotIn("defect_fields:red", keys, "没判成 ≠ 归零，红不许被关")
+
+    def test_skipped_is_not_a_red_alert(self):
+        out = al.plan_transition("defect_fields", None, self._skipped())
+        self.assertEqual({e["severity"] for e in out["events"]}, {"amber"},
+                         "没判成不是违约，不许用红")
+
+    def test_next_verdict_closes_the_skipped_event(self):
+        # 反向欠账：`:skipped` 自己也要有人关，否则一次触发就永久挂着（`:self_error` 的老坑）。
+        out = al.plan_transition("defect_fields", self._skipped(1), run(2, [], status="ok"))
+        keys = [c["dedup_key"] for c in out["closes"]]
+        self.assertIn("defect_fields:skipped", keys)
+
+
 class Silence(unittest.TestCase):
     now = datetime(2026, 11, 26, 23, 0, tzinfo=TZ)
 

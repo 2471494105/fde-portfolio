@@ -107,11 +107,15 @@ def from_values(payload: dict) -> dict:
     warn/fail 两档都由**指标值**触发：warn 是越过软阈、fail 是越过硬阈；「我没盯这一项」
     不属于任何一档，Soda 用 error 表示判据自己跑不成，也不叫 warn），但更不该消失：
     丢掉之后页面只剩「红 2 件」，读的人以为值域该看的都看了。所以留 `notes` 与 `coverage`。
+    本轮只有 note、没有红也没有黄时记 `skipped`（第五态），不记 `ok`——那种轮次一条结论
+    都没下，写成 ok 就是假绿（详见下面 status 那段注）。
     """
     ids: list[str] = []
     notes: list[str] = []
     thin: list[dict] = []      # 判了但没判全的格子（checked != considered）
     base: dict | None = None   # 这一次有没有「过去的自己」
+    judged = 0                 # 真正比过的值合计（跨表、跨列）
+    considered = 0             # 分母合计（判过的 + 按原因跳过的）
     counts = {"red": 0, "yellow": 0, "breaking": 0}
     for t in payload.get("tables") or []:
         table = t.get("table") or t.get("name") or "?"
@@ -128,6 +132,8 @@ def from_values(payload: dict) -> dict:
                 continue
             ids.append(f"{table}:{f.get('column')}")
         for c in t.get("coverage") or []:
+            judged += int(c.get("checked") or 0)
+            considered += int(c.get("considered") or 0)
             if c.get("checked") != c.get("considered"):
                 thin.append({"table": table, "column": c.get("column"),
                              "check": c.get("check"), "checked": c.get("checked"),
@@ -140,7 +146,24 @@ def from_values(payload: dict) -> dict:
             base = {"used": False, "reason": b.get("reason")}
     red = counts["red"] + counts["breaking"]
     yellow = counts["yellow"]
-    status = "fail" if red else ("warn" if yellow else "ok")
+    # 档位顺序即优先级，改写前先想清楚「两个都有」时哪个更该被看见：
+    #   有红 → fail（红是违约，优先）；有黄 → warn；只剩 note → skipped；都没有 → ok。
+    # `skipped` 是第五态（K-14，2026-12-12）：这一轮**一条结论都没下**，能说的只有
+    # 「这一项我没判」（时区看不见、停更判据没登记、必填列没登记）。原先这种轮次记 ok，
+    # 页面上一片绿，读的人以为值域/格式/停更全过了一遍。
+    # 局限（它看不见什么）：run 级只有一格，同时存在「判过且干净」和「没判」时只能二选一，
+    # 这里选 skipped（宁可让人去查，也不给假绿）；两者各占多少留在 details.judged /
+    # details.considered / details.notes 里，页面要回答「判了几个值」必须读那三个字段，
+    # 不能只看 status。失效条件：若下游只渲染 status 不看 details，skipped 会误导成
+    # 「整表没判」——那时应把状态拆到格级，而不是继续挤在这一格。
+    if red:
+        status = "fail"
+    elif yellow:
+        status = "warn"
+    elif notes:
+        status = "skipped"
+    else:
+        status = "ok"
     return {
         "check_id": "source_values",
         "status": status,
@@ -154,7 +177,12 @@ def from_values(payload: dict) -> dict:
             "tables": len(payload.get("tables") or []),
             # 判据看不见的那部分：note 级留痕 + 逐格分母（只收没判全的）。
             # 页面/告警要能回答「这一格判了几个值、几个跳过了」，而不是只看红几件。
+            # judged / considered 是整轮合计：`status=skipped` 时靠它区分
+            # 「一个值都没判」和「判了 200 个值、只差停更那一项」。
             "notes": sorted(set(notes)),
+            "not_judged": len(set(notes)),
+            "judged": judged,
+            "considered": considered,
             "coverage": thin,
             "baseline": base,
         },

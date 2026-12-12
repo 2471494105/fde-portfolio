@@ -251,6 +251,37 @@ def plan_transition(
         )
         return {"events": events, "closes": closes}
 
+    if (cur.get("status") or "").lower() == "skipped":
+        # 「没判成」不是「归零」（K-14，2026-12-12）。这一轮一条结论都没下：既不能报红，
+        # 更**不能关掉上一轮的红**——关它等于宣布「问题没了」，而我们这一轮根本没看。
+        # 形状与 error 那支一致（只开自己的事件、`:red` 原样挂着），差别只在措辞：
+        # error 是「它崩了」，skipped 是「它跑完了，但只有『我没判』的登记」。
+        # 判据：Soda 把「判据自己没跑成」记 error 而不叫 warn；DataHub 用 INIT /
+        # INSUFFICIENT_DATA 表示「尚未求值」，同样不落到 SUCCESS。
+        d = cur.get("details") or {}
+        events.append(
+            {
+                "dedup_key": f"{check_id}:skipped",
+                "check_id": check_id,
+                "kind": "check_red",
+                "severity": "amber",
+                "title": f"{TITLES.get(check_id, check_id)}：这一轮没判成"
+                         f"（{d.get('not_judged') or 0} 项只有「我没判」的登记）",
+                "detail": {"run_id": cur.get("run_id"),
+                           "notes": d.get("notes") or [],
+                           "judged": d.get("judged"),
+                           "considered": d.get("considered"),
+                           **issue_fields(check_id)},
+                "owner": owner,
+                "notify": True,
+            }
+        )
+        # 它这一轮确实跑通了，所以自己的 `:self_error` 要关（与常规路径同一口径）。
+        if cur.get("status"):
+            closes.append({"dedup_key": f"{check_id}:self_error",
+                           "reason": "判据已恢复正常运行"})
+        return {"events": events, "closes": closes}
+
     if cur_n > 0:
         grew = cur_n > prev_n or bool(d["new"])
         # 判据自己判「黄」时（warn：有越界但没到拒跑），事件也必须是黄：
@@ -291,7 +322,14 @@ def plan_transition(
         if prev_n > 0:
             closes.append({"dedup_key": key_red, "reason": "复跑归零（0 行违约，未经人工声明）"})
 
-    # 走到这里说明这一轮**它正常跑完了**（`status='error'` 上面已 return）。
+    # `:skipped` 也要有人关，否则一次触发就永久挂着——和 `:self_error` 同一个坑
+    # （那条曾经挂了很久）。这一轮落到了 ok/warn/fail，说明它又开始说话了，就关。
+    # 命中 0 行无害（`scripts/raise_alerts.py` 里是
+    # `UPDATE gov_alert ... WHERE dedup_key = %s AND state <> 'closed'`，没匹配到就是没匹配到）。
+    if cur.get("status"):
+        closes.append({"dedup_key": f"{check_id}:skipped", "reason": "这一轮有结论了"})
+
+    # 走到这里说明这一轮**它正常跑完了，而且下了结论**（`error` 与 `skipped` 上面已 return）。
     # 若上一轮崩过，`:self_error` 必须在这里关掉：原先**没有任何地方关它**——
     # error 那一支只产事件，非 error 分支只关 `:red` / `:silent`。于是它一次触发就
     # 永久挂着，「修好了」显示成「还在崩」。那是**假红**：事件与实况脱节，

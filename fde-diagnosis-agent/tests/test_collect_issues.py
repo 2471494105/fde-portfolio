@@ -83,5 +83,59 @@ class FromValuesVisibility(unittest.TestCase):
                          {"used": False, "reason": "no_baseline"})
 
 
+class FromValuesFifthState(unittest.TestCase):
+    """第五态 `skipped`（K-14）：只有 note 的轮次不许写成 ok。
+
+    这条测的不是措辞。写成 ok 的后果是中控台全绿，而那一轮**一条结论都没下**——
+    和「判过且干净」同一个颜色（AGENTS.md 第十六节第 1 条）。
+    """
+
+    GATE = "只有 note 的一轮记成 ok → 假绿：读的人以为值域/停更全过了一遍"
+
+    def test_note_only_is_skipped_not_ok(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "stale", "severity": "note"},
+        ]))
+        self.assertEqual(row["status"], "skipped")
+        self.assertEqual(row["red_count"], 0)                 # 不冒充件数
+        self.assertEqual(row["details"]["not_judged"], 1)
+
+    def test_note_does_not_swallow_red(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "stale", "severity": "note"},
+            {"column": "captured_at", "check": "future", "severity": "red"},
+        ]))
+        self.assertEqual(row["status"], "fail", "有红必须还是 fail，skipped 不得盖掉它")
+
+    def test_note_does_not_swallow_yellow(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "stale", "severity": "note"},
+            {"column": "conf_pct", "check": "range", "severity": "yellow"},
+        ]))
+        self.assertEqual(row["status"], "warn")
+
+    def test_clean_stays_ok_even_with_coverage(self):
+        row = collect_issues.from_values(_payload(
+            [], coverage=[{"column": "conf_pct", "check": "range", "checked": 200,
+                           "considered": 200, "skipped": {}}]))
+        self.assertEqual(row["status"], "ok", "没有 note 就是 ok，别把干净轮次也标成没判")
+
+    def test_judged_and_considered_are_totalled_across_tables(self):
+        # skipped 时靠这两个数区分「一个值都没判」和「判了 201 个值、只差停更」。
+        payload = {"client": "client_mes", "tables": [
+            {"table": "a", "findings": [{"column": "(表)", "check": "stale",
+                                         "severity": "note"}],
+             "coverage": [{"column": "x", "check": "range", "checked": 199,
+                           "considered": 200, "skipped": {"empty": 1}}],
+             "profile": {}},
+            {"table": "b", "findings": [], "coverage": [
+                {"column": "y", "check": "coverage", "checked": 2,
+                 "considered": 2, "skipped": {}}], "profile": {}},
+        ]}
+        row = collect_issues.from_values(payload)
+        self.assertEqual(row["status"], "skipped")
+        self.assertEqual((row["details"]["judged"], row["details"]["considered"]), (201, 202))
+
+
 if __name__ == "__main__":
     unittest.main()

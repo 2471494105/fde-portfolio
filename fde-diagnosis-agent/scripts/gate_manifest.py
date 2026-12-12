@@ -1,0 +1,166 @@
+"""闸的门籍：由闸自己声明「跑在哪一环、要不要库、红了拦不拦人、谁该动、多久算超时」。
+
+为什么（2026-12-13，`DOC-187`）
+------------------------------
+`run_gates.py` 原来把 13 道闸写死在 `GATES` 里。它能挡住「脚本不存在」，挡不住
+「新加了一道闸、忘了写进表」——那一道永远不跑，汇总层照样显示「全过」。
+同一种病在本仓库出现过三次（漏 CI 步骤、漏表登记、漏闸清单），治法一样：
+**让机器扫，别让人记。**
+
+做法：每道闸在自己的文件末尾写一个模块级字面量
+
+    GATE = {"label": "文档规范", "ring": 0, "deps": "none", "severity": "block",
+            "owner": "docs/", "promotion": "blocking", "budget_s": 60}
+
+`run_gates.py` 扫 `scripts/check_*.py` 与 `eval/check_*.py`，用 AST 读出这个字典
+（**不执行脚本**，避免 import 副作用）。读不到门籍的闸进「未分类」，逐条列出来，
+对照 `data/mapping/gate_unclassified.json` 的基线——基线只许减。
+
+一手依据（给了句子的才写进来）
+------------------------------
+- Bazel《Test encyclopedia》：timeout 表 `short 60 / moderate 300 / long 900 / eternal 3600`，
+  「Tests which do not explicitly specify a timeout have one implied based on the test's
+  `size`」，size 表 `small 20MB/1min、medium 100MB/5min、large 300MB/15min、enormous 800MB/60min`。
+  四环的预算档照抄这张表，不自造刻度。
+- AWS OPS05-BP02：「Each set of tests should complete in under ten minutes.」
+  提交前整批上限取 10 分钟（`BATCH_BUDGET_S`）。
+- Google《Software Engineering at Google》ch.14（TAP）：「only able to do so for tests that met
+  TAP's eligibility requirements: hermetic tests buildable at a single change that could run on
+  our build/test cluster within a maximum time limit」；够不上的「a separate post-submit
+  continuous build」。所以 `deps="db"` 的闸结构上进不了 R0/R1——不是「暂时不进」。
+- dbt《severity, error_if, and warn_if》：「It's possible to configure tests to return warnings
+  instead of errors」。`severity` 是配置，不是环；`warn` 不拦人，但必须被报出来。
+- OpenShift CI《Add a Job to TestGrid》：blocking / informing / broken 三档；Kubernetes
+  《Platforms Guide》：「CI jobs get added to release-informing first and when these get to a
+  point where they work really well, then they get promoted to release-blocking」。
+  `promotion` 字段据此决定新闸先进哪一档。
+
+失效条件
+--------
+- 只认模块级 `GATE = {...}` 字面量。写在函数里、用变量拼、或 import 时算出来的都读不到。
+- 预算只做事后比对（跑完看耗时），不是看门狗：跑飞了它拦不住，只能报「超预算」。
+- `gate_unclassified.json` 是「今天还没人认领的闸」的基线。分类完一批要同步删行，
+  否则基线会退化成第二张手写清单——正是本文件要治的东西。
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# 环 → 预算档。数字全部来自 Bazel 那张 size→timeout 表，不是我拍的。
+RINGS: dict[int, dict] = {
+    0: {"name": "提交前", "budget_s": 60, "basis": "Bazel small→short 60s"},
+    1: {"name": "合并门", "budget_s": 300, "basis": "Bazel medium→moderate 300s"},
+    2: {"name": "真库契约", "budget_s": 900, "basis": "Bazel large→long 900s"},
+    3: {"name": "周期/发布", "budget_s": 3600, "basis": "Bazel enormous→eternal 3600s"},
+}
+
+# 提交前整批的上限：AWS OPS05-BP02「Each set of tests should complete in under ten minutes.」
+# 这是「一批」的上限，不是单道的；单道看上表。失效条件：闸数翻倍后 10 分钟装不下，
+# 那时该做的是把慢闸往 R1/R2 挪，而不是把上限调大。
+BATCH_BUDGET_S = 600
+
+REQUIRED_KEYS = ("label", "ring", "deps", "severity", "owner", "promotion", "budget_s")
+DEPS = ("none", "db", "db-optional")
+SEVERITIES = ("block", "warn")
+PROMOTIONS = ("blocking", "informing")
+# TAP 资格：只有 hermetic 的才允许进提交前/合并门。
+HERMETIC_RINGS = (0, 1)
+
+BASELINE_PATH = ROOT / "data" / "mapping" / "gate_unclassified.json"
+GATE_GLOBS = ("scripts/check_*.py", "eval/check_*.py")
+
+
+def gate_paths() -> list[str]:
+    """磁盘上所有闸（相对仓库根的 posix 路径），已排序。"""
+    out: list[str] = []
+    for pat in GATE_GLOBS:
+        out += [p.relative_to(ROOT).as_posix() for p in sorted(ROOT.glob(pat))]
+    return out
+
+
+def read_gate(rel: str) -> dict | None:
+    """AST 读模块级 `GATE = {...}`；读不到或不是字面量就返回 None。不执行脚本。"""
+    src = (ROOT / rel).read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=rel)
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "GATE" for t in node.targets):
+            try:
+                value = ast.literal_eval(node.value)
+            except ValueError:
+                return None
+            return value if isinstance(value, dict) else None
+    return None
+
+
+def problems(gate: dict, rel: str) -> list[str]:
+    """门籍不合规的每一条。空列表 = 合规。"""
+    missing = [k for k in REQUIRED_KEYS if k not in gate]
+    if missing:
+        return [f"{rel}: 缺字段 {'、'.join(missing)}"]
+
+    bad: list[str] = []
+    # `path` 是 load() 加的内部标注，不算闸自己写的字段。
+    extra = [k for k in gate if k not in REQUIRED_KEYS and k != "path"]
+    if extra:
+        bad.append(f"{rel}: 多出字段 {'、'.join(extra)}")
+
+    ring = gate["ring"]
+    if ring not in RINGS:
+        bad.append(f"{rel}: ring={ring!r} 不在 {sorted(RINGS)}")
+    if gate["deps"] not in DEPS:
+        bad.append(f"{rel}: deps={gate['deps']!r} 不在 {DEPS}")
+    if gate["severity"] not in SEVERITIES:
+        bad.append(f"{rel}: severity={gate['severity']!r} 不在 {SEVERITIES}")
+    if gate["promotion"] not in PROMOTIONS:
+        bad.append(f"{rel}: promotion={gate['promotion']!r} 不在 {PROMOTIONS}")
+
+    if ring in HERMETIC_RINGS and gate["deps"] == "db":
+        bad.append(f"{rel}: deps=db 进不了 R{ring}"
+                   "（TAP 资格：hermetic 才进提交前/合并门）")
+    if gate["severity"] == "warn" and gate["promotion"] == "blocking":
+        bad.append(f"{rel}: severity=warn 却标 blocking——warn 不拦人（dbt：warning 不是 error）")
+
+    owner = gate["owner"]
+    if not isinstance(owner, str) or not (ROOT / owner).exists():
+        bad.append(f"{rel}: owner={owner!r} 不存在——失败时指不到该动的东西")
+
+    cap = RINGS.get(ring, {}).get("budget_s", 0)
+    budget = gate["budget_s"]
+    if not isinstance(budget, int) or isinstance(budget, bool) or budget <= 0:
+        bad.append(f"{rel}: budget_s={budget!r} 必须是正整数秒")
+    elif cap and budget > cap:
+        bad.append(f"{rel}: budget_s={budget} 超过 R{ring} 的 {cap}s——该换环，不是调数字")
+
+    label = gate["label"]
+    if not isinstance(label, str) or not label.strip():
+        bad.append(f"{rel}: label 空")
+
+    return bad
+
+
+def load() -> tuple[list[dict], list[str]]:
+    """(有门籍的闸, 没有门籍的闸)。有门籍的按 (环, 标签) 排序，即跑的顺序。"""
+    classified: list[dict] = []
+    unclassified: list[str] = []
+    for rel in gate_paths():
+        gate = read_gate(rel)
+        if gate is None:
+            unclassified.append(rel)
+        else:
+            classified.append({**gate, "path": rel})
+    classified.sort(key=lambda g: (g.get("ring", 99), str(g.get("label", ""))))
+    return classified, unclassified
+
+
+def baseline() -> list[str]:
+    """还没分类的闸的基线。文件缺失返回空表（等价于「一道都不许未分类」）。"""
+    if not BASELINE_PATH.exists():
+        return []
+    return json.loads(BASELINE_PATH.read_text(encoding="utf-8"))["baseline"]

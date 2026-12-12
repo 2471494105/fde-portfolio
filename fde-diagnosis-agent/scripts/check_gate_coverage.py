@@ -677,3 +677,18 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# budget_s=300 是 Bazel 的 medium→moderate 档。实测 67.3 s，已经超过 small 的 60 s，
+# 所以它进 R1 合并门，不进提交前的快批。失效条件：库变大后逐节覆盖会线性变慢，
+# 超过 300 s 就该挪到 R2（真库契约），而不是调上限。
+GATE = {
+    "label": "逐节覆盖",
+    "ring": 1,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "data/mapping/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

@@ -399,3 +399,18 @@ def main(argv):
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# budget_s=60 是 Bazel 的 small→short 档（tests 的 size 决定 timeout），实测本机 7.2 s，
+# 留约 8 倍余量。失效条件：这道闸以后若开始读全量日志或连远端库，
+# 60 s 就会变成假保证——那时该换环，不是把数字调大。
+GATE = {
+    "label": "README 数字现算",
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "README.md",
+    "promotion": "blocking",
+    "budget_s": 60,
+}

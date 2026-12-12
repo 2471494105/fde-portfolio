@@ -250,3 +250,18 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# ring=2 且 deps=db：TAP 只收 hermetic 的进提交前，「要连库」的只能在真库环跑，
+# 没库时退 2 = 未观测（不是绿）。budget_s=300 借 medium 档，实测 0.85 s，
+# 余量留给远端库和慢盘。失效条件：库里十几万行以后单次扫描超 300 s，换 R3。
+GATE = {
+    "label": "客户库有没有人认领",
+    "ring": 2,
+    "deps": "db",
+    "severity": "block",
+    "owner": "data/mapping/unregistered_tables.json",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

@@ -84,15 +84,17 @@ README 里两类数字要分开处理：
 
 ```powershell
 cd fde-diagnosis-agent
-.\venv\Scripts\python.exe -X utf8 -m unittest discover -s tests   # 全量单测（37 秒）
+.\venv\Scripts\python.exe -X utf8 -m unittest discover -s tests   # 全量单测（约 40 秒）
 .\venv\Scripts\python.exe -X utf8 scripts\run_gates.py            # 静态闸一把跑（含数据面三道）
 ```
 
-- `run_gates.py` 的清单写死在文件顶部 `GATES`。**加一道闸就加进这张表**，否则它不在提交前的
-  视野里；`tests/test_run_gates.py` 会盯住「清单里的脚本不存在」与「数据面三道缺一」。
+- **加一道闸，就在它自己文件末尾写 `GATE`（七字段）**——`ring / deps / severity / owner /
+  promotion / budget_s / label`。`run_gates.py` 扫目录读门籍，不再维护手写清单；
+  没门籍的闸测试直接红（`§二十五`）。
 - 它把「没库」记成**未观测（exit 2）**，不记成绿——同 `DOC-185`。
 - 原来这里只列了单测 + 三个脚本，数据面三道（认领 / 两本账 / 未来兼容提醒）不在里面，
-  2026-12-13 才发现：**清单靠人记，等于没有清单**。
+  2026-12-13 才发现：**清单靠人记，等于没有清单**。先是补了 `run_gates.py`，再是把它
+  从「手写清单」改成「闸自报门籍」——同一个病治了两遍，第二遍才治到根。
 
 - 中文路径加 `git -c core.quotepath=false`。
 - 只 `git add` 本轮动过的文件，别把 `data/sandbox/from_csv/` 里的临时脏文件带上去。
@@ -1198,3 +1200,25 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 失效条件：① 闸只能保证「不沉默」，不能保证「有人回应」；② F1 只认走真库的客户，CSV/API
 接入的第二家不会红；③ F3 用正则数 `CREATE TABLE`，视图/`SELECT INTO` 数不到。
+
+## 二十五、闸要自己说「我在哪一环」（2026-12-13，DOC-187）
+
+`§七` 的 `run_gates.py` 原来把闸写死在 `GATES` 里。它挡得住「表里的脚本不存在」，挡不住
+「新加的闸没进表」——那一道永远不跑，汇总照样显示全过。`§二十四` 修的是「结论什么时候失效」，
+本节修的是「闸自己有没有家」。
+
+规矩：
+
+1. **每道闸在文件末尾写 `GATE`（七字段）**：`label / ring / deps / severity / owner / promotion / budget_s`。
+   它不是注释，是 `scripts/gate_manifest.py` 用 AST 读的唯一入口；**新闸不写门籍，测试直接红**。
+2. **环按资格分，不按主题分**：R0 提交前（≤60 s，不连库）→ R1 合并门（≤300 s）→
+   R2 真库契约（≤900 s）→ R3 周期/发布（≤3600 s）。预算档照抄 Bazel 的 `size→timeout`，
+   整批上限照抄 AWS `OPS05-BP02` 的十分钟。**`deps=db` 的闸不许进 R0/R1**（TAP 只收 hermetic 的）。
+3. **`warn` 不拦人，但必须被报出来**：`severity="warn"` 的闸红了只算黄，且不许同时标 `blocking`
+   （dbt：warning 不是 error）。
+4. **`owner` 必须是真实存在的路径**：失败要指到「该动的东西」，否则报出来也只是机器式响应
+   （SRE「Every page should be actionable」）。
+5. **超预算记黄、不判红，但要在输出里露头**；整批超十分钟时，动作是把慢闸往 R1/R2 挪，
+   不是把上限调大。
+6. **未分类的闸记在 `data/mapping/gate_unclassified.json`，只许减**：分类一批删一行；
+   已分类还留在基线上，测试会红——基线不许退化成第二张手写清单。

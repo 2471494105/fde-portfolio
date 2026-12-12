@@ -26,3 +26,18 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# budget_s=60 是 Bazel 的 small→short 档（tests 的 size 决定 timeout），实测本机 0.2 s，
+# 留约 300 倍余量。失效条件：这道闸以后若开始读全量日志或连远端库，
+# 60 s 就会变成假保证——那时该换环，不是把数字调大。
+GATE = {
+    "label": "文档索引三方一致",
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "docs/00_文档索引.md",
+    "promotion": "blocking",
+    "budget_s": 60,
+}

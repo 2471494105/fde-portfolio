@@ -37,6 +37,12 @@ Deequ 的 metrics repository 是**独立仓储**（`FileSystemMetricsRepository`
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+from pgdsn import admin  # noqa: E402
+
 import hashlib
 import json
 import os
@@ -47,7 +53,7 @@ from app.ds.value_domain import _is_blank, _median, _num
 
 # 台账与画像走同一条治理连接：判据读客户库是只读账号，写治理表是另一条，两者不得共用。
 DSN = os.getenv("FDE_CLIENT_GOV_DSN",
-                "postgresql://postgres:postgres@localhost:5432/fde_client")
+                admin(db="fde_client"))
 
 # 枚举列存全集的取值数上限。
 #

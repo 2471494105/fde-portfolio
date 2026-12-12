@@ -11,6 +11,12 @@ ro_reader 两种角色），`prove_gates` 按自己的边界不收「需环境�
 这两种错法在报告里长得一模一样，所以单独留一条码。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import contextlib
 import io
 import sys
@@ -131,7 +137,7 @@ class DbFloorRefusalIsUnrun(unittest.TestCase):
     """
 
     def test_refuses_on_fde_rag(self):
-        dsn = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+        dsn = admin(db="fde_rag")
         code, out = _quiet(check_schema.main, ["--only", "db_floor", f"--dsn={dsn}"])
         self.assertEqual(code, 2)
         self.assertIn("拒绝在 fde_rag 上跑", out)

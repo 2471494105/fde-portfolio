@@ -28,6 +28,12 @@
 "数据库没起"混进"库不是种子态"，两者的处置完全不同）。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import socket
 import sys
@@ -37,8 +43,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-PROD_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
-SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+PROD_DSN = admin(db="fde_rag")
+SBX_DSN = admin(db="fde_sandbox")
 
 # 种子 002_data.sql 落库后的行数。
 #

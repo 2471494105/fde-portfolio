@@ -18,6 +18,12 @@
     python scripts/data_health.py
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import sys
 import tempfile
@@ -36,8 +42,8 @@ import check_facts as factschk  # noqa: E402
 from app.ds import runlog  # noqa: E402
 from app.ds import red_items as dsred  # noqa: E402
 
-PROD_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
-SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+PROD_DSN = admin(db="fde_rag")
+SBX_DSN = admin(db="fde_sandbox")
 OUT = ROOT / "eval" / "data_health.json"
 
 

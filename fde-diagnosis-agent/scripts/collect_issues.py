@@ -32,6 +32,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 import subprocess
@@ -50,7 +56,7 @@ from app.ds import red_items as dsred  # noqa: E402
 from app.ds import value_domain as vd  # noqa: E402
 
 PY = sys.executable
-DSN_DEFAULT = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN_DEFAULT = admin(db="fde_client")
 
 
 def _tmp_json() -> str:

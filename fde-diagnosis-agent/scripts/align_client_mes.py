@@ -45,6 +45,12 @@ line 与 station 不取 MES 值，改写成 QMS 口语写法：
 备份库建于 2026-12-04，5 台设备 / 1000 条日志已逐表对账。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import os
 import sys
@@ -53,10 +59,10 @@ import psycopg
 from psycopg.rows import dict_row
 
 TARGET_DSN = os.environ.get(
-    "FDE_RAG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
+    "FDE_RAG_DSN", admin(db="fde_rag")
 )
 SOURCE_DSN = os.environ.get(
-    "FDE_CLIENT_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client"
+    "FDE_CLIENT_DSN", admin(db="fde_client")
 )
 
 # QMS 侧口语写法。依据：MES 里 CX-101/102/103 挂 产线A-01，CX-104/105 挂 产线A-02。

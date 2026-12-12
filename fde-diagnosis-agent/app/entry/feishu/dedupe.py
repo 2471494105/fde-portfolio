@@ -8,11 +8,17 @@
 这是两种故障模式，不是冗余（DOC-36 §五）。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[3]))
+from pgdsn import admin  # noqa: E402
+
 import os
 
 import psycopg
 
-DSN = os.getenv("FDE_PG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag")
+DSN = os.getenv("FDE_PG_DSN", admin(db="fde_rag"))
 RETENTION_HOURS = 24
 
 DDL = """

@@ -22,6 +22,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 import re
@@ -45,7 +51,7 @@ from app.ds.coverage import (  # noqa: E402
 from app.autodiag import schedule  # noqa: E402
 from app.autodiag.schedule import modes as schedule_modes  # noqa: E402
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+CLIENT_DSN = admin(db="fde_client")
 QUIET_ENV = "FDE_ALERT_QUIET"
 
 

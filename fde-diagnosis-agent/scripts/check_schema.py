@@ -43,6 +43,12 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 import re
@@ -314,7 +320,7 @@ stg_devices 上。跨源测试靠的就是这一点——换的是表，不是�
 # 「闭环」词表不再手抄：读 data/mapping/status_policy.json。索引谓词那份字面量
 # 由 scripts/check_status_policy.py 盯漂移（可索引表达式不能读 JSON）。
 
-DEFAULT_DSN_data_contract = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEFAULT_DSN_data_contract = admin(db="fde_sandbox")
 
 ASSERTIONS = [
     # ---------- B 类：DB 管不了的 ----------
@@ -940,7 +946,7 @@ def main_data_contract(argv=None) -> int:
 
 CHECK_ID_source_schema = "source_schema"
 
-DEFAULT_DSN_source_schema = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEFAULT_DSN_source_schema = admin(db="fde_sandbox")
 
 
 def mapping_consumed(client: str, table: str) -> list:
@@ -1141,7 +1147,7 @@ def main_source_schema(argv: list) -> int:
 #       python scripts/check_source_values.py
 #       python scripts/check_source_values.py --table=defect_logs --source=<另一份 CSV> --limit=50
 #       python scripts/check_source_values.py --client=client_mes \
-#           --dsn=postgresql://postgres:postgres@localhost:5432/fde_client
+#           --dsn=postgresql://<用户>:<口令>@localhost:5432/fde_client
 #       python scripts/check_source_values.py --json=eval/source_values.json
 # ============================================================================
 
@@ -1159,7 +1165,7 @@ S1 只看得到「列还在不在」。量纲从百分制改成小数、日期�
     python scripts/check_source_values.py
     python scripts/check_source_values.py --table=defect_logs --source=<另一份 CSV> --limit=50
     python scripts/check_source_values.py --client=client_mes \\
-        --dsn=postgresql://postgres:postgres@localhost:5432/fde_client
+        --dsn=postgresql://<用户>:<口令>@localhost:5432/fde_client
     python scripts/check_source_values.py --json=eval/source_values.json
 """
 
@@ -1997,7 +2003,7 @@ B 的观测面默认是 `fde_rag.work_orders`（本家库）；换客户时用 `
 
 
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN = admin(db="fde_rag")
 # 判据只读：走 ro_reader 只读账号；环境变量漏配时也用它，绝不回落 postgres 超管
 CLIENT_DSN_status_policy = runlog.RO_DSN
 SCHEMA = ROOT / "data" / "schema.sql"
@@ -2556,7 +2562,7 @@ def judge_alarm_ack(rows: list[dict]) -> dict:
     }
 
 
-DSN_device_station = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_device_station = admin(db="fde_rag")
 
 
 def judge_device_station(dev_rows, log_rows):
@@ -2684,7 +2690,7 @@ def main_device_station(argv: list[str]) -> int:
 # 第十三节之二：device_projection —— 消费面必须等于中间层投影后的结果
 # ---------------------------------------------------------------------------
 
-DSN_device_projection = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_device_projection = admin(db="fde_rag")
 
 # 中间层里属于这条链路的来源标记。取值由 `scripts/load_stg_devices.py` 写死为
 # `_src='md_device'`（它就是 MES 台账 `fde_client.md_device` 的落地名）。
@@ -2958,7 +2964,7 @@ def main_alarm_ack(argv: list[str]) -> int:
 
 
 
-DEFAULT_DSN_db_floor = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEFAULT_DSN_db_floor = admin(db="fde_sandbox")
 
 # (场景说明, SQL, 期望)
 # 期望 block = 业务上明显是脏的，预期 DB 应该拒绝
@@ -3181,8 +3187,8 @@ def main_db_floor(argv=None) -> int:
 sys.path.insert(0, str(ROOT))
 
 
-PROD_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
-SBX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+PROD_DSN = admin(db="fde_rag")
+SBX_DSN = admin(db="fde_sandbox")
 SQL = ROOT / "data" / "facts.sql"
 
 # 两个租户必须分开，这是这一层最容易犯的错。
@@ -4310,7 +4316,7 @@ TIME_ALIGNMENT_PATH = ROOT / "data" / "mapping" / "time_alignment.json"
 # 判据只读：fde_client 走 ro_reader（与多数节同口径）；fde_rag 没有只读账号，
 # 沿用本节族既有做法（device_station / device_projection 都直连 postgres）。
 DSN_TIME_CLIENT = runlog.RO_DSN
-DSN_TIME_RAG = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN_TIME_RAG = admin(db="fde_rag")
 DSN_BY_KIND = {"fde_client": DSN_TIME_CLIENT, "fde_rag": DSN_TIME_RAG}
 
 # 表名/列名来自本地登记表，仍做一次标识符校验：这条 SQL 是拼出来的，配置一旦

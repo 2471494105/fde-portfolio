@@ -15,13 +15,19 @@
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import os
 from datetime import datetime
 
-CLIENT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+CLIENT_DSN = admin(db="fde_client")
 # 台账写入单独一条：判据读客户库走只读账号，写台账走治理表账号，两者不得共用同一条连接
-WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", "postgresql://postgres:postgres@localhost:5432/fde_client")
+WRITE_DSN = os.getenv("FDE_CLIENT_GOV_DSN", admin(db="fde_client"))
 
 # 展示层专用只读连接（2026-12-12 补，A-10）。
 #

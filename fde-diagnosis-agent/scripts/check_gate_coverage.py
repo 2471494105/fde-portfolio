@@ -62,6 +62,12 @@ runner 上只有 `fde_rag`，`restore_db.py` 又明确拒绝把 dump 还原到
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import datetime as dt
 import json
@@ -81,7 +87,7 @@ REGISTRY = ROOT / "eval" / "env_parity_registered.json"
 # 「老脏行还在」和「又多了几条新脏行」——两者都记 observed，等于给新脏行发执照。
 EXPECT = ROOT / "eval" / "observer_expect.json"
 
-DEFAULT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DEFAULT_DSN = admin(db="fde_rag")
 # 单节上限：最慢的是 criteria_mutants（13 个变异体在副本上跑）与 schema 的
 # station_contract（362 行违约要逐行取样）。180 s 是这两者实测上界的 3 倍左右；
 # 超过它说明这一节卡在连库重试或死循环上，继续等只会把整轮拖死。

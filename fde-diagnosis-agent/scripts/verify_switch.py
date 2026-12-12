@@ -15,6 +15,12 @@ T10 时判据逻辑一条没改；唯一一次改判据是 S5 的量纲（T12）
 """
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import csv
 import io
@@ -29,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REG_DIR = ROOT / "data" / "mapping" / "source_schema"
 PY = sys.executable
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 SCHEMA = "probe"
 
 # 每个反例：造法（SQL）、期望 exit、期望出现在输出里的关键词

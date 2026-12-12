@@ -109,7 +109,10 @@ class BadDsnIsUnrun(unittest.TestCase):
     def test_delete_section_with_dead_dsn(self):
         saved = check_sync.DEL_DSN
         # connect_timeout 必须给：默认等 2 分钟，一条测试不该占掉单测窗口。
-        check_sync.DEL_DSN = ("postgresql://postgres:postgres@127.0.0.1:1/fde_sandbox"
+        # 用户名/口令故意用 `u:p` 这种哑值：这条测的是「端口没人听」，不是认证；
+        # 也别写回 `postgres:postgres`——明文口令闸（tests/test_no_plaintext_dsn.py）
+        # 会把它当真的默认值抓出来，那时只能靠开白名单放过，等于闸自己让路。
+        check_sync.DEL_DSN = ("postgresql://u:p@127.0.0.1:1/fde_sandbox"
                               "?connect_timeout=2")
         try:
             self.assertEqual(_quiet(check_sync.main, ["--only", "ds_delete"])[0], 2)

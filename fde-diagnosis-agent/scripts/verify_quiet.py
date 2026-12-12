@@ -11,6 +11,12 @@ Q5 配置写错（`2200`）：exit 2 并说「配置错」，不许当「今天�
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import subprocess
 import sys
@@ -23,7 +29,7 @@ from psycopg.rows import dict_row
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 SCRIPT = ROOT / "scripts" / "raise_alerts.py"
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 DEAD = "http://127.0.0.1:9/nope"  # 必然连不上，用来分辨「想推但失败」与「压根没推」
 PROBE_KEY = "station_contract:red"
 

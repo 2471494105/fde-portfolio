@@ -85,7 +85,7 @@ def admin_dsn(host: str = "localhost", port: int = 5432,
     → 无口令兜底。
 
     为什么要这一层（2026-12-12）：五个演示脚本原来把
-    `postgresql://postgres:postgres@localhost:5432/fde_client` 写成默认值——
+    `postgresql://postgres:<口令>@localhost:5432/fde_client` 写成默认值——
     那不只是"默认密码"，是把**超级用户**的口令写进 public 仓。而且它是第三步
     （换掉 postgres 口令）的硬依赖：不先收掉这些默认值，换口令那天这五个脚本
     会一起连不上。

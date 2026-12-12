@@ -10,6 +10,12 @@ data/seed 是「数据库初态」，参与 seed_hash；external 是「从别处
 不该混进那条轴。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import csv
 import os
 from pathlib import Path
@@ -19,7 +25,7 @@ from psycopg.rows import dict_row
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "external" / "devices.csv"
-DSN = os.environ.get("FDE_PG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag")
+DSN = os.environ.get("FDE_PG_DSN", admin(db="fde_rag"))
 
 # 只导 devices 自己的列。log_count / latest_log_at 是从 defect_logs 聚合出来的，
 # 不属于档案，导出时不该带——带了就等于把「聚合结果」当「原始数据」存，

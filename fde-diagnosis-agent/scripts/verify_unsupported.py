@@ -22,6 +22,12 @@ T15 再补一个漏洞：E 判据只看得见走入口的调用。有人绕过�
 """
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import os
 import sys
 from pathlib import Path
@@ -29,7 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 CHECK = "work_order_state_stage_conflict"
 COVER = "status_vocabulary_coverage"
 

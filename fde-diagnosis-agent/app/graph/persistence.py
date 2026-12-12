@@ -8,12 +8,18 @@
 thread_id 就是会话 id。Web 端由前端生成并存 localStorage，CLI 用 --thread 指定。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+from pgdsn import admin  # noqa: E402
+
 import os
 import uuid
 
 from langgraph.checkpoint.postgres import PostgresSaver
 
-DSN = os.getenv("FDE_PG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag")
+DSN = os.getenv("FDE_PG_DSN", admin(db="fde_rag"))
 
 # checkpointer 走的是同一条 libpq 连接串，超时也只设一处：
 # `from_conn_string` 把整串交给 psycopg，所以补在 query 里即可。

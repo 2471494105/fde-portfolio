@@ -28,6 +28,47 @@ import scripts.run_gates as rg  # noqa: E402
 DATA_PLANE = ("scripts/check_client_registry.py", "scripts/check_registry_consistency.py",
               "scripts/check_future_breaks.py")
 
+# `DOC-187` 当时就存在的 36 道闸。基线只许从这里往下减——新闸想混进基线，
+# 就得先改这张表（一次看得见的改动），而不是在 JSON 里偷偷加一行。
+LEGACY_36 = frozenset({
+    "scripts/check_alarm_ack.py",
+    "scripts/check_axis_boundary.py",
+    "scripts/check_axis_completeness.py",
+    "scripts/check_baseline_full.py",
+    "scripts/check_coverage_declared.py",
+    "scripts/check_criteria_mutants.py",
+    "scripts/check_criterion_bindings.py",
+    "scripts/check_ctx.py",
+    "scripts/check_data_contract.py",
+    "scripts/check_db_floor.py",
+    "scripts/check_defect_fields.py",
+    "scripts/check_ds_delete.py",
+    "scripts/check_ds_incremental.py",
+    "scripts/check_ds_matrix.py",
+    "scripts/check_ds_parity.py",
+    "scripts/check_egress_fields.py",
+    "scripts/check_eval.py",
+    "scripts/check_facts.py",
+    "scripts/check_freshness.py",
+    "scripts/check_graph_topology.py",
+    "scripts/check_idempotency.py",
+    "scripts/check_ids_contract.py",
+    "scripts/check_ledger_status.py",
+    "scripts/check_lock.py",
+    "scripts/check_permissions.py",
+    "scripts/check_ref_integrity.py",
+    "scripts/check_render_contract.py",
+    "scripts/check_schema.py",
+    "scripts/check_seed_coverage.py",
+    "scripts/check_source_schema.py",
+    "scripts/check_source_values.py",
+    "scripts/check_state_fields.py",
+    "scripts/check_station_contract.py",
+    "scripts/check_status_policy.py",
+    "scripts/check_summary.py",
+    "scripts/check_sync.py",
+})
+
 
 class ManifestTest(unittest.TestCase):
     def setUp(self):
@@ -70,6 +111,15 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual({r: gm.RINGS[r]["budget_s"] for r in sorted(gm.RINGS)},
                          {0: 60, 1: 300, 2: 900, 3: 3600})
         self.assertEqual(gm.BATCH_BUDGET_S, 600)
+
+    def test_baseline_only_shrinks(self):
+        """基线只能减：新闸必须自己写门籍，不许借基线躲过分类。"""
+        base = set(gm.baseline())
+        self.assertTrue(base <= LEGACY_36,
+                        "基线里出现了 DOC-187 之后的新脚本——新闸要自己写 GATE，不许加进基线")
+        new_gates = set(gm.gate_paths()) - LEGACY_36
+        missing = sorted(p for p in new_gates if p not in self.by_path)
+        self.assertEqual(missing, [], "这些闸是 DOC-187 之后加的，却没写门籍")
 
     def test_unclassified_baseline_count_matches(self):
         payload = gm.baseline()

@@ -30,6 +30,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# 三态覆盖（C-1）。单独成模块的理由：这段口径既要在这里打印，也要能对
+# **已存在的报告**重算——不改判据、不重跑模型就能自证口径没漂。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coverage3 import coverage_all as _coverage_all  # noqa: E402
+from coverage3 import render_line as _coverage_line  # noqa: E402
 
 from app.graph.build import run  # noqa: E402
 from app.graph import llm as _llm  # noqa: E402
@@ -2670,6 +2675,13 @@ def main():
         print(f"路径级绕行    {tool_soft_miss_n}/{soft_cases_n} 条"
               "   （缺的是'最自然那条路'，结论与终态都对就不判死）")
     print(f"维度覆盖率    {_avg_part(gb_sum, gb_n, n, '设了期望维度')}")
+    # C-1：上面两行给的是"判过的那些里平均多少"，读起来仍可能被当成"27 条全中"。
+    # 这三行把四档摊开——满分 / 部分 / 全缺 / 未判，分母永远是总条数。
+    # 未判 = 用例没设期望（不是判了没判出来），它必须单独可见，不许折进分母或分子。
+    _cov = _coverage_all(results)
+    for _key, _label in (("tool_rate", "工具四档"), ("gb_rate", "维度四档"),
+                         ("kw_rate", "关键词四档")):
+        print(_coverage_line(_label, _cov[_key]))
     # 关键词覆盖 ≠ 整条通过。语义正确率（上面第一行）才是"整条判通过"的比例；
     # 这一行只回答"设了关键词的那些用例，结论里的关键点中了几成"。
     # 分母只算设了关键词的条数——原来按 n 平均，等于把 4 条没设关键词的
@@ -2960,6 +2972,10 @@ def main():
         "gb_rate": (round(gb_sum / gb_n, 4) if gb_n else None),
         "gb_n": gb_n,
         "gb_na": n - gb_n,
+        # C-1 / C-3：三列的"判了几条"四档（满分/部分/全缺/未判）+ 总数。
+        # 存在的理由：`gb_rate=1.0` 的分母只有 15，读成"27 条全中"是口径错。
+        # 这一块不与任何率相加，也不合成综合分——不同尺子不相加（C-3）。
+        "coverage_3state": _coverage_all(results),
         # 关键词覆盖只在"设了关键词"的用例上求平均，分母是 kw_n 不是 n。
         # 把没设关键词的按 1.0 算进去是假满分：它会同时抬高指标和掩盖"判据没验过"。
         "kw_rate": (round(kw_sum / kw_n, 4) if kw_n else None),

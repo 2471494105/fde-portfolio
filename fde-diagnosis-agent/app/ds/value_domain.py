@@ -74,6 +74,26 @@ TZ_UNSTATED = "tz_unstated"                           # 库里有 tz、登记没
 WHY_CODES = (EMPTY_RUN, NO_BASELINE, BASELINE_BROKEN, TEMPORAL_UNREGISTERED,
              COLUMN_NULLABLE, TZ_UNSTATED)
 
+# 行级认领（D-91，2026-12-12）：样本里**故意留下**的脏值不按列放行，按行登记。
+#
+# 为什么把列级档位换掉：`range_severity` / `future_severity` 一写在列上，同一列里
+# **将来任何一条真脏值**都跟着变黄——「登记过的脏值」和「新来的脏值」在屏幕上长得
+# 一模一样，红的价值就是从这里被稀释掉的（D-87 自己写过这条失效条件）。
+# 一手依据：
+#   - dbt `severity` 是**逐测试**声明（`- warn`），不是逐列全局放宽；
+#   - GX `mostly` 把「已知的少数不合规」写成**比例**（"at least mostly fraction of
+#     values match the expectation"），比例之外照样 fail——它没有「整列降一级」的开关。
+# 落到这里：登记的形状是 (src_table, row_id, column)，判据按行比，
+# 登记的行报黄并把行号印出来，没登记的行一律红。
+# 失效条件：
+#   ① 登记过期（due 已过）→ 不再放行，那一行回到红；
+#   ② 同一列同时有列级档位与行级认领 → 直接抛错（两把尺子，见 check_range）；
+#   ③ 登记表读不到 → 调用方传 None，全部按红办（宁可全红，不许静默放行）；
+#   ④ 按行的前提是这张表登记了 `key_columns`：没有主键就没有「哪一行」可言，抛错。
+CLAIM_RANGE = "range_out_of_bounds"      # 故意越界的数值（口径夹具）
+CLAIM_FUTURE = "ts_in_future"            # 故意写在未来的事件时间
+CLAIM_REASONS = (CLAIM_RANGE, CLAIM_FUTURE)
+
 # 读侧兜底码（A-9）：`unrecorded` **不是**写侧能产出的码，它只出现在「这一行有
 # `not_judged` 却没有分桶」的时候，用来把差额说出来。以前它自由地写在
 # `scripts/collect_issues.py` 和前端 `NW` 表里，两套码表各改各的——写侧加一个码
@@ -222,6 +242,56 @@ def _median(nums: list) -> float:
     return xs[mid] if n % 2 else (xs[mid - 1] + xs[mid]) / 2.0
 
 
+def load_claims(entries, table: str, domains: dict, today=None) -> dict:
+    """把行级认领登记整理成 `{列: {行号(字符串): 登记}}`。
+
+    app 不读文件：登记由调用方（`scripts/check_schema.py`）读 `eval/value_claims.json`
+    再传进来，层级不倒置。`entries is None` 表示「这次没有登记可用」——调用方按严格办。
+
+    写坏一律抛错，不做「看不懂就当没登记」：登记看错一眼就以为生效了，是最坏的静默。
+    写坏包括：不是对象 / reason 不在 `CLAIM_REASONS` / 缺 `why` / 缺 `due` / `due`
+    不是 ISO 日期 / 指向这一张表**没登记的列**（拼错列名等于登记了一条谁也用不上的豁免）。
+
+    过期**不抛**：它在过去是真的生效过的，历史事实不该因为日期翻篇就崩。标 `ok=False`
+    并把原因带到 finding 里——那一行回到红，屏幕上说清「是登记过期，不是新脏值」。
+    """
+    if entries is None:
+        return {}
+    if not isinstance(entries, (list, tuple)):
+        raise TypeError(f"claims 要的是登记列表，收到 {type(entries).__name__}")
+    today = today or date.today()
+    index: dict = {}
+    for e in entries:
+        if not isinstance(e, dict):
+            raise ValueError(f"登记不是对象：{e!r}")
+        if str(e.get("src_table") or "") != table:
+            continue                      # 别的表的登记不在这张表上管
+        col = str(e.get("column") or "").strip()
+        if col not in domains:
+            raise ValueError(f"{table}: 登记指向没登记的列 {col!r}")
+        reason = str(e.get("reason") or "").strip()
+        if reason not in CLAIM_REASONS:
+            raise ValueError(f"{table}.{col}: reason 只认 {'/'.join(CLAIM_REASONS)}，"
+                             f"收到 {reason!r}")
+        row = e.get("row_id")
+        if row in (None, ""):
+            raise ValueError(f"{table}.{col}: 登记缺 row_id（按行认领就要说清是哪一行）")
+        if not str(e.get("why") or "").strip():
+            raise ValueError(f"{table}.{col} 行 {row}: 登记缺 why（凭什么留着这条脏值）")
+        due = str(e.get("due") or "").strip()
+        if not due:
+            raise ValueError(f"{table}.{col} 行 {row}: 登记缺 due"
+                             f"（白名单不带到期日，三年后没人敢动）")
+        try:
+            expired = date.fromisoformat(due) < today
+        except ValueError:
+            raise ValueError(f"{table}.{col} 行 {row}: due 不是 ISO 日期：{due!r}")
+        ent = dict(e, ok=not expired,
+                   bad=f"登记已过期（due {due}）" if expired else "")
+        index.setdefault(col, {})[str(row)] = ent
+    return index
+
+
 class Findings(list):
     """判据的返回值：还是 list，但多带一份「看了多少」。
 
@@ -268,22 +338,94 @@ class Findings(list):
                 "considered": self.considered, "unit": self.unit}
 
 
-def check_range(col: str, values: list, dom: dict) -> Findings:
-    """只有声明了 range 才比数值。声明了 format 或 enum 的列不该走这里——它们是文本。"""
+def _claim_split(far, claims):
+    """把越界项分成三堆：登记且生效 / 登记但失效 / 没登记。`far` 是 [(行号, 值)]。"""
+    ok, bad, plain = [], [], []
+    for k, v in far:
+        ent = (claims or {}).get(str(k))
+        if ent is None:
+            plain.append((k, v))
+        elif ent.get("ok"):
+            ok.append((k, v, ent))
+        else:
+            bad.append((k, v, ent))
+    return ok, bad, plain
+
+
+def _claimed_findings(col, check, ok, bad, plain, total, what, unit_sev=None):
+    """行级认领那一档的统一写法：登记的行黄、失效的登记红、没登记的红。
+
+    三堆分开报而不是合成一条：它们在处置上是三件事——
+    「这是夹具，别管」「这条登记过期了，去续或删」「这是新脏的，去查源」。
+    合成一条之后，屏幕上只剩一个数字，人得自己去翻 JSON 才知道该找谁。
+    """
+    out = []
+    if ok:
+        rows = "、".join(str(k) for k, _, _ in ok)
+        dues = "、".join(sorted({str(e.get("due")) for _, _, e in ok}))
+        out.append(_finding(col, check, YELLOW,
+                            f"{len(ok)}/{total} 个{what}，是已登记样本"
+                            f"（行 {rows}；到期 {dues}）：仍出声、仍计数，但不判红",
+                            [v for _, v, _ in ok[:3]]))
+    if bad:
+        out.append(_finding(col, check, RED,
+                            f"{len(bad)}/{total} 个{what}，登记不生效："
+                            + "；".join(f"行 {k}（{e.get('bad')}）" for k, _, e in bad),
+                            [v for _, v, _ in bad[:3]]))
+    if plain:
+        out.append(_finding(col, check, RED,
+                            f"{len(plain)}/{total} 个{what}，无登记"
+                            f"（行 {'、'.join(str(k) for k, _ in plain[:5])}）"
+                            f"——没登记的行不享受夹具待遇",
+                            [v for _, v in plain[:3]]))
+    return out
+
+
+def check_range(col: str, values: list, dom: dict, row_keys=None, claims=None) -> Findings:
+    """只有声明了 range 才比数值。声明了 format 或 enum 的列不该走这里——它们是文本。
+
+    档位两条路，互斥（D-91）：
+      - 有行级认领（`claims` 非空）：登记过的行黄并印行号，没登记的行红。
+        同一列再写 `severity` / `range_severity` → 抛错（两个开关互相盖住）。
+      - 没有认领：`severity` 照旧可用（登记导出就是 spec.severity）；
+        `range_severity` 已退役 → 抛错，改去 `eval/value_claims.json` 按行登记。
+    """
     if not dom.get("range"):
         return Findings()
     lo, hi = dom["range"]
-    # 登记导出写的是 spec.severity（一个统一的档位字段），不是 range_severity。
-    # 只读后一个等于把"声明改成黄"这件事吞掉，所有越界都按红报——口径由登记决定，不能由键名决定。
-    sev = dom.get("severity") or dom.get("range_severity") or RED
-    filled = [v for v in values if str(v).strip() != ""]
-    unparsed = [v for v in filled if _num(v) is None]
-    nums = [n for n in (_num(v) for v in filled) if n is not None]
+    claims = claims or {}
+    if claims:
+        if dom.get("severity") or dom.get("range_severity"):
+            raise ValueError(
+                f"{col}: 同一列不许同时有列级档位（severity/range_severity）与行级认领"
+                f"——两个开关会互相盖住，登记改看 eval/value_claims.json")
+        sev = None
+    else:
+        # 登记导出写的是 spec.severity（一个统一的档位字段），不是 range_severity。
+        # 只读后一个等于把"声明改成黄"这件事吞掉，所有越界都按红报——口径由登记决定，不能由键名决定。
+        if dom.get("range_severity"):
+            raise ValueError(f"{col}: range_severity 已退役（D-91），"
+                             f"改在 eval/value_claims.json 按行认领")
+        sev = dom.get("severity") or RED
+    keys = list(row_keys) if row_keys is not None else [None] * len(values)
+    if len(keys) != len(values):
+        raise ValueError(f"{col}: row_keys 与 values 长度不一致（{len(keys)} vs {len(values)}）")
+    filled, pairs, unparsed = [], [], []
+    for k, v in zip(keys, values):
+        if str(v).strip() == "":
+            continue
+        filled.append(v)
+        n = _num(v)
+        if n is None:
+            unparsed.append(v)
+        pairs.append((k, n))
+    nums = [n for _, n in pairs if n is not None]
     out = Findings(checked=len(nums),
                    skipped={"empty": len(values) - len(filled),
                             "non_numeric": len(unparsed)})
     if unparsed:
-        out.append(_finding(col, "range", sev,
+        # 不是数值是「这格没有可用的数」，与越界不同轴，永远红：认领只抵越界，不抵解析失败。
+        out.append(_finding(col, "range", RED,
                             f"有 {len(unparsed)}/{len(filled)} 个值不是数值", unparsed[:3]))
     if not nums:
         return out
@@ -315,11 +457,17 @@ def check_range(col: str, values: list, dom: dict) -> Findings:
                 f"量纲疑似放大 100 倍：声明 [{lo},{hi}]，观测中位数 {med} ≥ {hi * 10}，"
                 f"min={min(nums)} max={max(nums)}",
                 [med]))
-        far = [n for n in nums if n < lo or n > hi]
+        far = [(k, n) for k, n in pairs if n is not None and (n < lo or n > hi)]
         if far:
-            out.append(_finding(col, "range", sev,
-                                f"{len(far)}/{len(nums)} 个值超出声明 [{lo},{hi}]",
-                                far[:3]))
+            if sev is not None:
+                out.append(_finding(col, "range", sev,
+                                    f"{len(far)}/{len(nums)} 个值超出声明 [{lo},{hi}]",
+                                    [n for _, n in far[:3]]))
+            else:
+                ok, bad, plain = _claim_split(far, claims)
+                out.extend(_claimed_findings(
+                    col, "range", ok, bad, plain, len(nums),
+                    f"值超出声明 [{lo},{hi}]"))
     return out
 
 
@@ -456,7 +604,8 @@ def check_empty(col: str, values: list, dom: dict, required: bool | None = None)
     return out
 
 
-def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
+def check_future(col: str, values: list, dom: dict, now=None,
+                 row_keys=None, claims=None) -> Findings:
     """已发生的时间戳出现在未来。
 
     `check_format` 只问"这串字像不像时间"，`check_range` 只问"这个数在不在区间"，
@@ -467,18 +616,38 @@ def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
     这是"值的含义"层，不是"值的存在"层：业界把它放在 constraint / expectation 里
     （GX 的 `expect_column_max_to_be_between` 配 `max_value=now()`），不放在类型系统里，
     因为类型系统只知道它是 datetime，不知道现在几点。
+
+    档位与 `check_range` 同一套（D-91）：有行级认领就按行比，登记的行黄、没登记的红；
+    没有认领就默认红。`future_severity`（列级降档）已退役 → 抛错。
     """
     fmt = dom.get("format")
     if not fmt:
         return Findings()
     if dom.get("temporal_role") == "planned":
         return Findings()
-    filled = [v for v in values if not _is_blank(v)]
+    claims = claims or {}
+    if claims:
+        if dom.get("severity") or dom.get("future_severity"):
+            raise ValueError(
+                f"{col}: 同一列不许同时有列级档位（severity/future_severity）与行级认领"
+                f"——两个开关会互相盖住，登记改看 eval/value_claims.json")
+    else:
+        if dom.get("future_severity"):
+            raise ValueError(f"{col}: future_severity 已退役（D-91），"
+                             f"改在 eval/value_claims.json 按行认领（按行才分得清"
+                             f"「这条是夹具」和「这条是新脏的」）")
+    keys = list(row_keys) if row_keys is not None else [None] * len(values)
+    if len(keys) != len(values):
+        raise ValueError(f"{col}: row_keys 与 values 长度不一致（{len(keys)} vs {len(values)}）")
+    filled = 0
     ref = now or datetime.now()
     future = []
     unparsable = 0
     uncomparable = 0
-    for v in filled:
+    for k, v in zip(keys, values):
+        if _is_blank(v):
+            continue
+        filled += 1
         # 原值是 datetime 就直接用：先按 format 渲染再解析回来，秒与偏移会在
         # 渲染那一步丢掉——那条路走的是 `%Y-%m-%d %H:%M`，`08:00:59` 变 `08:00`，
         # 「差 59 秒到未来」就永远判不出来。CSV 路径的值本来就是字，才需要解析。
@@ -505,32 +674,20 @@ def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
             uncomparable += 1
             continue
         if ahead:
-            future.append(v)
-    out = Findings(checked=len(filled) - unparsable - uncomparable,
-                   skipped={"empty": len(values) - len(filled),
+            future.append((k, str(v)))
+    out = Findings(checked=filled - unparsable - uncomparable,
+                   skipped={"empty": len(values) - filled,
                             "unparsable": unparsable,
                             "tz_uncomparable": uncomparable})
     if not future:
         return out
-    # 档位由登记决定，不由判据拍死（2026-12-12，D-87）。
-    # 为什么要这个口子：`client_a/defect_logs` 的第 5 行（2027/01/01）是**隔离区夹具**，
-    # 它必须留在样本里给 `check_sync` / `data_health` 的 delta 判据和 `check_future`
-    # 自己当正例；一份"故意脏"的样本上，判据若只能红，整张表就永远是红的，
-    # 红的代价是人学会忽略它（`range_severity` 早就走过这条路，同一张表的 conf_pct）。
-    # 一手依据：GX `mostly`（"Return success: True if at least mostly fraction of values
-    # match the expectation"）——「已知的少数不合规」写在期望配置里，不写在判据里；
-    # dbt 的 `severity: error | warn` 也是**逐测试声明**，不是全局放宽。
-    # 失效条件：① 声明的值只许 red/yellow（写错抛错，不静默当默认——`warn` 与「我没判」
-    #   在别处是两件事，混一个就会造出假黄）；② 降成 yellow 之后这列不再有红，
-    #   所以**降档必须同时写 `note` 说清是哪几行、为什么、什么时候失效**，
-    #   且不许拿它当"真脏值也放过"的后门（那要改数据，不是改档位）。
-    sev = dom.get("future_severity") or RED
-    if sev not in (RED, YELLOW):
-        raise ValueError(f"{col}: future_severity 只认 {RED}/{YELLOW}，登记里写的是 {sev!r}")
-    out.append(_finding(col, "future", sev,
-                        f"{len(future)}/{len(filled)} 个值在 {FUTURE_TOLERANCE_DAYS} 天之后"
-                        f"（已发生的时间戳不该在未来）",
-                        [str(x) for x in future[:3]]))
+    what = f"值在 {FUTURE_TOLERANCE_DAYS} 天之后（已发生的时间戳不该在未来）"
+    if not claims:
+        out.append(_finding(col, "future", RED, f"{len(future)}/{filled} 个{what}",
+                            [v for _, v in future[:3]]))
+        return out
+    ok, bad, plain = _claim_split(future, claims)
+    out.extend(_claimed_findings(col, "future", ok, bad, plain, filled, what))
     return out
 
 
@@ -701,12 +858,18 @@ def table_status(findings) -> str:
 
 
 def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMIT,
-            dsn: str | None = None, now=None, prev: dict | None = None) -> dict:
+            dsn: str | None = None, now=None, prev: dict | None = None,
+            claims=None) -> dict:
     """`now` 只为测试注入——未来时刻判据不能靠"跑的时候刚好没超"来证明它对。
 
     `prev` 是上一次的画像（`profile.load_latest` 的返回）。给了才谈得上「变了」：
       - `None`          → 两条相对判据都记 `no_baseline` 跳过（空转会被报黄，不当 pass）
       - `schema_hash` 不同 → 历史断代，记 `schema_changed`（拿旧画像判新表必然假红）
+
+    `claims` 是行级认领登记（`eval/value_claims.json` 的 `entries`），由调用方读库外文件
+    再传进来：这一层不读 `eval/`，否则 app 反过来依赖评测目录。`None` = 没有登记可用，
+    所有越界/未来值一律红——**读不到证据的方向只能是更严，不能是更松**。
+    给了认领就必须有 `key_columns`：没有主键就说不出「哪一行」，那按行认领不成立。
     """
     from app.ds import profile
     from app.ds import source_schema as ss
@@ -714,6 +877,13 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
     reg = ss.load(client, table)
     doms = load_domains(reg)
     via = reg.get("observed_via") or "csv_header"
+    key_col = (reg.get("key_columns") or [None])[0]
+    claims = load_claims(claims, table, doms,
+                         today=(now or datetime.now()).date())
+    if claims and not key_col:
+        raise RuntimeError(
+            f"{client}/{table}: 有行级认领，但登记没写 key_columns"
+            f"——没有主键就说不出「哪一行」，按行认领不成立")
 
     if path:
         # 显式 --source 优先：故障注入用的探针文件都走这条路
@@ -738,6 +908,9 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
     findings = Findings()
     coverage: list = []
     col_meta = {c.get("name"): c for c in (reg.get("columns") or [])}
+    # 行号只在有认领时要：没有登记就没有「哪一行」这件事要报，别让它出现在文案里。
+    row_keys = ([None if r.get(key_col) is None else str(r.get(key_col)) for r in rows]
+                if (key_col and claims) else None)
 
     # 画像在判据之前算：它只从 `rows` 的**原值**来，不经过任何渲染，
     # 所以它和下面逐列的判据是两把独立的尺子（不是判据自己渲染完再量一遍）。
@@ -767,14 +940,15 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         # 上一份没有这一列（登记后加的列）：不是「没基线」，是「这条线第一次看」
         drift_reason = base_reason or "absent_in_baseline"
         parts = [
-            ("range", check_range(col, values, dom)),
+            ("range", check_range(col, values, dom, row_keys, claims.get(col))),
             ("enum", check_enum(col, values, dom)),
             # 这里传 raw 而不是 values：`values` 是**按声明 format 渲染过**的文本，
             # 拿它去判 format 等于判自己的渲染结果（恒真）。库路径下 raw 是 datetime，
             # 判据据此判"类型与时区对不对"；CSV 路径下 raw 本来就是字，才谈得上解析。
             ("format", check_format(col, raw, dom)),
             ("empty", check_empty(col, values, dom, required=required)),
-            ("future", check_future(col, raw, dom, now=now)),
+            ("future", check_future(col, raw, dom, now=now,
+                                    row_keys=row_keys, claims=claims.get(col))),
             ("coverage", check_coverage(col, values, dom)),
             ("derived", check_derived(col, rows, dom, values)),
             # “陈旧”是绝对判据：最新一条距今多少天，不需要历史就能说。

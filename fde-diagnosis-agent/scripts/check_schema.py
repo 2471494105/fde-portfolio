@@ -593,6 +593,25 @@ def load_quarantine_fixtures(path=None):
     return entries if isinstance(entries, list) else None
 
 
+# 样本里故意留下的脏值：登记在 eval/value_claims.json，由 S5 值域判据按行认领（D-91）。
+# 与上面那份的分工写清楚，免得两处混成一个白名单：
+#   - quarantine_fixtures.json 管「库里 stg_quarantine 上那条隔离行」，data_contract 节按身份认领；
+#   - value_claims.json 管「样本文件里那几行故意脏的值」，value_domain 的 range/future 按行认领。
+# 读不到 → 传 None 给 analyze()，那里按严格办（每一行都红）：读不到证据的方向只能是更严。
+VALUE_CLAIMS = ROOT / "eval" / "value_claims.json"
+
+
+def load_value_claims(path=None):
+    """读行级认领。文件不存在或解析失败 → None（调用方按严格办）。"""
+    p = Path(path) if path else VALUE_CLAIMS
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    return entries if isinstance(entries, list) else None
+
+
 def judge_quarantine(rows, fixtures, today):
     """把隔离区的行和登记过的身份对起来。纯函数，不碰库，单独好测。
 
@@ -1213,6 +1232,9 @@ def main_source_values(argv: list) -> int:
         tables = [only_table]
 
     results, worst = [], 0
+    # 行级认领只对**同一条语料**成立：`--source` 是探头文件（另一份语料，行号对不上真样本），
+    # 拿真样本的认领去豁免探头里的行，等于给探针开后门。与 `profile.usable` 同一条理由。
+    claims = None if source else load_value_claims()
     for t in tables:
         dataset = f"{client}/{t}"
         # 探头文件（--source）与库里的基线是**两份不同的语料**，比出来的"变化"必然是假的：
@@ -1220,7 +1242,8 @@ def main_source_values(argv: list) -> int:
         # `--no-profile` 同理：**读和写要一起关**（只关一半时屏幕上还印着「基线 …」，旗子却写着 no-profile）。
         use_profile = profile.usable(no_profile, bool(source))
         prev = profile.load_latest(dataset) if use_profile else None
-        r = vd.analyze(client, t, source or None, limit, dsn or None, prev=prev)
+        r = vd.analyze(client, t, source or None, limit, dsn or None, prev=prev,
+                       claims=claims)
         results.append(r)
         worst = max(worst, r["exit"])
         tag = TABLE_TAG[r["status"]]

@@ -58,13 +58,11 @@
         0,
         100
       ],
-      "range_severity": "yellow",
-      "note": "真实样本第 5、6 行是 150 与 -10，属隔离区夹具（check_data_contract 需要它们触发断言），不是源端口径变化；整列量纲真变了（全列 ≤1）仍然判 breaking"
+      "note": "真实样本第 5、6 行是 150 与 -10，属隔离区夹具（check_data_contract 需要它们触发断言），不是源端口径变化；整列量纲真变了（全列 ≤1）仍然判 breaking。2026-12-12（D-91）：这两行改在 eval/value_claims.json 按行认领（reason=range_out_of_bounds），列级降档 range_severity 退役——列级一开，同一列将来任何一条真脏值都跟着变黄，和登记过的夹具在屏幕上分不开，红就从这里开始被忽略。"
     },
     "captured_at": {
       "format": "%Y/%m/%d %H:%M",
-      "future_severity": "yellow",
-      "note": "第 5 行（rec_id=4）的 2027/01/01 08:00 是隔离区夹具：check_sync 重放这份样本时用它喂 data_health 的 delta 判据、也给 check_future 自己当正例（eval/quarantine_fixtures.json 有登记）。所以本列的未来时间降为黄：仍然出声、仍然计数，但不让一行夹具把整表判红。失效条件：这一行若被换成真数据，降黄就是给真脏值开后门，必须当天改回默认红。另：本列**故意不登记 temporal_role=event**——这条夹具会让 max(captured_at) 停在 2027，停更判据从此不可能红，宁可少判一条也不假判。"
+      "note": "第 5 行（rec_id=4）的 2027/01/01 08:00 是隔离区夹具：check_sync 重放这份样本时用它喂 data_health 的 delta 判据、也给 check_future 自己当正例（eval/quarantine_fixtures.json 有登记）。所以本列的未来时间降为黄：仍然出声、仍然计数，但不让一行夹具把整表判红。失效条件：这一行若被换成真数据，降黄就是给真脏值开后门，必须当天改回默认红。另：本列**故意不登记 temporal_role=event**——这条夹具会让 max(captured_at) 停在 2027，停更判据从此不可能红，宁可少判一条也不假判。 2026-12-12（D-91）：未来这一档同样改成按行认领（eval/value_claims.json，reason=ts_in_future），future_severity 退役；上面那条失效条件不变——这一行若被换成真数据，当天要连带删掉那条登记，否则真脏值会被一条过期豁免放过。"
     },
     "judge": {
       "enum": [

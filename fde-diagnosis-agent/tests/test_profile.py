@@ -287,7 +287,10 @@ class CliProfileWiringTest(unittest.TestCase):
         self._real = (check_schema.vd.analyze, check_schema.profile.load_latest,
                       check_schema.profile.save)
 
-        def fake_analyze(client, table, source=None, limit=None, dsn=None, prev=None):
+        def fake_analyze(client, table, source=None, limit=None, dsn=None, prev=None,
+                         claims=None):
+            # `claims` 也要收：`main_source_values` 会把行级认领传下去（D-91），
+            # 桩函数少一个形参就等于断言「这条接线不存在」——而这个测试只想看画像的接线。
             return {
                 "rows_scanned": 1, "domains_checked": [], "exit": 0, "findings": [],
                 "coverage": [], "source": source or "db",

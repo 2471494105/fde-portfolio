@@ -1,0 +1,32 @@
+{
+  "policy": "样本里**故意留下**的脏值必须逐行登记：src_table + row_id（取该表 key_columns）+ column + reason + why + source + due。S5 的 range / future 两条判据按 (表, 行, 列) 认领——登记过的行报黄并把行号印出来，没登记的行一律红。到期即红：过期不续就删掉登记，或者改掉造它那几行。读不到这份文件时按严格办（每一行都红），绝不退回放行。为什么要按行而不是按列：列级档位（旧 range_severity / future_severity）一开，同一列里将来任何一条真脏值都跟着变黄，「登记过的夹具」和「新来的脏值」在屏幕上分不开，红就是从这里被忽略的。注意与 eval/quarantine_fixtures.json 的分工：那份管「库里 stg_quarantine 上那条隔离行」（data_contract 节按身份认领），这份管「样本文件里那几行故意脏的值」（S5 判据按行认领），两件事不合并。",
+  "entries": [
+    {
+      "src_table": "defect_logs",
+      "row_id": 4,
+      "column": "captured_at",
+      "reason": "ts_in_future",
+      "why": "样本第 5 行（rec_id=4）的 2027/01/01 08:00 是隔离区夹具，不是真脏值：check_sync 重放这份样本时用它喂「未来时间不进水位」的判据（app/ds/incremental.py 的 B4，见 scripts/check_sync.py:650 INC_BASE 同一个时间点），也给 check_future 自己当正例。它必须留在样本里，否则那条判据失去输入、也失去「判得出来」的证据。本条只抵「未来」这一档：它若被换成真数据，当天要删掉这条登记，否则真脏值会被一条豁免放过。",
+      "source": "data/sandbox/from_client/defect_records.csv 第 5 行（rec_id=4）；同时间点亦见 scripts/check_sync.py:650 INC_BASE",
+      "due": "2027-03-31"
+    },
+    {
+      "src_table": "defect_logs",
+      "row_id": 5,
+      "column": "conf_pct",
+      "reason": "range_out_of_bounds",
+      "why": "第 5 行 conf_pct=150 是登记册 note 早就写明的隔离区夹具（data/mapping/source_schema/client_a_defect_logs.json 的 conf_pct.note：「属隔离区夹具（check_data_contract 需要它们触发断言）」）。它同时是 check_range 量纲判据的反例输入：一两个越界值不许被当成「百分制→小数」的证据，否则一次真实的量纲切换会被脏值掩盖成「只是超范围」。删掉它，data_contract 的 conf_pct_range 断言和这条反例同时失去输入。",
+      "source": "data/sandbox/from_client/defect_records.csv 第 5 行（rec_id=5）；tests/test_field_checks.py 的 row(5, 150)",
+      "due": "2027-03-31"
+    },
+    {
+      "src_table": "defect_logs",
+      "row_id": 6,
+      "column": "conf_pct",
+      "reason": "range_out_of_bounds",
+      "why": "第 6 行 conf_pct=-10 与第 5 行成对：一上一下把「越界」的两个方向都摆在样本里（只留上界越界，下界那条判据就从来没有正例跑过）。同属 conf_pct.note 写明的隔离区夹具，同样给量纲判据当反例输入。",
+      "source": "data/sandbox/from_client/defect_records.csv 第 6 行（rec_id=6）；tests/test_field_checks.py 的 row(6, -10)",
+      "due": "2027-03-31"
+    }
+  ]
+}

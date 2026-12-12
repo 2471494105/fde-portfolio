@@ -18,6 +18,14 @@ def _csv(rows, header):
     return p
 
 
+def _claims(path=None):
+    """真登记（`eval/value_claims.json`）。测试要用真登记跑真样本：
+    桩一份假的，就测不到「登记与样本对得上」这件事本身。"""
+    import json
+    p = Path(path) if path else Path(__file__).resolve().parents[1] / "eval" / "value_claims.json"
+    return json.loads(p.read_text(encoding="utf-8"))["entries"]
+
+
 class TestRange(unittest.TestCase):
     DOM = {"range": [0, 100]}
 
@@ -70,10 +78,50 @@ class TestRange(unittest.TestCase):
         self.assertEqual(f[0]["severity"], vd.RED)
         self.assertEqual(f[0]["samples"], [150.0, -10.0])
 
-    def test_range_severity_downgrade_is_respected(self):
+    def test_range_severity_is_retired(self):
+        """列级降档已退役（D-91）：它会把同一列将来任何一条真脏值一起放过。"""
         dom = dict(self.DOM, range_severity="yellow")
-        f = vd.check_range("c", ["91", "150"], dom)
-        self.assertEqual(f[0]["severity"], vd.YELLOW)
+        with self.assertRaises(ValueError) as cm:
+            vd.check_range("c", ["91", "150"], dom)
+        self.assertIn("已退役", str(cm.exception))
+
+    def test_claimed_row_is_yellow_and_names_the_row(self):
+        """登记过的行报黄，并且把行号印在屏幕上——认领不是「整列变黄」，是「这几行」。"""
+        f = vd.check_range("conf_pct", ["91", "150", "88"], self.DOM,
+                           row_keys=["4", "5", "6"],
+                           claims={"5": {"ok": True, "due": "2027-03-31"}})
+        self.assertEqual([x["severity"] for x in f], [vd.YELLOW])
+        self.assertIn("行 5", f[0]["message"])
+        self.assertIn("2027-03-31", f[0]["message"])
+
+    def test_unclaimed_row_survives_the_claim(self):
+        """同一列里新来一条没登记的越界 → 仍然红。这是整个改造的意义所在。"""
+        f = vd.check_range("conf_pct", ["150", "-10"], self.DOM,
+                           row_keys=["5", "6"],
+                           claims={"5": {"ok": True, "due": "2027-03-31"}})
+        self.assertEqual([x["severity"] for x in f], [vd.YELLOW, vd.RED])
+        self.assertIn("无登记", f[1]["message"])
+        self.assertIn("行 6", f[1]["message"])
+
+    def test_column_severity_beside_a_claim_raises(self):
+        """两个开关互相盖住：同一列既有列级档位又有行级认领 → 抛错，不许谁先谁赢。"""
+        dom = dict(self.DOM, severity="yellow")
+        with self.assertRaises(ValueError) as cm:
+            vd.check_range("c", ["150"], dom, row_keys=["5"],
+                           claims={"5": {"ok": True, "due": "2027-03-31"}})
+        self.assertIn("互相盖住", str(cm.exception))
+
+    def test_expired_claim_goes_back_to_red(self):
+        """过期不续就是藏：那一行回到红，并且屏幕要说清「是登记过期」。"""
+        ent = {"ok": False, "bad": "登记已过期（due 2026-01-01）", "due": "2026-01-01"}
+        f = vd.check_range("c", ["150"], self.DOM, row_keys=["5"], claims={"5": ent})
+        self.assertEqual(f[0]["severity"], vd.RED)
+        self.assertIn("已过期", f[0]["message"])
+
+    def test_no_claim_means_row_keys_are_not_required(self):
+        """没有认领时 row_keys 可以不传：老调用点一行不用改。"""
+        f = vd.check_range("c", ["91", "150"], self.DOM)
+        self.assertEqual(f[0]["severity"], vd.RED)
 
     def test_no_range_declared_means_no_check(self):
         """日期列、枚举列不该被拿去比数值——这是跑真数据时抓到的自己的 bug。"""
@@ -139,12 +187,12 @@ class TestAnalyzeOnRealSamples(unittest.TestCase):
         所以这条断言从「只有 conf_pct 一条」改成两条——是判据补齐后的事实，
         不是为了让测试变绿而放宽。
 
-        2026-12-12 再改：未来时间那一档由登记决定（`future_severity`），这一列的
-        2027 行是隔离区夹具（`eval/quarantine_fixtures.json` 有认领），登记里降成黄。
-        于是整表 exit 从 1 变 0——变的不是判据，是「这一行算不算真脏」的声明。
-        判据本身仍默认红（见 `TestFuture.test_future_is_red`），只有显式登记才降档。
+        2026-12-12 再改（D-91）：这三处改在 `eval/value_claims.json` **按行**认领。
+        判据本身仍默认红（`test_no_claim_means_every_row_is_red` 守着这一条），
+        只有登记点名的那几行报黄——列级降档（`range_severity` / `future_severity`）退役。
+        所以这里必须把真登记喂进去：不喂就是 `analyze` 的默认严格口径，整表会红。
         """
-        dev = vd.analyze("client_a", "devices")
+        dev = vd.analyze("client_a", "devices", claims=_claims())
         self.assertEqual(dev["exit"], 0, dev["findings"])
         # 第一次跑没有基线：drift 留一条表级「没跑」；`equip_no` 登记了 allow_empty，报 note。
         # 另有一条 note 说明这张表没有列登记 `temporal_role="event"`——停更判据不可能红。
@@ -154,11 +202,45 @@ class TestAnalyzeOnRealSamples(unittest.TestCase):
                           ("(表)", "drift", "yellow"),
                           ("(表)", "stale", "note")})
 
-        logs = vd.analyze("client_a", "defect_logs")
+        logs = vd.analyze("client_a", "defect_logs", claims=_claims())
         self.assertEqual(logs["exit"], 0, logs["findings"])
         self.assertEqual({(f["column"], f["check"], f["severity"]) for f in logs["findings"]},
                          {("conf_pct", "range", "yellow"), ("captured_at", "future", "yellow"),
                           ("(表)", "drift", "yellow"), ("(表)", "stale", "note")})
+        # 黄的那两条必须说清是哪几行——认领的证据在行号上，不在颜色上。
+        msgs = {" ".join(f["message"] for f in logs["findings"] if f["column"] == c)
+                for c in ("conf_pct", "captured_at")}
+        self.assertTrue(any("行 5、6" in m for m in msgs), msgs)
+        self.assertTrue(any("行 4" in m for m in msgs), msgs)
+
+    def test_no_claim_means_every_row_is_red(self):
+        """不给登记 → 三处越界全红、exit 1。证明黄是登记给的，不是判据松了。"""
+        logs = vd.analyze("client_a", "defect_logs")
+        self.assertEqual(logs["exit"], 1, logs["findings"])
+        reds = [(f["column"], f["check"]) for f in logs["findings"] if f["severity"] == vd.RED]
+        self.assertEqual(sorted(reds), [("captured_at", "future"), ("conf_pct", "range")])
+
+    def test_every_claim_points_at_a_really_violating_row(self):
+        """登记不许悬空：每一条都要在真样本里命中一行，且那一行真的违约。
+
+        这条挡的是「登记写得像生效了、其实行号早就漂了」——那种情况下判据会把黄给错行，
+        而屏幕上一切看起来都正常。运行时不报，是因为它属于登记本身的质量，闸来守。
+        """
+        rows = list(vd.observe_values(Path(__file__).resolve().parents[1]
+                                      / "data/sandbox/from_client/defect_records.csv")[0])
+        by_id = {str(r.get("rec_id")): r for r in rows}
+        hit = 0
+        for e in _claims():
+            self.assertIn(str(e["row_id"]), by_id, e)
+            v = by_id[str(e["row_id"])][e["column"]]
+            if e["reason"] == vd.CLAIM_RANGE:
+                lo, hi = 0, 100
+                self.assertTrue(float(v) < lo or float(v) > hi, (e, v))
+            elif e["reason"] == vd.CLAIM_FUTURE:
+                self.assertGreater(datetime.strptime(v.strip(), "%Y/%m/%d %H:%M"),
+                                   datetime.now(), (e, v))
+            hit += 1
+        self.assertGreater(hit, 0, "一条登记都没有，这条等于没跑")
 
     def test_quantum_shift_on_real_shape_is_breaking(self):
         p = _csv([["1", "0.91", "CX-101", "2号工位", "划伤", "B20261101", "NG", "N"],
@@ -237,23 +319,81 @@ class TestFuture(unittest.TestCase):
     def test_empty_is_ignored(self):
         self.assertEqual(vd.check_future("t", ["", None], self.FMT, now=self.NOW), [])
 
-    def test_declared_yellow_declines_the_grade(self):
-        """降档只能来自登记：判据本身仍默认红（上一条），点名写了才降。"""
+    def test_future_severity_is_retired(self):
+        """列级降档退役（D-91）：未来这一档改按行认领，见下面两条。"""
         dom = dict(self.FMT, future_severity="yellow")
-        f = vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW)
-        self.assertEqual(f[0]["severity"], vd.YELLOW)
-        self.assertEqual(f[0]["check"], "future")
-
-    def test_declared_red_is_still_red(self):
-        dom = dict(self.FMT, future_severity="red")
-        f = vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW)
-        self.assertEqual(f[0]["severity"], vd.RED)
-
-    def test_bad_severity_raises_instead_of_guessing(self):
-        """写错档位名不许静默退回默认红，也不许当成绿——直接炸，免得登记看错了还以为生效了。"""
-        dom = dict(self.FMT, future_severity="warning")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as cm:
             vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW)
+        self.assertIn("已退役", str(cm.exception))
+
+    def test_claimed_row_is_yellow_and_names_the_row(self):
+        f = vd.check_future("t", ["2026-05-31 09:00", "2027-01-01 08:00"], self.FMT,
+                            now=self.NOW, row_keys=["4", "5"],
+                            claims={"5": {"ok": True, "due": "2027-03-31"}})
+        self.assertEqual([x["severity"] for x in f], [vd.YELLOW])
+        self.assertIn("行 5", f[0]["message"])
+
+    def test_unclaimed_future_row_stays_red(self):
+        """登记只抵它点名的那一行：同一列再来一条未来时间，照样红。"""
+        f = vd.check_future("t", ["2027-01-01 08:00"], self.FMT, now=self.NOW,
+                            row_keys=["9"],
+                            claims={"5": {"ok": True, "due": "2027-03-31"}})
+        self.assertEqual(f[0]["severity"], vd.RED)
+        self.assertIn("行 9", f[0]["message"])
+
+    def test_expired_claim_turns_the_row_red(self):
+        ent = {"ok": False, "bad": "登记已过期（due 2026-01-01）", "due": "2026-01-01"}
+        f = vd.check_future("t", ["2027-01-01 08:00"], self.FMT, now=self.NOW,
+                            row_keys=["4"], claims={"4": ent})
+        self.assertEqual(f[0]["severity"], vd.RED)
+        self.assertIn("已过期", f[0]["message"])
+
+
+class TestLoadClaims(unittest.TestCase):
+    """登记本身的四条不变量。写坏一律抛错——「看不懂就当没登记」是最坏的静默。"""
+
+    DOMS = {"conf_pct": {"range": [0, 100]}}
+    TODAY = date(2026, 12, 12)
+    GOOD = {"src_table": "defect_logs", "row_id": 5, "column": "conf_pct",
+            "reason": "range_out_of_bounds", "why": "夹具", "due": "2027-03-31"}
+
+    def test_good_entry_is_usable(self):
+        idx = vd.load_claims([self.GOOD], "defect_logs", self.DOMS, today=self.TODAY)
+        self.assertTrue(idx["conf_pct"]["5"]["ok"])
+
+    def test_expired_entry_is_kept_but_not_usable(self):
+        """过期不抛：它过去真生效过。但那一行必须回到红，理由要能传到屏幕上。"""
+        ent = dict(self.GOOD, due="2026-01-01")
+        idx = vd.load_claims([ent], "defect_logs", self.DOMS, today=self.TODAY)
+        self.assertFalse(idx["conf_pct"]["5"]["ok"])
+        self.assertIn("已过期", idx["conf_pct"]["5"]["bad"])
+
+    def test_other_tables_are_ignored(self):
+        ent = dict(self.GOOD, src_table="devices")
+        self.assertEqual(vd.load_claims([ent], "defect_logs", self.DOMS,
+                                        today=self.TODAY), {})
+
+    def test_none_means_no_registry(self):
+        """读不到登记 → 空字典，调用方按严格办；不能当成「全部登记过」。"""
+        self.assertEqual(vd.load_claims(None, "defect_logs", self.DOMS, today=self.TODAY), {})
+
+    def test_broken_entries_raise(self):
+        cases = {
+            "unknown_column": dict(self.GOOD, column="conf"),
+            "unknown_reason": dict(self.GOOD, reason="because"),
+            "no_row_id": {k: v for k, v in self.GOOD.items() if k != "row_id"},
+            "no_why": dict(self.GOOD, why=" "),
+            "no_due": dict(self.GOOD, due=""),
+            "bad_due": dict(self.GOOD, due="2027/03/31"),
+        }
+        for name, ent in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(ValueError):
+                    vd.load_claims([ent], "defect_logs", self.DOMS, today=self.TODAY)
+
+    def test_non_list_raises(self):
+        with self.assertRaises(TypeError):
+            vd.load_claims({"entries": []}, "defect_logs", self.DOMS, today=self.TODAY)
 
 
 class TestCoverage(unittest.TestCase):
@@ -541,17 +681,16 @@ class TestTableStatus(unittest.TestCase):
 
     def test_real_tables_say_what_they_mean(self):
         """真样本：devices 只有「没判成」（列可空、没登记 event），如实记 skipped；
-        defect_logs 有一条真黄（越界百分比）和一条登记后降档的黄（未来时间戳的夹具行）。
+        defect_logs 有两条黄，都是登记点名的那几行（越界百分比 5/6 行、未来时间戳 4 行）。
         这两个值是改动结果，不是为了让测试变绿放宽。
 
-        2026-12-12（D-87）：原来这里是 `status=red`，靠的是 2027 那行未来时间戳；
-        那行是隔离区夹具、登记里已点名降黄，所以整表落到 `warn`——红的消失要能在
-        登记里找到出处（`client_a_defect_logs.json` 的 `future_severity` + note），
-        不是判据被改松了。"""
-        dev = vd.analyze("client_a", "devices")
+        2026-12-12（D-87 → D-91）：原来靠列级 `future_severity` / `range_severity` 降黄，
+        现在是 `eval/value_claims.json` 按行认领。整表落到 `warn` 而不是 `red`，
+        红的消失必须能在登记里逐行找到出处，而不是判据被改松了。"""
+        dev = vd.analyze("client_a", "devices", claims=_claims())
         self.assertEqual(dev["status"], "skipped", dev["findings"])
         self.assertTrue(all(f["reason"] == vd.NOT_JUDGED for f in dev["findings"]), dev["findings"])
-        logs = vd.analyze("client_a", "defect_logs")
+        logs = vd.analyze("client_a", "defect_logs", claims=_claims())
         self.assertEqual(logs["status"], "warn", logs["findings"])
         self.assertTrue(any(f["severity"] == vd.YELLOW and f["reason"] == vd.VIOLATION
                             for f in logs["findings"]), logs["findings"])

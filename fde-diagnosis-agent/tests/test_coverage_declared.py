@@ -116,43 +116,141 @@ class Coverage(unittest.TestCase):
 
 
 class SilentClaim(unittest.TestCase):
-    """第 5 条：登记「没有班次」的判据，台账里不许有近期运行记录。
+    """第 5 条：登记「没有班次」的判据，台账里不许有**能证明班次**的历史。
 
     这条闸守的是「理由是不是真的」。前四条只能查理由**写了没有、够不够长**，
     写一句像模像样但事实是假的话照样全绿——2026-12-11 就是这么漏的：
     `data_health` 的理由写「没有接进巡检」，而计划任务每天在跑它。
+
+    2026-12-12（D-88）改的是「什么叫班次」：旧版只看 `max(ran_at)` 落在 48 小时内，
+    于是**手工跑一次**也红，而那次 `time_alignment` 的记录是 `status=fail`、507 红——
+    真正该被看见的东西（一条判据红着、没人在看）被「你登记错了」盖掉了。
+    现在：只有「跨 ≥3 个日历日 + 间隔稳」才算班次证据；跑过但没有形状的，
+    不判红，但必须逐条进 note，且带上最近一次的红黄数。
     """
 
-    now = datetime(2026, 12, 11, 23, 0, tzinfo=TZ)
+    now = datetime(2026, 12, 12, 20, 0, tzinfo=TZ)
 
     def setUp(self):
         self.g = load_gate()
 
-    def test_recent_run_contradicts_the_claim(self):
-        errs = self.g.silent_claim_errors(
-            {"data_health": self.now - timedelta(hours=3)},
-            now=self.now, unman={"data_health"})
+    def _row(self, days_ago, hours_ago=0, status="ok", red=0, yellow=0):
+        return (self.now - timedelta(days=days_ago, hours=hours_ago),
+                status, red, yellow)
+
+    def test_three_days_is_a_schedule(self):
+        hist = {"time_alignment": [self._row(2), self._row(1), self._row(0)]}
+        errs = self.g.silent_claim_errors(hist, now=self.now,
+                                         unman={"time_alignment"})
         self.assertEqual(len(errs), 1, errs)
-        self.assertIn("3.0 小时前刚跑过", errs[0])
+        self.assertIn("班次证据", errs[0])
         self.assertIn("EXTERNAL_SCHEDULED", errs[0])
 
-    def test_old_run_does_not_contradict(self):
-        """手工调试跑过一次不算「有班次」：6 天前那次（time_alignment 的实况）不红。"""
+    def test_single_manual_run_is_not_a_schedule_but_must_be_visible(self):
+        """D-88 的原形：手工跑一次、判据是红的。闸不许再拿它当「有班次」。"""
+        hist = {"time_alignment": [self._row(0, hours_ago=3, status="fail", red=507)]}
         self.assertEqual(self.g.silent_claim_errors(
-            {"time_alignment": self.now - timedelta(hours=144)},
-            now=self.now, unman={"time_alignment"}), [])
+            hist, now=self.now, unman={"time_alignment"}), [])
+        notes = self.g.silent_claim_notes(hist, now=self.now,
+                                          unman={"time_alignment"})
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("3.0 小时前", notes[0])
+        self.assertIn("红 507", notes[0], "跑过的那次是红的，不许被闸绿吞掉")
+        self.assertIn("闸不红", notes[0])
+
+    def test_burst_day_is_manual_not_a_schedule(self):
+        """12-12 实测的那一簇：12-04 一晚 17 行、12-05 一行、12-12 一行。
+
+        间隔中位 4 天、最长 7 天——只按「≥3 天 + 间隔容差 3 倍」会被判成有班次，
+        这就是把人工调参读成调度的原形。
+        """
+        hist = {"time_alignment": [self._row(8, hours_ago=m / 60.0)
+                                   for m in range(0, 150, 9)]
+                                   + [self._row(7, hours_ago=4), self._row(0, hours_ago=4)]}
+        ok, why = self.g.schedule_seen(hist["time_alignment"])
+        self.assertFalse(ok)
+        self.assertIn("人工连发", why)
+        notes = self.g.silent_claim_notes(hist, now=self.now,
+                                         unman={"time_alignment"})
+        self.assertIn("人工连发", notes[0])
+        self.assertIn("闸不红", notes[0])
+
+    def test_scattered_times_are_not_a_schedule(self):
+        """连着四天、每天一次、但时刻从早到晚散着：这是人，不是计划任务。"""
+        hist = {"time_alignment": [self._row(3, hours_ago=12), self._row(2, hours_ago=6),
+                                   self._row(1, hours_ago=1), self._row(0, hours_ago=-4)]}
+        ok, why = self.g.schedule_seen(hist["time_alignment"])
+        self.assertFalse(ok)
+        self.assertIn("时刻不固定", why)
+
+    def test_round_the_clock_schedule_is_a_schedule(self):
+        """跨零点的「按点跑」不许被算成散：圆统计的用处就这一条。"""
+        hist = {"time_alignment": [self._row(3, hours_ago=-3.8), self._row(2, hours_ago=-3.8),
+                                   self._row(1, hours_ago=-3.8)]}
+        ok, why = self.g.schedule_seen(hist["time_alignment"])
+        self.assertTrue(ok, why)
+        self.assertIn("同一时段", why)
+
+    def test_two_days_is_not_enough(self):
+        hist = {"time_alignment": [self._row(1), self._row(0)]}
+        self.assertEqual(self.g.silent_claim_errors(
+            hist, now=self.now, unman={"time_alignment"}), [])
+        self.assertIn("只有 2 个日历日",
+                      self.g.silent_claim_notes(hist, now=self.now,
+                                                unman={"time_alignment"})[0])
+
+    def test_unstable_gap_is_not_a_schedule(self):
+        """跑得很勤但没规律：0/1/2/10 天前各一次（最大间隔 8 天，中位 1 天）。"""
+        hist = {"time_alignment": [self._row(10), self._row(2), self._row(1),
+                                   self._row(0)]}
+        self.assertEqual(self.g.silent_claim_errors(
+            hist, now=self.now, unman={"time_alignment"}), [])
+        self.assertIn("间隔不稳",
+                      self.g.silent_claim_notes(hist, now=self.now,
+                                                unman={"time_alignment"})[0])
+
+    def test_gap_jump_is_not_a_schedule(self):
+        """间隔 2/2/6 天：中位 2 天、最长 6 天 = 正好 3 倍。
+
+        2 倍容差该拒；放宽到 3.0 会放过（6 不大于 3×2），测试必须咬住。
+        只靠「一天连发」与「时刻不固定」两条时，把容差改到 3.0 是全绿的——
+        实测踩到过，所以单加这一条。
+        """
+        hist = {"time_alignment": [self._row(10), self._row(4), self._row(2),
+                                   self._row(0)]}
+        ok, why = self.g.schedule_seen(hist["time_alignment"])
+        self.assertFalse(ok)
+        self.assertIn("间隔不稳", why)
+
+    def test_same_day_retries_are_one_day(self):
+        """同日重跑三次仍是一个日历日——「跑得次数多」不是「有班次」。"""
+        hist = {"time_alignment": [self._row(0, hours_ago=h) for h in (5, 3, 1)]}
+        ok, why = self.g.schedule_seen(hist["time_alignment"])
+        self.assertFalse(ok)
+        self.assertIn("只有 1 个日历日", why)
+
+    def test_rows_outside_the_window_do_not_count(self):
+        hist = {"time_alignment": [self._row(40), self._row(41), self._row(42)]}
+        self.assertEqual(self.g.silent_claim_errors(
+            hist, now=self.now, unman={"time_alignment"}), [])
+        self.assertEqual(self.g.silent_claim_notes(
+            hist, now=self.now, unman={"time_alignment"}), [])
 
     def test_never_ran_is_not_a_contradiction(self):
         self.assertEqual(self.g.silent_claim_errors({}, now=self.now,
                                                     unman={"time_alignment"}), [])
+        self.assertEqual(self.g.silent_claim_notes({}, now=self.now,
+                                                   unman={"time_alignment"}), [])
 
     def test_future_run_is_not_swallowed(self):
-        """记录在未来：也不该被当成「没冲突」——那是时钟问题，得让它露出来。"""
-        errs = self.g.silent_claim_errors(
-            {"time_alignment": self.now + timedelta(hours=2)},
-            now=self.now, unman={"time_alignment"})
-        self.assertEqual(errs, [], "未来时间不该按「近期跑过」算，但也别在这里报——"
-                                   "静默检测那边有专门的时钟分支")
+        """记录在未来：既不按「近期跑过」算，也别静默——它要作为「跑过」被看见。"""
+        hist = {"time_alignment": [(self.now + timedelta(hours=2), "ok", 0, 0)]}
+        self.assertEqual(self.g.silent_claim_errors(
+            hist, now=self.now, unman={"time_alignment"}), [],
+            "未来时间不该按「有班次」算")
+        self.assertEqual(len(self.g.silent_claim_notes(
+            hist, now=self.now, unman={"time_alignment"})), 1,
+            "但也不许吞掉：跑过就是在台账里留过痕")
 
     def test_data_health_is_declared_as_external_not_unmanned(self):
         """回归钉子：这一条每天在跑，不许再被登记成「没有班次」。"""

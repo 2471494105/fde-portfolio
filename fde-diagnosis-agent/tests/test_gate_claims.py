@@ -57,6 +57,22 @@ class GateClaimsTest(unittest.TestCase):
         code, out = self._run(gates)
         self.assertEqual(code, 0, out)
 
+    def test_shell_delegation_is_not_collision(self):
+        """薄壳声明 `delegate:<聚合闸>#<节>`：它们不判事，不算两把尺子。"""
+        gates = [_gate("聚合闸", "scripts/check_schema.py", "registry:two_ledgers"),
+                 _gate("壳甲", "scripts/check_alarm_ack.py", "delegate:check_schema#alarm_ack"),
+                 _gate("壳乙", "scripts/check_missing.py", "delegate:check_schema#alarm_ack")]
+        code, out = self._run(gates)
+        self.assertEqual(code, 0, out)
+        self.assertIn("薄壳", out)
+
+    def test_shell_to_unclassified_target_is_a_hint_not_a_fail(self):
+        """聚合闸还没门籍时只提示——否则分类期每批都会红，人就会去改判据而不是补门籍。"""
+        gates = [_gate("壳", "scripts/check_alarm_ack.py", "delegate:check_schema#alarm_ack")]
+        code, out = self._run(gates)
+        self.assertEqual(code, 0, out)
+        self.assertIn("[提示]", out)
+
 
 if __name__ == "__main__":
     unittest.main()

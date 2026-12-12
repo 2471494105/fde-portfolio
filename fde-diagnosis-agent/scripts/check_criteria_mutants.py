@@ -27,3 +27,16 @@ from scripts.check_eval import (  # noqa: E402,F401
 if __name__ == "__main__":
     # 原守卫：raise SystemExit(main(sys.argv[1:]))
     raise SystemExit(_ce.main_criteria_mutants(sys.argv[1:]))
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 判据在 check_eval 的 criteria_mutants 节。
+GATE = {
+    "label": "判据变异探针（转发）",
+    "judges": "delegate:check_eval#criteria_mutants",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/check_eval.py",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

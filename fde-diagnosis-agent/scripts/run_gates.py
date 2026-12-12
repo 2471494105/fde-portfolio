@@ -41,6 +41,12 @@ except ImportError:  # 以脚本方式跑：sys.path 上是 scripts/ 自己
     import gate_manifest as gm  # type: ignore[no-redef]
 
 EXIT_OK, EXIT_RED, EXIT_UNOBSERVED = 0, 1, 2
+# 第四种退出码：**拒跑**（本节明确拒绝给结论，如「基准变了」「未登记」）。依据
+# `scripts/check_schema.py` 头部那张表（0 全过 / 1 有红 / 2 没测成 / 3 有节拒跑）与
+# `AGENTS.md` §「聚合仍会因 device_station 拒跑返回 3，无结论不等于通过」。
+# 2026-12-13 分类批 1 才接上：此前 runner 把 3 当红，而它既不是红也不是红之外的小事——
+# 它是「没下结论」，按 `DOC-185` 与退 2 同桶（未观测），但不许记绿。
+EXIT_REFUSED = 3
 
 # 默认跑 R0/R1/R2：R3 要整批种子或全量 eval，不放进随手一条命令。
 DEFAULT_RINGS = "0,1,2"
@@ -190,8 +196,10 @@ def main(argv: list[str] | None = None) -> int:
         over = spent > budget
         cost = f"{spent:.1f}s/{budget}s" + (" 超预算" if over else "")
 
-        if code == 2:
+        if code == EXIT_UNOBSERVED:
             outcome, tag, bucket = "unobserved", "未观测", unobserved
+        elif code == EXIT_REFUSED:
+            outcome, tag, bucket = "unobserved", "拒跑", unobserved
         elif code != 0 and g["severity"] == "warn":
             outcome, tag, bucket = "warn", "黄(本闸标 warn)", yellow
         elif code != 0:

@@ -51,23 +51,58 @@ except ImportError:  # 以脚本方式跑
 def main() -> int:
     gates, unclassified = gm.load()
     by_judges: dict[str, list[dict]] = defaultdict(list)
+    shells: list[dict] = []
     for g in gates:
         key = g.get("judges")
-        if isinstance(key, str) and key.strip():
-            by_judges[key].append(g)
+        if not isinstance(key, str) or not key.strip():
+            continue
+        # 薄壳（判据在聚合闸某一节里，文件只为旧路径保留）声明 `delegate:<闸>#<节>`。
+        # 它们不参与撞车统计：否则 27 个壳会和 1 个聚合闸假装成 27 次「两把尺子」。
+        if key.startswith("delegate:"):
+            shells.append(g)
+            continue
+        by_judges[key].append(g)
 
     dup = {k: v for k, v in by_judges.items() if len(v) > 1}
-    print(f"[gate_claims] 有门籍 {len(gates)} 道 / 受判对象 {len(by_judges)} 个 / "
-          f"未分类 {len(unclassified)} 道（它们没有 judges，本闸看不见）")
+    print(f"[gate_claims] 有门籍 {len(gates)} 道 / 真判事的受判对象 {len(by_judges)} 个 / "
+          f"薄壳（转发）{len(shells)} 道 / 未分类 {len(unclassified)} 道（它们没有 judges）")
 
-    if not dup:
-        print("  [OK] 没有两道闸声明同一个受判对象")
+    bad = 0
+    if dup:
+        for key, group in sorted(dup.items()):
+            names = "、".join(f"{g['label']}（{g['path']}）" for g in group)
+            print(f"  [黄] {key} 被 {len(group)} 道闸声明：{names}")
+        bad += len(dup)
+
+    # 薄壳必须指向一道真的有门籍的闸，否则「转发」是转发给空气。
+    # 分类期例外：聚合闸（check_schema / check_eval / check_sync）要等 P3 后面几批才写门籍，
+    # 这段时间只提示、不判黄；补完它们，这行提示会自己消失。
+    known = {g["path"] for g in gates}
+    by_target: dict[str, list[str]] = defaultdict(list)
+    pending: dict[str, int] = defaultdict(int)
+    for g in shells:
+        target = g["judges"][len("delegate:"):].split("#", 1)[0]
+        by_target[target].append(g["path"])
+        if f"scripts/{target}.py" not in known:
+            pending[target] += 1
+            bad += 1
+
+    for target, paths in sorted(by_target.items()):
+        print(f"  转发 → {target}：{len(paths)} 道壳（" +
+              "、".join(p.split("/")[-1][:-3] for p in sorted(paths)) + "）")
+
+    if pending:
+        # 见过一次就够，别每道壳报一行。
+        for target, n in sorted(pending.items()):
+            print(f"  [提示] {n} 道壳转发给 {target}，它还没门籍——P3 后面几批补上；"
+                  "补上之前这些壳判的节不在任何一环里")
+        bad -= sum(pending.values())
+
+    if not bad:
+        tail = f"；薄壳目标待补 {len(pending)} 个（见上，P3 补完即消失）" if pending else "，薄壳都指向有门籍的闸"
+        print(f"  [OK] 没有两道闸声明同一个受判对象{tail}")
         return 0
-
-    for key, group in sorted(dup.items()):
-        names = "、".join(f"{g['label']}（{g['path']}）" for g in group)
-        print(f"  [黄] {key} 被 {len(group)} 道闸声明：{names}")
-    print(f"  撞车 {len(dup)} 个对象。要么合并成一道，要么把键拆成两个维度——"
+    print(f"  问题 {bad} 处。撞车要么合并成一道、要么把键拆成两个维度——"
           "放行等于把重复合法化。")
     return 1
 

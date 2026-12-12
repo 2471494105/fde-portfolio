@@ -164,6 +164,13 @@ class ExitCodeTest(unittest.TestCase):
         code, _ = self._run({"scripts/check_docs.py": 1, "scripts/check_client_registry.py": 2})
         self.assertEqual(code, rg.EXIT_RED)
 
+    def test_refused_exit_is_unobserved_not_red(self):
+        """退 3 = 本节拒跑（`check_schema` 头部的退出码表）：「无结论」不等于「通过」，也不等于红。"""
+        code, out = self._run({"scripts/check_docs.py": 3})
+        self.assertEqual(code, rg.EXIT_UNOBSERVED)
+        self.assertIn("拒跑", out)
+        self.assertIn("不算绿", out)
+
     def test_ring_filter_excludes_other_rings(self):
         _, out = self._run({}, ["--ring", "1"])
         self.assertIn("逐节覆盖", out)

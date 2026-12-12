@@ -34,3 +34,16 @@ audit = audit_axis_completeness  # noqa: E402  合并时改过名，老名字留
 if __name__ == "__main__":
     # 原守卫：raise SystemExit(main(sys.argv[1:]))
     raise SystemExit(_ce.main_axis_completeness(sys.argv[1:]))
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 判据在 check_eval 的 axis_completeness 节。
+GATE = {
+    "label": "轴归属完整（转发）",
+    "judges": "delegate:check_eval#axis_completeness",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/check_eval.py",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

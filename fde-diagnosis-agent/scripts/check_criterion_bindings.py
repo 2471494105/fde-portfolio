@@ -29,3 +29,16 @@ from scripts.check_eval import (  # noqa: E402,F401
 if __name__ == "__main__":
     # 原守卫：raise SystemExit(main(sys.argv[1:]))
     raise SystemExit(_ce.main_criterion_bindings(sys.argv[1:]))
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 判据在 check_eval 的 criterion_bindings 节。
+GATE = {
+    "label": "判据字面量对真库（转发）",
+    "judges": "delegate:check_eval#criterion_bindings",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/check_eval.py",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

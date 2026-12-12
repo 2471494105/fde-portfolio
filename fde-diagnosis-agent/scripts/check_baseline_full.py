@@ -125,3 +125,16 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 只读 README 与一份 json，不连库；0.4 s（实测）。失效条件：README 换点名文件后编号不变即可。
+GATE = {
+    "label": "基线必须跑全",
+    "judges": "baseline:full_run",
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "eval/",
+    "promotion": "blocking",
+    "budget_s": 60,
+}

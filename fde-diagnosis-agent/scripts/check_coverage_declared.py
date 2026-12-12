@@ -416,3 +416,16 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 第 4 条（台账归属）要 gov_check_run，其余静态三条 --no-db 可跑（CI 就跑这个）。300 s 取 Bazel medium→moderate：它是 418 行的真闸，不是壳。
+GATE = {
+    "label": "判据班次归属",
+    "judges": "criterion:shift_ownership",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "data/mapping/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

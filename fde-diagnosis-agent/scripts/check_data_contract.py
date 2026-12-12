@@ -32,3 +32,16 @@ from check_schema import (      # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 判据在 check_schema 的 data_contract 节。
+GATE = {
+    "label": "数据契约（转发）",
+    "judges": "delegate:check_schema#data_contract",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/check_schema.py",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

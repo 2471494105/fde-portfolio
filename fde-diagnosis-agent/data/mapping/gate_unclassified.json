@@ -1,17 +1,8 @@
 {
   "why": "这些闸今天还没有门籍（不知道跑在哪一环、要不要库、红了拦不拦人）。基线只许减：每分类一批就从 baseline 里删掉对应行，删到空这条就作废。新加的闸若不在 baseline 里又没有 GATE，测试会红——那正是要的。",
   "basis": "DOC-187（四环分类）；门槛字段定义见 scripts/gate_manifest.py",
-  "count": 36,
+  "count": 27,
   "baseline": [
-    "scripts/check_alarm_ack.py",
-    "scripts/check_axis_boundary.py",
-    "scripts/check_axis_completeness.py",
-    "scripts/check_baseline_full.py",
-    "scripts/check_coverage_declared.py",
-    "scripts/check_criteria_mutants.py",
-    "scripts/check_criterion_bindings.py",
-    "scripts/check_ctx.py",
-    "scripts/check_data_contract.py",
     "scripts/check_db_floor.py",
     "scripts/check_defect_fields.py",
     "scripts/check_ds_delete.py",

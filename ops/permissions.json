@@ -1,0 +1,35 @@
+{
+  "_why": "宿主/人给 agent 的策略读数。agent 只能读，不能写：source 只接受 human 或 host，出现 agent 即判红。规则本体在 AGENTS.md 十九，判据实现在 fde-diagnosis-agent/scripts/check_permissions.py，理论依据在 Obsidian《授权体系：没有 PDP 的 agent 只有自我约束》。",
+  "mode": "confirm-on-demand",
+  "source": "human",
+  "observed_at": "2026-12-12T17:20:00+08:00",
+  "policy_version": 1,
+  "allow": [
+    "fs.read",
+    "fs.write",
+    "db.read",
+    "git.commit",
+    "net.egress",
+    "secret.read"
+  ],
+  "require_confirm": [
+    "db.write",
+    "db.ddl",
+    "git.push",
+    "secret.export"
+  ],
+  "deny": [
+    "fs.delete",
+    "perm.escalate",
+    "git.force-push"
+  ],
+  "_bounds": {
+    "覆盖": "agent 对仓库与交付物的破坏性动作。",
+    "不覆盖": [
+      "宿主的确认弹窗与 UAC：那是宿主层，不由本文件决定。",
+      "系统临时目录的清理：属于宿主层动作，不在此射程。",
+      "CI runner：那里没有本文件，权限来自 workflow 与环境变量。"
+    ],
+    "口径": "secret.read 在 allow 里是照实写的——pgdsn 内部就是读 data/raw_secrets/ 连库；真正要挡的是把明文写进日志/报告/提交，那条叫 secret.export，在 require_confirm 里，另由 test_no_plaintext_dsn 八条闸与出口字段白名单兜第二道。"
+  }
+}

@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2073 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2094 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2073 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2094 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -454,6 +454,17 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_baseline_full.py
+
+      # 权限读数（2026-12-12，S2）：agent 的权限只能读，不能声明。
+      # 三件事一起判：策略文件自身可信（mode/来源/版本/时间齐，过期即红）、
+      # 三条关键动作仍在 deny 里（fs.delete / perm.escalate / git.force-push）、
+      # 仓库里没有把权限写成常量的形状（这次事故的原始形状）。
+      # 纯标准库 + 读 json，不连库；反证见 scripts/prove_gates.py 的 permissions_* 三条。
+      - name: 权限读数
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_permissions.py
 
   # 闸覆盖（2026-12-03 补）：批 B/C/D 把 20 多节并进四个聚合入口，但入口一次
   # 都没进过 CI —— CI 里跑的还是那几个散装薄壳。于是"CI 连续十几轮全绿"与

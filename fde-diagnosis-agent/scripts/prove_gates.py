@@ -461,6 +461,42 @@ def _mutate_broken(root: Path) -> list[str]:
     return []
 
 
+# ---- 2026-12-12 S2：权限读数（check_permissions.py）三道变异 --------------
+# 三道的共同形状是「静默失效」：控制还在的时候一切照绿，一旦被移走/读错/写回常量，
+# 没有任何东西会叫。这道闸的全部价值就是在这三种情况下叫出来。
+
+def mut_permissions_drop_deny(root: Path) -> list[str]:
+    """把 `fs.delete` 从 deny 名单里挪走：关键控制被静默移除，必须红。"""
+    p = root / "ops" / "permissions.json"
+    data = json.loads(p.read_text(encoding="utf-8"))
+    deny = data.get("deny") or []
+    if "fs.delete" not in deny:
+        raise RuntimeError("变异没落到文件上：deny 里本来就没有 fs.delete")
+    data["deny"] = [a for a in deny if a != "fs.delete"]
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                 encoding="utf-8", newline="\n")
+    return ["ops/permissions.json"]
+
+
+def mut_permissions_bad_mode(root: Path) -> list[str]:
+    """把 mode 改成枚举外的值：读不懂的档位必须变 unknown，不许猜成最宽的那一档。"""
+    p = root / "ops" / "permissions.json"
+    _mutate_text(p, r'("mode":\s*)"[^"]*"', lambda m: f'{m.group(1)}"bypass"',
+                 "mode 改成枚举外的值")
+    return ["ops/permissions.json"]
+
+
+def mut_permissions_self_report(root: Path) -> list[str]:
+    """往被测代码里写一行权限常量：这次事故的原始形状，闸必须扫得到。"""
+    p = root / "fde-diagnosis-agent" / "app" / "meta.py"
+    text = p.read_text(encoding="utf-8")
+    line = 'MODE = "full_access"  # 变异：把权限写成常量'
+    if line in text:
+        raise RuntimeError("变异没落到文件上：meta.py 里已经有这一行了")
+    p.write_text(text + "\n" + line + "\n", encoding="utf-8", newline="\n")
+    return ["fde-diagnosis-agent/app/meta.py"]
+
+
 # ---- 表 -------------------------------------------------------------------
 # gate    闸脚本（相对仓库根）
 # args    跑它的参数
@@ -719,6 +755,33 @@ TABLE = [
         "stdout": "该有 locate 却没有",
         "why": "夹具里 locate 拼成 locat：闸必须叫出「该有 locate 却没有」，否则它只是照着旧字段的形状绿",
     },
+    {
+        # 2026-12-12 S2：权限读数闸自己也要被证一次会红。
+        # 三道变异各对应一种静默失效：关键控制被移走 / 档位读不懂 / 权限被写成常量。
+        # 纯标准库 + 读 json，副本上直接能跑，控制组绿是「策略真写着 deny」。
+        "name": "permissions_deny_removed",
+        "gate": "fde-diagnosis-agent/scripts/check_permissions.py",
+        "args": [],
+        "touch": "mut_permissions_drop_deny",
+        "stdout": "关键动作不在 deny 里",
+        "why": "把 fs.delete 移出 deny：关键控制被静默移除必须当场红",
+    },
+    {
+        "name": "permissions_bad_mode",
+        "gate": "fde-diagnosis-agent/scripts/check_permissions.py",
+        "args": [],
+        "touch": "mut_permissions_bad_mode",
+        "stdout": "bad-mode",
+        "why": "mode 改成枚举外的值：读不懂的读数必须判红，不许猜成最宽的那一档",
+    },
+    {
+        "name": "permissions_self_report",
+        "gate": "fde-diagnosis-agent/scripts/check_permissions.py",
+        "args": [],
+        "touch": "mut_permissions_self_report",
+        "stdout": "自述型权限常量",
+        "why": "代码里写一行带引号的权限常量：这次事故的原始形状，闸必须扫得到",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -805,6 +868,9 @@ def mut_time_alignment_out_of_window(root: Path) -> list[str]:
 
 _MUTATORS = {
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
+    "mut_permissions_drop_deny": mut_permissions_drop_deny,
+    "mut_permissions_bad_mode": mut_permissions_bad_mode,
+    "mut_permissions_self_report": mut_permissions_self_report,
     "mut_summary_drops_injection": mut_summary_drops_injection,
     "mut_readme_unit_tests": mut_readme_unit_tests,
     "mut_coverage_short_reason": mut_coverage_short_reason,

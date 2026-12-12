@@ -702,15 +702,22 @@ k8s api-conventions）的原文位置与「十一项 → 八轴」的逐条取�
    （依据：Claude Code 子代理在 `plan` 下即便自设 `acceptEdits` 仍跑 plan，且 `bypassPermissions` 不继承。）
 5. **拒绝也要留痕，且能回指策略版本。** 「谁、何时、依据哪一版策略、做了什么 / 被拒了什么」四件齐；
    只有允许的记录，等于没法证明拒绝发生过。
+6. **要判一个动作，跑那一条，不要用记忆判**：
+   `python -X utf8 scripts/check_permissions.py --action fs.delete`
+   → `0` 允许 / `2` 需人确认 / `1` 拒绝 / `3` 判不了。**`3` 与 `1` 同样处置**——
+   判不了就当拒绝，不许读成「大概可以」。读数在 `ops/permissions.json`，`source` 只收 `human` / `host`。
 
 **具体方案、五条一手依据与三步慢改（S1→S3）**：Obsidian
 `90_生产骨架/33_D_控制与编排/授权体系：没有 PDP 的 agent 只有自我约束`。
 本节只立规矩；缺口与实施序在笔记里定，不回写本节。
 
-**现状（不许说满）**：库侧已有最小权限与拒绝留痕（A4b/A4c/A4d），代码侧有明文口令闸八条；
-**但本仓还没有 PDP**——没有任何地方能回答「这一轮被授予了什么」。S2（`ops/permissions.json`
-+ `scripts/check_permissions.py` + 「禁写死权限模式常量」的 CI 断言）与 S3（破坏性动作收敛到唯一
-entrypoint）**均未落地**。
+**现状（不许说满）**：库侧已有最小权限与拒绝留痕（A4b/A4c/A4d），代码侧有明文口令闸八条。
+**S2 已落地（2026-12-12）**：`ops/permissions.json` 是读数，`scripts/check_permissions.py` 是判定
+（四态 `deny → ask → allow → 按 mode 默认`，`unknown` 与 `deny` 同处置），`tests/test_permissions_gate.py`
+21 条守着它，`prove_gates.py` 三条变异证明它会红，CI 的 gates job 每轮跑一次。
+**S3 仍未落地**：还没有任何执行路径在删除 / 推送前真的问这份读数——**判据存在，不等于拦截存在**。
+台账 §三十八 记着这批的四件事、一个真踩到的正则 bug（第一版抓不住最朴素的 `MODE = …` 写法）、
+以及 `MAX_AGE_DAYS = 30` 这个**没有一手依据**、已标 TODO 的阈值。
 
 **怎么发现违反**：① 问「这条结论来自哪一次读数」，答不出具体来源即为违反；
 ② `grep -rn "full_access\|bypass" --include=*.py` 出现写死的权限常量即为违反（S2 后由 CI 兜住）；

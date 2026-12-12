@@ -1,0 +1,32 @@
+{
+  "why": "显式豁免清单：`fde_client` 里存在、但不进「客户源端契约」（data/mapping/source_schema/client_mes_*.json）的表。豁免必须写 why —— 没有理由的豁免按未登记处理（依据：dbt《freshness》「To exclude a source from freshness calculations, explicitly set `freshness: null`.」，豁免要写在配置里，不能靠「没配就没判」）。",
+  "owner": "本仓库·数据面（治理面）",
+  "review_by": "2027-03-31",
+  "entries": {
+    "gov_alert": {
+      "owner": "本仓库·数据面（治理面）",
+      "review_by": "2027-03-31",
+      "why": "我方治理表：告警台账，写方是本仓库（app/ds/... 与巡检），不是客户 MES。它的权威结构在 data/schema.sql，进客户源端契约会把两个写方混进一份文件（同第十六/第九章的「盲拷擦契约」形态）。代价：它现在没有任何列级判据。"
+    },
+    "gov_check_run": {
+      "owner": "本仓库·数据面（治理面）",
+      "review_by": "2027-03-31",
+      "why": "我方治理表：判据运行台账（谁跑过、跑成什么样）。它记录的正是这张闸自己的运行结果，把它登进被它验证的契约里会形成自指。权威结构在 data/schema.sql。"
+    },
+    "gov_column_profile": {
+      "owner": "本仓库·数据面（治理面）",
+      "review_by": "2027-03-31",
+      "why": "我方治理表：列画像的运行结果（由画像脚本写入）。它是派生物，不是源端事实；登记它等于给派生物开第二份 schema（PG 生成列的规矩：派生值只许一处写点）。"
+    },
+    "gov_issue_catalog": {
+      "owner": "本仓库·数据面（治理面）",
+      "review_by": "2027-03-31",
+      "why": "我方治理表：问题单目录（红转客户问题单的出口）。权威结构在 data/schema.sql；它描述问题，不描述客户数据。"
+    },
+    "gov_remediation_order": {
+      "owner": "本仓库·数据面（治理面）",
+      "review_by": "2027-03-31",
+      "why": "我方治理表：整改单。同上，权威结构在 data/schema.sql。"
+    }
+  }
+}

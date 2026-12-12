@@ -1126,3 +1126,36 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 失效条件：① 白名单是唯一绕过规则 5 的口子，理由写不清就不许加；② 本闸只比两份 JSON 的结构，
 不比「红现在是否还在」——那要分别跑 `check_schema` 与 `check_gate_coverage`；③ `check_schema`
 聚合仍会因 `device_station` 拒跑返回 3，「无结论」不等于「通过」。
+
+## 二十三、库里的表必须有人认领（2026-12-13，DOC-185）
+
+规矩：
+
+1. **契约是双向的。** 「登记 → 真库」查的是登记的列还在不在；「真库 → 登记」查的是库里有
+   没有没人认领的表。只做前一半，等于默认「写了就是有」——2026-12-13 实测 `fde_client`
+   16 张表登记 7 张，未登记的 9 张里 6 张正被判据代码读。
+2. **未登记的表不是「没判据」，是「没有契约」。** 没有列级 `domains`（`range`/`enum`/
+   `temporal_role`），量纲与停更判据在它身上**永远绿**；那个绿的意思不是「检查过没问题」。
+3. **豁免必须写 why / owner / review_by。** 缺一个按未登记处理（依据：dbt《freshness》
+   「To exclude a source from freshness calculations, explicitly set `freshness: null`.」）；
+   `review_by` 过期只提醒、不阻断（同 §二十二：到期日证明的是时间过去了）。
+4. **声明只有被验证时才是契约。** 依据：dbt《contract》「When the `contract` configuration
+   is enforced, dbt will ensure that your model's returned dataset exactly matches the
+   attributes you have defined in YAML」。登记文件躺在 `data/mapping/` 不算数，要被闸读。
+5. **拿不到库就退 2，不许绿。** 「没观测到」和「观测了没问题」必须是两个退出码；
+   把连接失败当绿，等于让这道闸在它最该开口的时候闭嘴。
+6. **治理表与客户表分开处置。** 我方 `gov_*` 的权威结构在 `data/schema.sql`，登进客户源端
+   契约会把两个写方混进一份文件；客户面（`md_*` / `biz_*`）必须登记。
+
+**具体方案（五条判据、四份新登记、五条豁免理由、两个踩坑、失效条件）**：Obsidian
+`90_生产骨架/34_E_数据面/库里有、没人认领的表`；仓内
+`fde-diagnosis-agent/docs/20261213_185_库里有没人认领的表.md`。本节只立规矩。
+
+**怎么发现违反**：
+① `python -X utf8 scripts/check_client_registry.py` —— 红就是有人没认领；
+② `ls data/mapping/source_schema/*.json | wc -l` 与 `information_schema` 的表数对不上；
+③ 某条豁免的 `why` 只有「暂不登记」四个字——那是没有理由；
+④ 判据在读某列，而那列不在任何登记文件里（grep 列名 + grep 登记）。
+
+失效条件：① 豁免白名单人手维护，没人看提醒就等于永久豁免；② 只看 `public` 的
+`BASE TABLE`；③ 本闸不判契约写得对不对（`domains` 留空依然合规，那条列就是不会被值域判据碰）。

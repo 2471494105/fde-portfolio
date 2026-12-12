@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2291 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2308 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2291 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2308 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -205,7 +205,18 @@ jobs:
           psql -h localhost -U postgres -d fde_client -v ON_ERROR_STOP=1 -f data/ci/fde_client_md_device.sql
           python -X utf8 scripts/align_client_mes.py --apply
           python -X utf8 scripts/load_stg_devices.py --apply
-      - name: 结论落点夹具（关键词 + 反向断言）
+      # 客户库的表必须有人认领：库里有、既没登记也没豁免 → 红。这条闸是**反向**的
+      # （真库 → 登记），source_schema 节只有正向（登记 → 真库）。
+      # 在 CI 里它只能证明「这 4 张都登记了」——本机 16 张的证明在 DOC-185 的实测记录里，
+      # 那里也记着它第一次跑就逮到 biz_defect_record / biz_work_order 少登两列。
+      # 连接串走 FDE_CLIENT_DSN（不是 admin(db=...)）：`admin()` 只要 FDE_PG_SUPER_DSN
+      # 在就会忽略库名，CI 里那串指向 fde_rag，闸会去问一个空库然后绿。
+      - name: 客户库表有没有人认领
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+          FDE_CLIENT_DSN: postgresql://postgres:postgres@localhost:5432/fde_client
+        run: python -X utf8 scripts/check_client_registry.py
         env:
           LANG: C.UTF-8
           PYTHONUTF8: "1"

@@ -523,6 +523,19 @@ or other columns with unique identifiers」；`include_unexpected_rows` 返回 E
 调大必须同时重算台账单行体积上限。`norm()` 只做 ISO/布尔/去空白，`1` 与 `1.0` 仍是两个键，
 列类型混写时差集会误报。
 
+**第四点（2026-12-12 补，K-21）：「用不了」有四种，别用一个词盖住；计数是真值、列表是样本。**
+`unwritten`（写侧没交）/ `prev_omitted`（上次没写，等下一轮）/ `cur_omitted`（这轮列不出来）/
+`dup_keys`（键重复）要动的人和时间完全不同，合成一句「列不出 13」只够报警，不够分工——
+真库拆开后 8 道是「等一班就能差」，却旧文案说成「做不了」。所以 `totals.items_by_state`
+按状态全量建桶（新增状态自动进桶），页面一词一人。
+同时两条口径：**截断只截列表，不截计数**（GX：`unexpected_count` 是真值、
+`partial_unexpected_list` 是 up to 20 的样本），页面必须同时说「共 N 项」和「仅列前 K 条」；
+**`total` 缺失不许 `|| 0`**，说「项数未记」。
+怎么发现违反：`grep "|| 0" app/web/static/index.html` 看有没有落在计数上；
+`items_by_state` 的键集合必须等于 `ITEM_STATES`（`test_by_state_covers_every_state`），
+页面词表必须等于同一集合（`test_page_status_words_cover_code_states`）——两处各守一半，
+只改一处另一处会红。
+
 **一句话版本：不看分母的绿，不算绿；没有过去的自己，「变了」也不算判过。**
 
 **数据面改动前的必读**（笔记库 `90_生产骨架/34_E_数据面/`）：

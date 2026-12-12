@@ -70,6 +70,11 @@ no_prev / truncated / dup_keys`。
 库对身份；`data_contract` 的隔离行没有主键——这两道固定 `cur_omitted`。
 它们要逐项，得先有能指到行的东西，不是把键写得更花。
 
+合计怎么数（K-21）：`totals` 里这一族只数**判据道数**，且「用不了」按
+`items_by_state` 分桶——`unwritten`（写侧没交）/ `prev_omitted`（上次没写，等下一轮）/
+`cur_omitted`（这次列不出来）/ `dup_keys`（键重复）要动的人不一样，
+合成一个「列不出 N」只够报警，不够分工。
+
 失效条件
 --------
 - 这份读侧只在「每个 `check_id` 只有一份语料」时成立（K-13 的闸在守）。
@@ -327,6 +332,15 @@ def summarize(rows: list[dict], expected=None,
         "items_unavailable": sum(1 for c in checks if c["items_state"] in
                                  ("unwritten", "cur_omitted", "prev_omitted", "dup_keys")),
         "items_truncated": sum(1 for c in checks if c["items_state"] == "truncated"),
+        # 四种「用不了」分开数（K-21a）。它们要动的不是同一个人：
+        # `unwritten` 改写侧、`prev_omitted` 等下一轮、`cur_omitted` 改枚举方式、
+        # `dup_keys` 换键。合成一个数只够报警，不够分工。
+        # 依据（近似，非逐字）：GX `result_format` 的字段表里
+        # `partial_unexpected_index_list` 到 SUMMARY 才有、`unexpected_index_list` 只在 COMPLETE——
+        # 「这一档没有列表」在它那里是**字段不存在**，而不是另一个值，读侧必须分得开。
+        # 四种状态各自对应哪种动作，属本项目的映射，GX 无此分类。
+        "items_by_state": {s: sum(1 for c in checks if c["items_state"] == s)
+                           for s in red_items.ITEM_STATES},
         "stale_hours": stale_hours,
     }
     return {"generated_at": now.isoformat(), "checks": checks, "totals": totals}

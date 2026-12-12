@@ -887,6 +887,16 @@ async function loadDataHealth(){
     return;
   }
   const t = d.totals, bs = t.by_status || {};
+  /* 逐项维（K-20 / K-21）：数的是判据道数，不是项数——项的单位各判据不同，不许相加。
+     「用不了」的四种原因分开说（K-21a）：没写 / 这轮列不出 / 上次没写 / 键重复，
+     对应的动作分别是去改写侧、修枚举、等下一轮、换键——合成一句「列不出」等于让人自己去查。 */
+  const IB = t.items_by_state || {};
+  const UNAV = [['unwritten', '没写'], ['cur_omitted', '这轮列不出'],
+                ['prev_omitted', '上次没写'], ['dup_keys', '键重复']];
+  const unavText = UNAV.filter(kv => IB[kv[0]]).map(kv => ' · ' + kv[1] + ' ' + IB[kv[0]]).join('');
+  /* 新 / 清两个方向都要说：后端 `items_with_cleared` 算了却没人显示，就是第七件事复发（K-21d）。 */
+  const chg = (t.items_with_new ? '新 ' + t.items_with_new + ' 道' : '')
+            + (t.items_with_cleared ? (t.items_with_new ? ' / ' : '') + '清 ' + t.items_with_cleared + ' 道' : '');
   hint.textContent = t.checks + ' 条 · 拒跑 ' + (bs.fail || 0) + ' · 没跑成 ' + (bs.error || 0)
     + ' · 有黄 ' + (bs.warn || 0) + ' · 没判 ' + (bs.skipped || 0)
     + ' · 未跑过 ' + t.missing + ' · 静默 ' + t.stale
@@ -896,11 +906,10 @@ async function loadDataHealth(){
     + (t.violations_checks
         ? ' · 违约 ' + t.violations + ' 件（' + t.violations_checks + ' 条判据）'
         : ' · 无违约族判据')
-    /* 逐项维（K-20）：数的是判据道数，不是项数——项的单位各判据不同，不许相加。 */
     + ' · 逐项可差 ' + (t.items_diffed || 0) + ' 道'
-    + (t.items_with_new ? '（新 ' + t.items_with_new + ' 道有新项）' : '')
+    + (chg ? '（' + chg + '）' : '')
     + (t.items_truncated ? ' · 超上限 ' + t.items_truncated : '')
-    + (t.items_unavailable ? ' · 列不出 ' + t.items_unavailable : '');
+    + unavText;
 
   box.innerHTML = d.checks.map(c => {
     const cls = c.status || 'none';
@@ -926,6 +935,12 @@ async function loadDataHealth(){
                 no_prev: '无历史', truncated: '超上限', dup_keys: '键重复'};
     let itemCell = IT[c.items_state] || '—';
     let itemTitle = '';
+    /* 项数只有拿到真数才说（K-21c）：`total` 缺失时说「项数未记」，
+       不许 `|| 0` 说成「0 项」——那是「一项都没有」，我们并没有这个证据。
+       GX 同一页把 `unexpected_count`（The total count of unexpected values）与
+       `partial_unexpected_list`（a list of up to 20 values）分开：计数是真值、列表是样本。 */
+    const hasTot = typeof c.red_items_total === 'number';
+    const totText = hasTot ? '本轮共 ' + c.red_items_total + ' 项' : '项数未记';
     if (Array.isArray(c.new_items) && Array.isArray(c.cleared_items)) {
       const parts = [];
       if (c.new_items.length) parts.push('新 ' + c.new_items.length);
@@ -934,12 +949,16 @@ async function loadDataHealth(){
       const more = (list, tag) => list.length
         ? tag + '：' + list.slice(0, 3).join('、') + (list.length > 3 ? ' 等 ' + list.length + ' 项' : '') + '\n'
         : '';
-      itemTitle = more(c.new_items, '新增') + more(c.cleared_items, '清掉')
-        + '本轮共 ' + (c.red_items_total || 0) + ' 项';
+      itemTitle = more(c.new_items, '新增') + more(c.cleared_items, '清掉') + totText;
     } else if (c.red_items_truncated) {
+      /* 被截断时列表是样本，计数还在（K-21b）：不说规模，读的人以为只有 500 项。 */
       itemCell = '超上限';
+      itemTitle = totText + '，仅列前 ' + (c.red_items ? c.red_items.length : 0) + ' 条';
     } else if (c.red_items && c.red_items.length) {
-      itemTitle = c.red_items.slice(0, 5).join('、');
+      itemTitle = c.red_items.slice(0, 5).join('、') + '（' + totText + '）';
+    } else if (c.red_items_total) {
+      /* 列不出来但知道有多少项：数字照报。 */
+      itemTitle = totText + '，清单列不出来';
     }
     return '<div class="db-row' + (c.stale ? ' stale' : '') + '">'
       + '<span class="cid" title="' + esc(c.check_id) + '">' + esc(c.check_id) + '</span>'

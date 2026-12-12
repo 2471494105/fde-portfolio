@@ -361,6 +361,51 @@ class RedItemsTest(unittest.TestCase):
         self.assertIsNone(c["new_items"])
 
 
+class ItemsStateSplitTest(unittest.TestCase):
+    """K-21a：「用不了」的四种原因要分开数——它们要动的人不一样。
+
+    `unwritten` 改写侧、`prev_omitted` 等下一轮、`cur_omitted` 改枚举方式、
+    `dup_keys` 换键。合成一个 `items_unavailable` 只够报警，不够分工。
+    """
+
+    def _items(self, **kw):
+        from app.ds import red_items
+        return red_items.payload(**kw)
+
+    def test_four_unavailable_causes_are_counted_apart(self):
+        rows = [
+            # unwritten：老行没有这一维
+            row("defect_fields", "ok", red=0, details={"red_metric": "violating_rows"}),
+            row("defect_fields", "fail", red=5, hours_ago=1.5, run_id=0,
+                details={"red_metric": "violating_rows"}),
+            # cur_omitted：这一轮列不出来，但知道有几项
+            row("time_alignment", "fail", red=30, details=self._items(items=None, total=30)),
+            row("time_alignment", "ok", red=0, hours_ago=1.5, run_id=0,
+                details=self._items(items=[])),
+            # dup_keys：写侧键重复
+            row("station_contract", "fail", red=2,
+                details=self._items(items=["a", "a"])),
+            row("station_contract", "fail", red=2, hours_ago=1.5, run_id=0,
+                details=self._items(items=["a", "b"])),
+            # prev_omitted：上次没写
+            row("alarm_ack", "fail", red=1, details=self._items(items=["x"])),
+            row("alarm_ack", "ok", red=0, hours_ago=1.5, run_id=0, details={}),
+        ]
+        t = board.summarize(rows, now=NOW)["totals"]
+        self.assertEqual(t["items_by_state"]["unwritten"], 1)
+        self.assertEqual(t["items_by_state"]["cur_omitted"], 1)
+        self.assertEqual(t["items_by_state"]["dup_keys"], 1)
+        self.assertEqual(t["items_by_state"]["prev_omitted"], 1)
+        # 合计仍在，且等于四因之和（页面用合计报警、用分桶分工）
+        self.assertEqual(t["items_unavailable"], 4)
+
+    def test_by_state_covers_every_state(self):
+        """新增一个状态而 totals 不认，页面就会静默少一格。"""
+        from app.ds import red_items
+        t = board.summarize([], now=NOW)["totals"]
+        self.assertEqual(set(t["items_by_state"]), set(red_items.ITEM_STATES))
+
+
 class RedItemsOnPageTest(unittest.TestCase):
     """页面那一列必须存在，且状态词与代码同集合——只加字段不上屏就是 K-19 复发。"""
 
@@ -384,6 +429,29 @@ class RedItemsOnPageTest(unittest.TestCase):
         self.assertIsNotNone(m, "页面里找不到 IT 表")
         keys = set(re.findall(r"(\w+):", m.group(1)))
         self.assertEqual(keys, set(red_items.ITEM_STATES) - {"diffed"})
+
+    # --- K-21：逐项这一维在页面上的四个漏口 ---
+
+    def test_page_splits_the_four_unavailable_causes(self):
+        """K-21a：四种「用不了」在页面上要是四个词，不是一句「列不出」。"""
+        self.assertIn("items_by_state", self.html)
+        for word in ("没写", "这轮列不出", "上次没写", "键重复"):
+            self.assertIn(word, self.html)
+
+    def test_truncated_cell_still_states_the_true_total(self):
+        """K-21b：截断只截列表，计数还在——不说规模就等于告诉人「只有 500 项」。"""
+        self.assertIn("仅列前", self.html)
+        self.assertIn("red_items_total", self.html)
+
+    def test_missing_total_is_not_shown_as_zero(self):
+        """K-21c：`total` 缺失时说「项数未记」，不许 `|| 0` 说成 0 项。"""
+        self.assertNotIn("red_items_total || 0", self.html)
+        self.assertIn("项数未记", self.html)
+
+    def test_page_reports_cleared_and_new_checks(self):
+        """K-21d：后端算了 `items_with_cleared`，页面必须说「清 N 道」。"""
+        self.assertIn("items_with_cleared", self.html)
+        self.assertIn("items_with_new", self.html)
 
 
 if __name__ == "__main__":

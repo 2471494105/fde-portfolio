@@ -548,10 +548,24 @@ def patrol_cite(items: list[dict]) -> dict:
     键名照搬 `claims._new_stats()` 的原键（`qty` / `cited_ok`），不另起名字：
     `contract.py` 里写的 `cite_qty / cite_hit` 是旧称，与真 stats 的键对不上，
     这里以真 stats 为准。
+
+    `cite_fail` 是「引用口径没过的那几条·为什么」（D-93，2026-12-12）。
+    在它之前，`item["cite_note"]` 只有写点（D-90 起就在写）、没有读点：
+    巡检 CLI 的逐条行只印 `headline`，于是「18 个数里 3 个没出处」这句人话
+    只躺在台账 JSON 里，值班的人在中控台上看到的仍是「1 条未达预期」，
+    得自己去翻库才知道该修提示词还是修库。汇总点名之后，CLI 不必自己再筛
+    一遍——它手上只有 `cite_note`，自己筛就会另造一套「什么算引用不过」。
     """
     with_cite = [i for i in items if i.get("cite")]
     qty = sum(int((i.get("cite") or {}).get("qty") or 0) for i in items)
     ok = sum(int((i.get("cite") or {}).get("cited_ok") or 0) for i in items)
+    # 判过时 `cite_reason` 返回空串（`cite_rule.explain` 的约定），所以
+    # 「非空」⇔「引用这一项没过」；又因为 `patrol_passed` 里 `_cite_passed`
+    # 是合取的一项，非空必然 ⇒ 这条是红。两条前提都写在注释里而不是靠读的人猜。
+    # 失效条件：将来若有人让 `cite_note` 也记「过了但有话说」（例如告警级别），
+    # 这里的非空判定会把过题也算进红——届时必须改成按 `i["passed"]` 过滤。
+    cite_fail = [{"id": i.get("id"), "why": i.get("cite_note")} for i in items
+                 if (i.get("cite_note") or "").strip()]
     return {
         "items": len(items),
         "with_cite": len(with_cite),
@@ -560,6 +574,10 @@ def patrol_cite(items: list[dict]) -> dict:
         # 分母为 0 时给 None，不给 0%——「没有可核的 claim」和「一条都没出处」
         # 是两件事，写成同一个数就分不开了。
         "rate": (ok / qty) if qty else None,
+        # 只收非空原因，且逐条带 id：汇总说「2 条」而不说是哪 2 条，
+        # 读的人还得回去数 item 的顺序。
+        "cite_fail": cite_fail,
+        "cite_fail_n": len(cite_fail),
     }
 
 

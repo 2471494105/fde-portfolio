@@ -1932,6 +1932,28 @@ MUTANTS = [
      'if c.get("value_max") is not None and _derive_expr(c, text):',
      'if False and c.get("value_max") is not None and _derive_expr(c, text):',
      "区间 null+单算式重新放行（上界无人核，D-68 洞回来）"),
+    # ── 未溯源口径的唯一算式（D-90 / D-93，2026-12-12）─────────────
+    # 为什么补这三条：`cite_rule` 是巡检与评测共用的**唯一**实现，可是
+    # `grep unsourced|cite_rule|allow_of` 在变异表里一个锚点都没有——
+    # 也就是说「两处共用同一份算式」这件事，没有任何东西证明它真的被判过。
+    # 三个变异体各杀一个已经写出来的错法：
+    #   ① 判定恒真  → 未溯源数整体放行（红变绿，最坏的一种）；
+    #   ② 浮点兜底删掉 → `0.29*100=28.999…` 被截成 28，「声明两成九」变成少放一条；
+    #   ③ 越界不拒收 → 旧量纲的 `20` 被静默读成 2000%（D-90 原样复发）。
+    # 三条都由 `tests/test_cite_rule.py` 里的具体断言守着（网格 / 0.29 / ValueError），
+    # 不是"源码里有这串字符"那种假守卫。
+    ("app/graph/cite_rule.py",
+     "    return int(unsourced or 0) <= allow_of(qty, declared)",
+     "    return True",
+     "未溯源口径判定恒真（引用这一项永远不红）"),
+    ("app/graph/cite_rule.py",
+     "    return int(q * rate_of(declared) + _FLOAT_EPS)",
+     "    return int(q * rate_of(declared))",
+     "未溯源允许额删掉浮点兜底（0.29 声明被截成 28 条）"),
+    ("app/graph/cite_rule.py",
+     "    if v < 0 or v > MAX_RATE:",
+     "    if False:",
+     "未溯源阈值越界不拒收（旧百分比写法 20 被读成 2000%）"),
 ]
 
 def sha(path):

@@ -977,6 +977,25 @@ def unsourced_terms(traj, cite_stats):
     }
 
 
+def bare_cases(results) -> int:
+    """「结论写了数字却一条 claim 都没有」的**用例**数，只认 `unsourced_bare`。
+
+    为什么不读 `cite_stats.bare_conclusion`（D-93，2026-12-12）：
+    同一个数在报告里有两个键——`judge()` 把 `cite_stats` 里的值取出来、
+    存成 `unsourced_bare`，判据（`cite_rule.ok`）用的就是这份；汇总再回去读
+    原始键，就是**两把取数**。原始键哪天改名，判据那边会当场炸
+    （`unsourced_terms` 读不到就记 0，`test_cite_rule` 的网格会红），
+    而这一行会静默变 0%——「结论空 claims 0/27」正是最不该假绿的那种行。
+    一个键两个取法，最后总是那个不报错的活下来。
+
+    失效条件：`judge()` 不再写 `unsourced_bare`（例如改成分层结构）时这里会全 0。
+    挡住它的是 `tests/test_cite_rule.py::BareCasesTest`：该测试只给
+    `cite_stats.bare_conclusion`、不给 `unsourced_bare`，断言这里仍然是 0——
+    谁把读点改回原始键，那条会红。
+    """
+    return sum(1 for r in results if int(r.get("unsourced_bare") or 0) > 0)
+
+
 def judge(traj, state):
     tools = state.get("tool_names", [])
     # G-7：报告落"用了哪个工具"，也落"传了什么参数"。
@@ -2549,6 +2568,10 @@ def main():
                     "steps_ok": False, "blocked": [], "misquoted": [],
                     "trace_ok": False, "fc_fail": True,
                     "cite_stats": {}, "round_ok": False, "round_detail": "",
+                    # 跑挂的条目也带这个键（D-93）：汇总那一行只认它，
+                    # 缺键与"判出 0 条"长得一样，行形状不齐就会出现
+                    # "有的轮次那行是空的、有的是 0"这种解释不了的现象。
+                    "unsourced_bare": 0,
                     "turns": len(traj.get("turns") or []),
                     "final_head": "",
                 })
@@ -2755,8 +2778,9 @@ def main():
     # 结论里写了数字、claims 却给空数组的条数。
     # 它不是"引用写错"，是"压根没有可核验的对象"——qty 会是 0，两行汇总都看不见它。
     # 必须单独一行，否则这种通过方式是隐形的。
-    bare_n = sum(1 for r in results
-                 if (r.get("cite_stats") or {}).get("bare_conclusion"))
+    # 读的是 `judge()` 落下的 `unsourced_bare`（判据用的那份），不是回头再取
+    # `cite_stats.bare_conclusion`——同一件事两把取数，改一个键就静默变 0（D-93）。
+    bare_n = bare_cases(results)
 
     # D-31：失败条目的三类归属。恒等式 `模型+用例+机器+分不清 == 失败条目总数`
     # 由单测钉住（tests/test_failure_owner_buckets.py）；这里现算，不抄常量。

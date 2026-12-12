@@ -141,6 +141,18 @@ class CriteriaHoleTest(unittest.TestCase):
                                           "derived_ok": 0, "unsourced": 0}))
         self.assertTrue(r["semantic_ok"], _codes(r))
 
+    def test_bare_conclusion_lands_in_the_report_field(self):
+        """`unsourced_bare` 必须由 `judge()` 落下（D-93）：汇总那行读的就是它。
+
+        只留 `cite_stats.bare_conclusion`、报告里没有这个键时，汇总那行会
+        静默变 0——而「结论空 claims 0/27」是最容易被当成"这轮很干净"的一行。
+        """
+        r = judge(TRAJ, state(cite_stats={"qty": 0, "cited_ok": 0,
+                                          "derived_ok": 0, "bare_conclusion": 1,
+                                          "unsourced": 0}))
+        self.assertEqual(r["unsourced_bare"], 1)
+        self.assertFalse(r["semantic_ok"], _codes(r))
+
     def test_tool_aspect_not_covered_is_red(self):
         """杀掉变异：`if sub in (faces or _ALL_ASPECTS)` 改成 `if True`。
 

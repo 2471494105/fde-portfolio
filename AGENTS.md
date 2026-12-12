@@ -1004,3 +1004,40 @@ CI 的 gates job 每轮跑一次 `--selftest`。**它只接了一类真动作（
 S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-Item` 仍在门外，那要宿主层 PDP，
 本仓没有；审计是 append 的文本，能证明发生过、不能证明没被删过；prompt 注入那一层靠出口
 字段白名单，不靠本节；CI 侧没有 `permissions.json`，走 runner env，不在本节范围内。
+
+## 二十、写进去没人读，等于没写
+
+> 2026-12-12（`D-93`）：`cite_note` 从 `D-90` 起就在台账里写，全仓**零个读点**——值班的人
+> 在 CLI 上只看到「1 条未达预期」，而台账里那句「18 个数里 3 个没出处」没人打开；
+> `unsourced_bare` 在报告里是一个键、汇总却回头读 `cite_stats.bare_conclusion`——
+> 同一件事两个取法。两处都不报错：一处没人看，一处看得见的是 0。
+
+1. **新字段必须同时给出读点，且读点只能有一个。** 加一个字段前三问：谁读它、在哪一行读、
+   读到空值时红不红。答不出就不加。（依据：eng-practices《What to look for》「A particular type of
+   complexity is **over-engineering** … or added functionality that isn't presently needed by the
+   system.」，及同页「solve the problem they know needs to be solved *now*」。）
+2. **同一事实只许一处取数。** 报告里同一个数出现两个键时，必须写明哪个是派生、读点落在哪一个；
+   两边都读就是两把尺子（同 §十四）。
+3. **`dict.get()` 不许当「没有就是 0」。** 读不到键要能区分「缺」与「0」——把缺读成 0 的那一行，
+   平时和正确的一模一样，出事那天也不报错。（依据：Prometheus `absent()`：
+   “returns an empty vector if the vector passed to it has any elements … and a 1-element vector
+   with the value 1 if the vector passed to it has no elements.”）
+4. **判过时不留噪音。** 人话只在红时出现（判过返回空串）；否则每轮十几条正常条目各带一句解释，
+   读的人第三次之后就开始跳过整列。
+5. **等价关系要写进代码注释，并且要有测试替它报错。** 「`cite_note` 非空 ⇔ 这一条红」这种话，
+   等价断掉的那天必须由测试而不是由读者发现。
+
+**具体方案（两处上屏、单一取数、三条变异体、六条反证、失效条件五条）**：Obsidian
+`90_生产骨架/00_地图与原则/官方文档对照：诊断Agent模式的一手依据与自研Know-how` 第十八节；
+仓内 `fde-diagnosis-agent/docs/20261212_182_写进去没人读等于没写.md`。本节只立规矩。
+
+**怎么发现违反**：
+① `grep` 新字段名只命中一处、且那一处是赋值左值——写了没人读；
+② 同一个数在报告与汇总里各读一个键（`grep '<原始键>'` 命中两处、其中一处在汇总）——两把取数；
+③ 汇总行写成 `sum(... if (r.get("…") or {}).get("…"))` 这种「缺就是 0」的形状——「没有」被读成 0。
+
+失效条件：① 上面三条只能抓粗形状，文档里的自然语言引用不进 `grep`；
+② 中控台至今没有巡逻页，本节只能保证「在 CLI 上看得见」，保证不了「每天有人看」；
+③ 变异体只覆盖 `cite_rule` 的三处判定点，「写了没人读」本身仍没有自动闸；
+④ 巡检若改由调度器跑（无人看 stdout），`cite_note` 与 `cite_fail` 仍在台账里，但没人被它挡住——
+那时该补的是界面，不是再写一条注释。

@@ -17,7 +17,7 @@ import unittest
 
 from app.autodiag import patrol, runner
 from app.graph import cite_rule
-from eval.run_eval import unsourced_terms
+from eval.run_eval import bare_cases, unsourced_terms
 
 
 class TestRule(unittest.TestCase):
@@ -149,6 +149,59 @@ class TestLedgerSaysWhy(unittest.TestCase):
     def test_reason_names_the_counts(self):
         it = {"cite": {"qty": 18, "unsourced": 2, "bare_conclusion": 0}}
         self.assertIn("2/18", runner.cite_reason(it))
+
+
+class PatrolCiteNamesTheReds(unittest.TestCase):
+    """汇总要点名「哪几条被引用这一项判红」，而不只是给一个比率（D-93）。"""
+
+    def test_names_case_and_reason(self):
+        items = [
+            {"id": "A", "cite": {"qty": 18, "unsourced": 0, "bare_conclusion": 0},
+             "cite_note": ""},
+            {"id": "B", "cite": {"qty": 18, "unsourced": 3, "bare_conclusion": 0},
+             "cite_note": runner.cite_reason(
+                 {"cite": {"qty": 18, "unsourced": 3, "bare_conclusion": 0}})},
+        ]
+        c = runner.patrol_cite(items)
+        self.assertEqual(c["cite_fail_n"], 1, "过了的那条不许进名单")
+        self.assertEqual([x["id"] for x in c["cite_fail"]], ["B"])
+        self.assertIn("3/18", c["cite_fail"][0]["why"])
+
+    def test_empty_when_nothing_is_red(self):
+        c = runner.patrol_cite([{"id": "A", "cite": {"qty": 1, "cited_ok": 1},
+                                 "cite_note": ""}])
+        self.assertEqual((c["cite_fail"], c["cite_fail_n"]), ([], 0))
+
+    def test_reason_pointing_at_bare_conclusion_is_named(self):
+        """`bare_conclusion` 那种红，「3/18」式的数说不出来，也必须被点名。"""
+        cite = {"qty": 0, "unsourced": 0, "bare_conclusion": 1}
+        it = {"id": "C", "cite": cite, "cite_note": runner.cite_reason({"cite": cite})}
+        self.assertNotEqual(it["cite_note"], "")
+        self.assertEqual(runner.patrol_cite([it])["cite_fail_n"], 1)
+
+
+class BareCasesTest(unittest.TestCase):
+    """汇总那行「结论空 claims」只认一个取数口（D-93）。
+
+    这条测的不是"数得出来"，是**数的哪个键**：报告里同一件事有两个键，
+    汇总若回头读 `cite_stats.bare_conclusion`，原始键哪天改名，这一行会静默
+    变 0——「结论空 claims 0/27」是最不该假绿的那种行。第二格就是拿
+    「只有原始键」的输入喂进去，必须得到 0，谁把读点改回去它就红。
+    """
+
+    def test_counts_cases_not_occurrences(self):
+        rows = [{"unsourced_bare": 3}, {"unsourced_bare": 1},
+                {"unsourced_bare": 0}, {}]
+        self.assertEqual(bare_cases(rows), 2)
+
+    def test_ignores_the_raw_cite_stats_key(self):
+        rows = [{"cite_stats": {"bare_conclusion": 2}}]
+        self.assertEqual(bare_cases(rows), 0,
+                         "只认 unsourced_bare：两把取数时，键改名的那天这行会假绿")
+
+    def test_runs_without_the_key_are_not_counted(self):
+        """跑挂的条目没有这个键（维度缺失不等于 0 条）。"""
+        self.assertEqual(bare_cases([{"verdict": "unscored"}]), 0)
 
 
 if __name__ == "__main__":

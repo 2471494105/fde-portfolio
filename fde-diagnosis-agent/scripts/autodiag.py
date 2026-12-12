@@ -140,6 +140,10 @@ def main(argv: list[str]) -> int:
         if it["error"]:
             last = it["error"].splitlines()[-1] if it["error"].splitlines() else it["error"]
             print(f"           {last}")
+        # 引用口径没过时那句人话，必须和这条红印在一起（D-93）。
+        # 只写进台账等于没写：会去翻台账的人，已经不是被这行红挡住的那个人了。
+        if it.get("cite_note"):
+            print(f"           引用：{it['cite_note']}")
     if rep.target:
         t = rep.target
         print(f"  挑中：{t.get('title')}")
@@ -158,6 +162,12 @@ def main(argv: list[str]) -> int:
                       f"合计 {pc['cited_ok']}/{pc['qty']} 条成立（{rate}）")
             else:
                 print(f"  引用：{pc.get('items', 0)} 条都没回传 quote 统计")
+            # 轮级只印「3/18 成立」时，读的人分不出这是"三条数没出处"还是
+            # "十八条全没出处、其中三条碰巧对上了"。点名（D-93）：哪几条被引用
+            # 这一项判红。比率与名单必须同屏，否则名单会被当成另一轮的账。
+            if pc.get("cite_fail_n"):
+                ids = "、".join(str(x.get("id")) for x in pc["cite_fail"])
+                print(f"  引用不过：{pc['cite_fail_n']} 条（{ids}）· 逐条原因见上")
         else:
             print(f"  引用：{o.cite or '未回传'}")
         if o.trace_id:

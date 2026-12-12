@@ -1137,6 +1137,59 @@ class ToolCallsTest(unittest.TestCase):
         # model 的红不许带 env 的提示：那会把人往工单系统上引，而该修的是提示词。
         self.assertNotIn("写调用报错", rep.result.target_title)
 
+    def test_cite_reason_reaches_the_summary_and_the_item(self):
+        """引用口径不过时，原因要**读得到**（D-93）。
+
+        `cite_note` 从 D-90 起就在写，但全仓没有读点：CLI 的逐条行只印 headline，
+        台账里那句人话没人打开——「1 条未达预期」和「3 个数没有出处」在值班台
+        上长得一样，前者会被当成模型退化去改提示词，后者才是该补 ref 的那种红。
+        这条同时钉两头：条目上留着原因，汇总点得出是哪一条（以及哪条不点名）。
+        """
+        from unittest import mock
+
+        good = {"id": "C1", "type": "硬件", "input": "CX-103 划痕率怎么样",
+                "source": "eval_case", "kind": "eval_case",
+                "expect_intent": patrol.INTENT_DIAGNOSE}
+        bad = {"id": "C2", "type": "硬件", "input": "CX-104 缺陷分布",
+               "source": "eval_case", "kind": "eval_case",
+               "expect_intent": patrol.INTENT_DIAGNOSE}
+        text = "CX-103 划痕率 7.2%，比上周高，建议复检"
+        cites = {
+            good["input"]: {"qty": 18, "cited_ok": 18, "unsourced": 0,
+                            "bare_conclusion": 0},
+            # 18 个数里 3 个既指不到字段、也没有算式：零容忍，必红。
+            bad["input"]: {"qty": 18, "cited_ok": 15, "unsourced": 3,
+                           "bare_conclusion": 0},
+        }
+
+        class _Conn:
+            def commit(self): pass
+            def rollback(self): pass
+            def close(self): pass
+
+        with mock.patch.object(runner, "_conn", lambda dsn: _Conn()), \
+                mock.patch.object(patrol, "load", lambda path: [good, bad]), \
+                mock.patch.object(patrol, "selectable", lambda pool: [good, bad]), \
+                mock.patch.object(patrol, "take",
+                                  lambda usable, limit, now: [good, bad]), \
+                mock.patch.object(sink, "write", lambda *a, **k: (None, False)):
+            rep = runner._run_patrol_locked(
+                None, dry_run=True,
+                diagnose=lambda msg: {"final_text": text, "evidence": [],
+                                      "cite_stats": cites[msg]},
+                now=datetime(2026, 12, 12, 10, 0, tzinfo=timezone.utc),
+                env_probe=lambda dsn: EnvReport(ok=True, failed=[], detail={}),
+                limit=2, prompts_path=None,
+            )
+
+        items = {i["id"]: i for i in rep.extra["patrol_items"]}
+        self.assertEqual(items["C1"]["cite_note"], "", "过了的那条不该留噪音")
+        self.assertIn("3/18", items["C2"]["cite_note"])
+        pc = rep.extra["patrol_cite"]
+        self.assertEqual(pc["cite_fail_n"], 1)
+        self.assertEqual([x["id"] for x in pc["cite_fail"]], ["C2"])
+        self.assertEqual(rep.verdict, "model", rep.note)
+
     def test_run_patrol_reports_env_count_when_mixed(self):
         """一条 env、一条 model：轮级 verdict 只能是 model，但标题要报「其中 N 条」。
 

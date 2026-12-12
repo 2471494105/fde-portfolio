@@ -587,3 +587,55 @@ distribution skew（服务分布 vs 训练分布，无 baseline 算不出来）�
 - 第 3 条靠人写，写成「暂无」也是合法填写——它能防遗忘，防不了敷衍。
 - baseline 那一层（与上一次的画像比）还没做，所以「变了」目前只能靠人眼看两个时间点的报告。
   profile 快照落地后再补进本节；落地前，「源端停更」「分布渐变」这两类没有闸。
+
+## 十七、审查分八个方向：漏掉哪一轴，那一轴的错就会留到下一轮
+
+> 2026-12-12。起因是被问「审查应该分几个方向」。回头数 K-22 那次自审（DOC-168），
+> 实际只走了四轴（功能边界 / 单位口径 / 测试会红吗 / 契约兼容），漏了设计归属、复杂度、
+> 留档、安全出口。不是没看见，是**没有清单就走成习惯的那几条**。
+> 一手依据：Google eng-practices《What to look for in a code review》把审查拆成十一项
+> （Design / Functionality / Complexity / Tests / Naming / Comments / Style / Consistency /
+> Documentation / Every Line / Context）；《The Standard of Code Review》给的判准是
+> “reviewers should favor approving a CL once it is in a state where it definitely improves
+> the overall code health of the system being worked on, even if the CL isn’t perfect.”
+> ——审查是找「会让系统变坏」的，不是找「还能更好」的。
+
+**顺序固定，因为轴之间有依赖**：
+
+```
+① 设计归属 → ⑥ 契约兼容 → ② 功能边界 → ③ 单位口径 → ④ 测试会红 → ⑤ 复杂度 → ⑦ 留档 → ⑧ 安全出口
+```
+
+设计错则后面全白改；形状不先定，②③ 没有东西可对；实测在前、问单位在后；
+先确认护栏会响，再谈能不能简化；删之前要知道哪块真在用。
+
+**每轴只问一句，答不出就写「本次不适用 + 为什么」：**
+
+| # | 问句 | 答不出会怎样（本仓实例） |
+|---|---|---|
+| ① 设计归属 | 这块该不该存在、该并进已有 check 吗、现在做对吗 | 为一个还不存在的形状加整套码表；半年后没人敢删 |
+| ⑥ 契约兼容 | 写侧形状变了，读侧知道吗？老行缺字段怎么读 | K-22 的 A-2/A-3：老行有数无桶显示裸数字、非 dict 形状让整页 500 |
+| ② 功能边界 | 它真做了它说的事吗？在我不知道的形状下呢 | 只跑单测不看页面，页面上两个单位的数并列也发现不了 |
+| ③ 单位口径 | 这个数是什么单位、分母是谁、给谁看 | A-1：`skipped`（条数）与 `not_judged`（格数）贴同一标签，页面成「没判 0（…2/…1）」 |
+| ④ 测试会红吗 | 把代码改坏，这条断言会红吗 | 页面测试只断码表键集合，贴错单位永远绿 |
+| ⑤ 复杂度 | 它比需要的更复杂吗？在解决还不存在的问题吗 | 六种「没判」码里有两个（可空列、没登记时区）其实该「认下来」而不是加码 |
+| ⑦ 留档 | 三个月后还找得到「为什么」吗 | 审查结论只写在回复里 = 没交付 |
+| ⑧ 安全出口 | 谁能读到 / 写到不该碰的东西（只读 DSN、出口白名单、`--no-record`） | 夹具跑真判据落了痕，读侧把探针当客户结论 |
+
+依据原文（抄在这里，免得再去翻）：
+- ③：k8s API conventions §Units——“Units must either be explicit in the field name
+  (e.g., `timeoutSeconds`), or must be specified as part of the value.”
+- ⑥：同文 Condition 段——“the absence of a condition `status` should be interpreted
+  the same as `Unknown`.”
+- ④：“Will the tests actually fail when the code is broken?” + “Tests do not test
+  themselves, and we rarely write tests for our tests—a human must ensure that tests are valid.”
+- ⑤：“Encourage developers to solve the problem they know needs to be solved *now*, not
+  the problem that the developer speculates *might* need to be solved in the future.”
+- ⑦：SWE Book ch09——“The description is the historical record for this change.”
+- Every Line 的例外段：审不了全部就点名「我审了哪几块」，尤其 privacy / security / concurrency。
+
+**怎么发现违反**：审查结论落 DOC 时，八轴各占一行，写「走了 / 不适用（理由）」；
+`grep` 上一份审查文档里出现过几个轴号——少于 8 就要解释。没有这条，缺轴永远看不出来。
+
+失效条件：①⑧ 与第十一节（prompt）不是同一件事，走过 ⑧ 不等于审过 prompt；
+八轴是检查表不是评分表，走完不等于通过，判准仍是 Google 那句「improves code health」。

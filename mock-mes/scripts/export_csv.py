@@ -19,10 +19,11 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-DSN = os.environ.get(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+# 口令不在代码里（B-4 后续）：见 mock-mes/dsn.py
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+DSN = _dsn.dsn("ro")
 
 DEFAULTS = {
     "biz_defect_record": [

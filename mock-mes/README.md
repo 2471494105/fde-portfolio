@@ -7,14 +7,23 @@
 `fde_sandbox` 里我们自己说了算，权限松、能随便改。客户现场不是：只读账号、结构在对方手里、
 改字段不通知。这些差异只有换一台库才演得出来。
 
-## 四个账号的分工
+## 五个账号的分工
 
 | 角色 | 能做什么 | 演谁 |
 |---|---|---|
 | `postgres` | DDL + DML | 客户 DBA |
 | `qms_app` | 只 DML；`CREATE` 必须被拒；只能写审计、读不了审计 | 客户业务系统 |
-| `ro_reader` | 只 `SELECT`，只在 `public` | 开给我们的只读账号 |
+| `ro_reader` | 只 `SELECT`，只在 `public`；连接带 `default_transaction_read_only=on` | 开给我们的只读账号 |
 | `auditor` | 只看 `aud` schema | 审计员 |
+| `gate_caller` | 只被授予 `gov.read_guarded` 的 `EXECUTE` | 敲阀门的门口账号（演「拒绝也留痕」） |
+
+**口令不在代码里**：每个角色一条 DSN，按「环境变量 → `data/raw_secrets/dsn.json`
+（已 gitignore）→ 不带口令的兜底」取，见 `dsn.py`。少了就停，不会拿默认口令顶上。
+
+**为什么阀门不给 `ro_reader` 敲**：这条函数在拒绝时要往 `aud.audit_log` 写一条，
+而 `ro_reader` 的连接是只读事务——事务只读挡的是事务，`SECURITY DEFINER` 换的是权限、
+换不掉这个属性，所以「只读账号」和「拒绝留痕」在同一个事务里不可能同时成立。
+拆一个只拿 `EXECUTE` 的账号，两种保证各自保住。详见 `sql/010_audit.sql` 第 6 节。
 
 ## 三条取数路（同一份数据，三种信号强度）
 

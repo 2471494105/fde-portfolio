@@ -26,10 +26,11 @@ LABELS = {
     "biz_defect_record": "缺陷记录",
     "biz_work_order": "维修工单",
 }
-DEFAULT_DSN = os.environ.get(
-    "FDE_CLIENT_DSN",
-    "postgresql://qms_app:qmsapp2026pw@localhost:5432/fde_client",
-)
+# 口令不在代码里（B-4 后续）：见 mock-mes/dsn.py
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+DEFAULT_DSN = _dsn.dsn("qms")
 
 SQL = """
 select column_name, ordinal, data_type, is_nullable, is_key,

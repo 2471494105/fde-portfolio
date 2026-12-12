@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
 
-DSN = os.environ.get(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+# 口令不在代码里（B-4 后续）：见 mock-mes/dsn.py
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+DSN = _dsn.dsn("ro")
 
 READ_SQL = "select rec_id, captured_at, equip_no, defect_name, conf_pct, lot_no, judge from biz_defect_record order by rec_id limit 3"
 DENY_SQL = "select count(*) from gov.field_registry"

@@ -28,10 +28,15 @@ from pathlib import Path
 import httpx
 import psycopg
 
+# 口令不在代码里（B-4 后续）：超级用户那条也从 dsn.py 来，别写默认密码
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]  # mock-mes
 FDE = ROOT.parent / "fde-diagnosis-agent"
 BASE = "http://127.0.0.1:8021"
-ADMIN_DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+ADMIN_DSN = _dsn.admin_dsn(db="fde_client")
 ACTIONS_DIR = FDE / "out" / "actions"
 
 
@@ -122,8 +127,15 @@ def main() -> int:
     # D6 读面没变
     app_src = (ROOT / "api" / "app.py").read_text(encoding="utf-8")
     demo_src = (ROOT / "api" / "demo.py").read_text(encoding="utf-8")
-    check("ro_reader:roreader2026pw" in app_src,
-          "D6a 8021 的读面仍是 ro_reader", "FDE_CLIENT_RO_DSN 默认值")
+    # 断言改的是「读面还是只读角色」，不是「源码里还有口令」（2026-12-12，B-4 后续）。
+    # 旧写法 `"ro_reader:<口令>" in app_src` 把「明文口令」写成了验收条件——那样一来
+    # 任何一次口令清理都会让这条自检变红，等于闸在保护漏洞。
+    # 现在查两件事：① 读面走 dsn("ro")；② 源码里不再出现带口令的连接串。
+    check('_dsn.dsn("ro")' in app_src,
+          "D6a 8021 的读面仍是 ro_reader", "api/app.py 走 mock-mes/dsn.py")
+    leaks = re.findall(r"[a-z]+://[^\s:/]+:[^\s/@]+@", app_src)
+    check(not leaks,
+          "D6c app.py 里没有带口令的连接串", "口令只从 env / data/raw_secrets/dsn.json 来")
     writes = re.findall(r"\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", demo_src.upper())
     check(not writes, "D6b demo.py 里没有任何写 SQL（动库的是被 spawn 的脚本）",
           f"命中 {writes}")

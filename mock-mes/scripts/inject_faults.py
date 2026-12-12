@@ -19,12 +19,17 @@ from pathlib import Path
 
 import psycopg
 
+# 口令不在代码里（B-4 后续）：超级用户那条也从 dsn.py 来，别写默认密码
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+
 HERE = Path(__file__).resolve().parents[1]
 AGENT = HERE.parent / "fde-diagnosis-agent"
 
 DSN = os.environ.get(
     "FDE_CLIENT_ADMIN_DSN",
-    "postgresql://postgres:postgres@localhost:5432/fde_client",
+    _dsn.admin_dsn(db="fde_client"),
 )
 CLIENT = "client_mes"
 

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -26,10 +27,11 @@ except ImportError:  # 直接 python api/app.py 的旧用法
     import obs  # type: ignore
     import problems  # type: ignore
 
-DSN = os.environ.get(
-    "FDE_CLIENT_RO_DSN",
-    "postgresql://ro_reader:roreader2026pw@localhost:5432/fde_client",
-)
+# 口令不在代码里（2026-12-12，B-4 后续）：env → data/raw_secrets/dsn.json → 无口令兜底。
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+DSN = _dsn.dsn("ro")
 
 # 集合名 -> (表名, 排序键, 可搜索列)
 TABLES = {

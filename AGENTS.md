@@ -702,10 +702,14 @@ k8s api-conventions）的原文位置与「十一项 → 八轴」的逐条取�
    （依据：Claude Code 子代理在 `plan` 下即便自设 `acceptEdits` 仍跑 plan，且 `bypassPermissions` 不继承。）
 5. **拒绝也要留痕，且能回指策略版本。** 「谁、何时、依据哪一版策略、做了什么 / 被拒了什么」四件齐；
    只有允许的记录，等于没法证明拒绝发生过。
-6. **要判一个动作，跑那一条，不要用记忆判**：
-   `python -X utf8 scripts/check_permissions.py --action fs.delete`
-   → `0` 允许 / `2` 需人确认 / `1` 拒绝 / `3` 判不了。**`3` 与 `1` 同样处置**——
-   判不了就当拒绝，不许读成「大概可以」。读数在 `ops/permissions.json`，`source` 只收 `human` / `host`。
+6. **要判一个动作就跑那一条；要动手就走那一个入口——都不许用记忆判**。
+   判定：`python -X utf8 scripts/check_permissions.py --action fs.delete`
+   （`0` 允许 / `2` 需人确认 / `1` 拒绝 / `3` 判不了；**`3` 与 `1` 同样处置**——判不了就当拒绝）。
+   动手：`python -X utf8 scripts/act.py --action fs.delete --target out/x.json [--apply]`，
+   它是破坏性动作的唯一入口——先问读数、再动手、每笔都写审计行。退出码
+   `0` 做了 / `1` 拒 / `2` 待人确认（令牌只从 `env FDE_CONFIRM` 来，不从参数、不从策略文件）/
+   `3` 判不了 / `4` 判定通过但本入口**未接入**该动作的代跑（只判不跑，别读成做完了）。
+   读数在 `ops/permissions.json`，`source` 只收 `human` / `host`。
 
 **具体方案、五条一手依据与三步慢改（S1→S3）**：Obsidian
 `90_生产骨架/33_D_控制与编排/授权体系：没有 PDP 的 agent 只有自我约束`。
@@ -715,12 +719,19 @@ k8s api-conventions）的原文位置与「十一项 → 八轴」的逐条取�
 **S2 已落地（2026-12-12）**：`ops/permissions.json` 是读数，`scripts/check_permissions.py` 是判定
 （四态 `deny → ask → allow → 按 mode 默认`，`unknown` 与 `deny` 同处置），`tests/test_permissions_gate.py`
 21 条守着它，`prove_gates.py` 三条变异证明它会红，CI 的 gates job 每轮跑一次。
-**S3 仍未落地**：还没有任何执行路径在删除 / 推送前真的问这份读数——**判据存在，不等于拦截存在**。
-台账 §三十八 记着这批的四件事、一个真踩到的正则 bug（第一版抓不住最朴素的 `MODE = …` 写法）、
-以及 `MAX_AGE_DAYS = 30` 这个**没有一手依据**、已标 TODO 的阈值。
+**S3 已落地（2026-12-12，限定范围）**：`scripts/act.py` 是破坏性动作的唯一入口，先问读数再动手，
+每笔（含被拒的）写一行审计到 `data/audit/act_log.jsonl`（本机 append，不入库）；
+`tests/test_act_gate.py` 16 条守着它，`prove_gates.py` 的 `act_judge_bypassed` 证明它会红，
+CI 的 gates job 每轮跑一次 `--selftest`。**它只接了一类真动作（`fs.delete`）**；
+`git.push` / `perm.escalate` / `db.write` / `db.ddl` 判完退 `4`，不假装能代跑。
+台账 §三十八 / §三十九 记着两批的四件事、两个真踩到的 bug（正则抓不住最朴素的 `MODE = …` 写法；
+变异体先改中说明文字、代码原样），以及 `MAX_AGE_DAYS = 30` 这个**没有一手依据**、已标 TODO 的阈值。
 
 **怎么发现违反**：① 问「这条结论来自哪一次读数」，答不出具体来源即为违反；
 ② `grep -rn "full_access\|bypass" --include=*.py` 出现写死的权限常量即为违反（S2 后由 CI 兜住）；
-③ 破坏性动作前没有读取策略文件即为违反（S3 后由 entrypoint 兜住）。
-失效条件：第 1 条管的是「我怎么说」，管不到「模型是否倾向于守规矩」；prompt 注入那一层靠出口
+③ 破坏性动作没走 `scripts/act.py`，或审计文件里查不到那一笔，即为违反（S3 后由 entrypoint 兜住）；
+   ④ 入口被告知了「这次用哪档」——比如有人给它加个 `--mode`——即为违反，那是把 PDP 交回被约束者。
+失效条件：第 1 条管的是「我怎么说」，管不到「模型是否倾向于守规矩」；
+S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-Item` 仍在门外，那要宿主层 PDP，
+本仓没有；审计是 append 的文本，能证明发生过、不能证明没被删过；prompt 注入那一层靠出口
 字段白名单，不靠本节；CI 侧没有 `permissions.json`，走 runner env，不在本节范围内。

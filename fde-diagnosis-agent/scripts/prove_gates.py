@@ -497,6 +497,20 @@ def mut_permissions_self_report(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/app/meta.py"]
 
 
+def mut_act_judge_bypassed(root: Path) -> list[str]:
+    """把 act.py 的「deny/unknown 直接返回」整段短路掉：入口变成只看后面在不在 WIRED。
+
+    这是 S3 最要命的失效形状——闸还在、自检还在跑，但判完不拦。必须红在
+    `--selftest` 的「deny 既不执行也不删」那一行上。控制组要绿。
+    """
+    p = root / "fde-diagnosis-agent" / "scripts" / "act.py"
+    # 锚行首四空格：act.py 顶部的说明文字里提到过这一行，裸写法会先改中说明、
+    # 代码原样，变异静默失效（本轮第一次跑就是这样：控制组和变异组都绿）。
+    _mutate_text(p, r'\n    if d\.effect in \("deny", "unknown"\):',
+                 '\n    if False:  # 变异：拒绝分支被短路', "act.py 的拒绝分支短路")
+    return ["fde-diagnosis-agent/scripts/act.py"]
+
+
 # ---- 表 -------------------------------------------------------------------
 # gate    闸脚本（相对仓库根）
 # args    跑它的参数
@@ -782,6 +796,16 @@ TABLE = [
         "stdout": "自述型权限常量",
         "why": "代码里写一行带引号的权限常量：这次事故的原始形状，闸必须扫得到",
     },
+    {
+        "name": "act_judge_bypassed",
+        # S3 的闸：入口先问读数、再动手。这条变异把「问完就返回」短路成
+        # 「问完照样往下走」，验的是**拦**而不是**判**。
+        "gate": "fde-diagnosis-agent/scripts/act.py",
+        "args": ["--selftest"],
+        "touch": "mut_act_judge_bypassed",
+        "stdout": "[selftest] FAIL",
+        "why": "拒绝分支被短路：入口还在跑、还在打印，但已经不再拦任何东西",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -871,6 +895,7 @@ _MUTATORS = {
     "mut_permissions_drop_deny": mut_permissions_drop_deny,
     "mut_permissions_bad_mode": mut_permissions_bad_mode,
     "mut_permissions_self_report": mut_permissions_self_report,
+    "mut_act_judge_bypassed": mut_act_judge_bypassed,
     "mut_summary_drops_injection": mut_summary_drops_injection,
     "mut_readme_unit_tests": mut_readme_unit_tests,
     "mut_coverage_short_reason": mut_coverage_short_reason,

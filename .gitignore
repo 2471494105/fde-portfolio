@@ -163,3 +163,8 @@ fde-diagnosis-agent/.coverage
 fde-diagnosis-agent/htmlcov/
 # 盲投的答案与还原状态：属于一次运行的现场，不入库
 fde-diagnosis-agent/.blind/
+
+# 破坏性动作的审计留痕：本机 append-only，不入库（2026-12-12，S3）。
+# 理由同 eval/history.jsonl：每跑一次就多一行，入库会让工作区每跑一次就脏一次。
+# 它证明「某次动作为什么被放行/被拒」，按 ts 到本机取；CI 上的自检写临时目录。
+fde-diagnosis-agent/data/audit/

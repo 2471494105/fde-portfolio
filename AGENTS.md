@@ -95,6 +95,9 @@ cd ..
 - 只 `git add` 本轮动过的文件，别把 `data/sandbox/from_csv/` 里的临时脏文件带上去。
 - 提交信息先写临时文件，再 `git commit -F`。
 - 已发布的 tag 不改写。
+- `fde-diagnosis-agent/eval/data_health.json` 与 `eval/facts_ledger.json` 是**巡检产物 + 跨轮基线**，不是测试垃圾：单测不写它们（2026-12-12 实测：全量 1916 条前后 `Get-FileHash` 一致），只有 `scripts/data_health.py` 会写（`data_health.json` 每轮覆盖、`facts_ledger.json` 只增不减、滚动 90 条）。
+  - 提交时按**一次真实巡检**提交，信息里写巡检时刻与增量（例：「巡检产物入库：2026-12-12 12:00:33，facts_ledger +1」）。
+  - 不想留就明确 `git checkout --` 丢掉，并在当日文档写一句「丢弃了 xx 点的巡检产物」——**不许因为「工作区看起来脏」就把基线当噪音静默丢掉**（丢了之后 `facts_drift` 的跨轮比较就断一代）。
 
 ## 八、禁语
 

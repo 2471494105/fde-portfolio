@@ -1197,7 +1197,8 @@ def main_source_values(argv: list) -> int:
         # 因为「这次没跟过去比」和「比过且没变化」在输出里必须长得不一样。
         base = r["profile"]["baseline"]
         if base["used"]:
-            print(f"        基线 上一次画像 {base['run_at']:%Y-%m-%d %H:%M}")
+            # run_at 是 ISO 串（见 `value_domain._iso`）：按字符取到分钟，不再用 %Y-%m-%d 格式符。
+            print(f"        基线 上一次画像 {str(base.get('run_at') or '')[:16]}")
         elif not use_profile:
             why = "--source 探头文件不是同一条语料" if source else "--no-profile 关了（既没读历史也没落库）"
             print(f"        基线 未使用（{why}）——本轮只有绝对判据，漂移判据空转")

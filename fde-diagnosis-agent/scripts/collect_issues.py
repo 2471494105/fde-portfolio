@@ -100,8 +100,18 @@ def from_contract(payload: dict) -> dict:
 
 
 def from_values(payload: dict) -> dict:
-    """值域判据 → 台账行。只数「越界」和「必填却空」，`note` 级不计入。"""
+    """值域判据 → 台账行。只数「越界」和「必填却空」，`note` 级不计入 red/yellow。
+
+    但 `note` 级**不能再丢掉**（2026-12-12）：`check_format` 对「库里带时区、登记没写 %z」
+    报的是 note——那是「这条判据看不见时区」，不是「数据违规」。它不该升黄（Soda 的
+    warn/fail 两档都由**指标值**触发：warn 是越过软阈、fail 是越过硬阈；「我没盯这一项」
+    不属于任何一档，Soda 用 error 表示判据自己跑不成，也不叫 warn），但更不该消失：
+    丢掉之后页面只剩「红 2 件」，读的人以为值域该看的都看了。所以留 `notes` 与 `coverage`。
+    """
     ids: list[str] = []
+    notes: list[str] = []
+    thin: list[dict] = []      # 判了但没判全的格子（checked != considered）
+    base: dict | None = None   # 这一次有没有「过去的自己」
     counts = {"red": 0, "yellow": 0, "breaking": 0}
     for t in payload.get("tables") or []:
         table = t.get("table") or t.get("name") or "?"
@@ -111,9 +121,23 @@ def from_values(payload: dict) -> dict:
                 counts["red" if sev == "red" else "breaking"] += 1
             elif sev == "yellow":
                 counts["yellow"] += 1
+            elif sev == "note":
+                notes.append(f"{table}:{f.get('column')}:{f.get('check')}")
+                continue
             else:
                 continue
             ids.append(f"{table}:{f.get('column')}")
+        for c in t.get("coverage") or []:
+            if c.get("checked") != c.get("considered"):
+                thin.append({"table": table, "column": c.get("column"),
+                             "check": c.get("check"), "checked": c.get("checked"),
+                             "considered": c.get("considered"),
+                             "skipped": c.get("skipped") or {}})
+        b = (t.get("profile") or {}).get("baseline")
+        if b and b.get("used"):
+            base = {"used": True, "run_at": str(b.get("run_at") or "")}
+        elif b and base is None:
+            base = {"used": False, "reason": b.get("reason")}
     red = counts["red"] + counts["breaking"]
     yellow = counts["yellow"]
     status = "fail" if red else ("warn" if yellow else "ok")
@@ -128,6 +152,11 @@ def from_values(payload: dict) -> dict:
             "breaking": counts["breaking"],
             "yellow": yellow,
             "tables": len(payload.get("tables") or []),
+            # 判据看不见的那部分：note 级留痕 + 逐格分母（只收没判全的）。
+            # 页面/告警要能回答「这一格判了几个值、几个跳过了」，而不是只看红几件。
+            "notes": sorted(set(notes)),
+            "coverage": thin,
+            "baseline": base,
         },
     }
 

@@ -127,6 +127,16 @@ def _finding(col, check, severity, message, samples=None) -> dict:
             "message": message, "samples": samples or []}
 
 
+def _iso(v):
+    """返回值里的时间一律成串：`analyze` 的返回体是喂给 `--json` 的契约。
+
+    `datetime` 留在里面，`json.dumps` 会到**导出那一步**才抛 TypeError——判据已经跑完、
+    结论却写不出来，外层记成 exit=2「判据自己出错」。2026-12-12 真跑暴露过一次：
+    `baseline.run_at` 是 datetime，`--json=` 导出直接崩。
+    """
+    return v.isoformat(sep=" ") if isinstance(v, datetime) else v
+
+
 def _median(nums: list) -> float:
     xs = sorted(nums)
     n = len(xs)
@@ -676,8 +686,11 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         "coverage": coverage,
         "profile": {"schema_hash": cur_hash, "rows": snap["_rows"],
                     "snapshot": snap,
+                    # `run_at` 归一成 ISO 字符串：这个 dict 是要被 `--json` 写出去的契约，
+                    # 留一个 datetime 在里面，`json.dumps` 会在**导出时才**炸（判据本身已经跑完，
+                    # 结论却写不出来 → exit=2「判据自己出错」）。2026-12-12 真跑暴露过一次。
                     "baseline": {"used": bool(prev_cols), "reason": base_reason or "ok",
-                                 "run_at": (prev or {}).get("run_at")}},
+                                 "run_at": _iso((prev or {}).get("run_at"))}},
         "status": {3: "breaking", 1: "red", 0: "ok" if not findings else "warn"}[exit_code],
         "exit": exit_code,
     }

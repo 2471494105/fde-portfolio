@@ -536,6 +536,31 @@ or other columns with unique identifiers」；`include_unexpected_rows` 返回 E
 页面词表必须等于同一集合（`test_page_status_words_cover_code_states`）——两处各守一半，
 只改一处另一处会红。
 
+**第五点（2026-12-12 补，K-22）：状态词必须带「原因码」，码与话分两列；字段名对不上内容的，一律先改名再说显示。**
+「没判 3」这三个字底下藏着六种病：`empty_run`（判据空转）/ `no_baseline`（没有过去）/ 
+`baseline_broken`（历史断代）/ `temporal_unregistered`（没登记事件列）/ `column_nullable`（列可空，该认下来）/
+`tz_unstated`（时区没登记）。前四种该动代码或登记册，后两种该认下来不动——合成一个数，读者唯一能做的动作是「去查」。
+所以：① `reason=not_judged` 必须带 `why`，且码必须在 `WHY_CODES` 里，漏码在 `_finding` 直接抛；
+② `reason=violation` 不许带码——码只属于「没判」，不许兼职标注违约类型（那是另一维）；
+③ 码是**类别**不是句子：人话留在 `notes` / `message`，页面把码翻成中文词再配「谁该动 / 等几轮」。
+
+依据：k8s API conventions（Condition）——“Use of the `Reason` field is required.”、“This field may not be empty.”；
+`Reason` 是 “the category of cause”，且 “intended to be used … **in summarizing occurrences of causes**”——
+正因为要按类别汇总计数，才必须能分桶；`Message` 才是人可读的句子，两者不许互相兼职；
+“the absence of a condition `status` should be interpreted the same as `Unknown`”——缺码只能记「原因未记」，不许默认成没事。
+
+怎么发现违反：`grep "len(set(notes))" scripts/collect_issues.py` 是否还命中（那行把留痕算进了没判）；
+`select jsonb_typeof(details->'not_judged') from gov_check_run` 必须是 `number`；
+页面显示的没判数必须等于 `details.not_judged`；`not_judged_by_why` 各桶之和必须等于 `not_judged`。
+闸：`test_value_domain.py::TestWhyInvariants`（4 条）+ 出口码 1 条、`test_collect_issues.py` 3 条、
+`test_board.py::NotJudgedByWhyTest` 7 条 + 页面码表键集合 1 条。
+
+失效条件：① 绕过 `_finding` 直接拼 dict 的地方能漏过不变量，只有按出口枚举的那条用例兜着；
+② 新增码不改前端 `NW`，页面会把原始码原样吐出来（闸会红）；
+③ 码若改成按「人该做的动作」合并（`no_baseline` + `baseline_broken` → 「等基线」），计数口径与 `unrecorded` 语义要一起改。
+**类型契约也是这一条的一部分**：`board._count` 曾只认 `list`，而写侧写的是 int，真库 3 在页面显示 0——
+「两份副本各自自洽、合起来错」是最难发现的一种，凡跨层传计数，读侧必须显式声明认哪几种形状。
+
 **一句话版本：不看分母的绿，不算绿；没有过去的自己，「变了」也不算判过。**
 
 **数据面改动前的必读**（笔记库 `90_生产骨架/34_E_数据面/`）：

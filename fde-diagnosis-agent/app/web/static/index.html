@@ -897,8 +897,19 @@ async function loadDataHealth(){
   /* 新 / 清两个方向都要说：后端 `items_with_cleared` 算了却没人显示，就是第七件事复发（K-21d）。 */
   const chg = (t.items_with_new ? '新 ' + t.items_with_new + ' 道' : '')
             + (t.items_with_cleared ? (t.items_with_new ? ' / ' : '') + '清 ' + t.items_with_cleared + ' 道' : '');
+  /* 没判的原因码（K-22）：一张表里「没登记事件列」和「列可空」是两种病，
+     修复动作一个是补登记册、一个是接受它。码→中文写死在这里，`NW` 的键集合
+     必须等于 `value_domain.WHY_CODES`（少一个就会显示成生码，闸在 tests）。 */
+  const NW = {empty_run: '空转', no_baseline: '无基线', baseline_broken: '基线断代',
+              temporal_unregistered: '没登记事件列', column_nullable: '列可空',
+              tz_unstated: '时区没登记', unrecorded: '原因未记'};
   hint.textContent = t.checks + ' 条 · 拒跑 ' + (bs.fail || 0) + ' · 没跑成 ' + (bs.error || 0)
     + ' · 有黄 ' + (bs.warn || 0) + ' · 没判 ' + (bs.skipped || 0)
+    + (function () {
+        /* 没判的格子按原因码分开报（K-22）：合计只说明「有多少」，原因才说明「找谁」。 */
+        const w = t.not_judged_by_why || {}, ks = Object.keys(w);
+        return ks.length ? '（' + ks.map(k => (NW[k] || k) + ' ' + w[k]).join(' / ') + '）' : '';
+      })()
     + ' · 未跑过 ' + t.missing + ' · 静默 ' + t.stale
     + ' · 新红 ' + (t.new_red || 0) + ' / 持续 ' + (t.persisting_red || 0)
     + ' / 已清 ' + (t.cleared_red || 0)
@@ -922,7 +933,11 @@ async function loadDataHealth(){
       ? c.violations + ' 件' + (c.yellow ? '（红 ' + c.red + '/黄 ' + c.yellow + '）' : '')
       : (c.red ? c.red + ' ' + (RC[c.red_metric] || c.red_metric || '（本级口径）') : '—');
     const judged = c.considered ? c.judged + '/' + c.considered : '—';
-    const nj = (c.not_judged ? String(c.not_judged) : '—')
+    /* 原因码 → 中文用上面那个 `NW`（与 hint 同一份，别在循环里再写一遍）。 */
+    const whyTxt = Object.keys(c.not_judged_by_why || {}).length
+      ? '：' + Object.keys(c.not_judged_by_why).map(k => (NW[k] || k) + ' ' + c.not_judged_by_why[k]).join(' / ')
+      : '';
+    const nj = (c.not_judged ? String(c.not_judged) + whyTxt : '—')
       + (c.notes ? ' · 说明 ' + c.notes : '');
     const AT = {new: '新红', persisting: '持续', cleared: '已清', none: '—',
                 no_history: '无历史', unknown: '无法判定'};

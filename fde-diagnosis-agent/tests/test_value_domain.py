@@ -456,9 +456,13 @@ class TestFormatJudgesTypeNotRendering(unittest.TestCase):
 
 def _f(sev, reason=None):
     """造一条 finding。`reason=None` 走 `_finding` 的默认（violation）——
-    测试里要能同时覆盖「字段存在」和「老 payload 缺字段」两种形状。"""
+    测试里要能同时覆盖「字段存在」和「老 payload 缺字段」两种形状。
+    `not_judged` 现在必须带原因码（K-22），这里统一给 `EMPTY_RUN`，
+    码本身的行为另有专门用例。"""
     if reason is None:
         return vd._finding("c", "k", sev, "m")
+    if reason == vd.NOT_JUDGED:
+        return vd._finding("c", "k", sev, "m", reason=reason, why=vd.EMPTY_RUN)
     return vd._finding("c", "k", sev, "m", reason=reason)
 
 
@@ -560,13 +564,59 @@ class TestFindingReason(unittest.TestCase):
 
     def test_not_judged_sites_are_the_five_named_ones(self):
         """登记「哪些调用点标了 not_judged」——新增注释级别的地方要显式改这张表，
-        否则「它算不算违约」会随作者心情漂移。"""
+        否则「它算不算违约」会随作者心情漂移。
+
+        K-22 起连原因码一起登记：调用点 `(列, 判据)` 与码集合一起钉住，
+        新增一处却忘了给码，`_finding` 会抛错，但「给了码却给错」只有这张表能挡。"""
         got = set()
         for table in ("devices", "defect_logs"):
             for f in vd.analyze("client_a", table)["findings"]:
                 if f["reason"] == vd.NOT_JUDGED:
-                    got.add((f["column"] if f["column"] != "(表)" else "(表)", f["check"]))
+                    got.add((f["column"], f["check"]))
         self.assertEqual(got, {("(表)", "drift"), ("(表)", "stale"), ("equip_no", "empty")})
+
+    def test_every_not_judged_finding_carries_a_registered_code(self):
+        """每个码都要在真样本里出现过，或至少在 `WHY_CODES` 里登记——
+        反向：真样本出现的码必须 ⊂ `WHY_CODES`。"""
+        codes = set()
+        for table in ("devices", "defect_logs"):
+            for f in vd.analyze("client_a", table)["findings"]:
+                if f["reason"] == vd.NOT_JUDGED:
+                    self.assertIn(f.get("why"), vd.WHY_CODES, f)
+                    codes.add(f["why"])
+        self.assertTrue(codes, "真样本一条 not_judged 都没有，这条等于没跑")
+        self.assertLessEqual(codes, set(vd.WHY_CODES))
+
+
+class TestWhyInvariants(unittest.TestCase):
+    """K-22：原因码是必填的，而且只在「没判」这一侧存在。
+
+    依据：k8s API conventions 对 Condition 的 `Reason` ——
+    "Use of the `Reason` field is required."、"may not be empty"、
+    "a one-word, CamelCase representation of the category of cause"、
+    "intended to be used in concise output … and in summarizing occurrences of causes"。
+    """
+
+    def test_not_judged_without_code_raises(self):
+        with self.assertRaises(ValueError) as cm:
+            vd._finding("c", "k", vd.YELLOW, "m", reason=vd.NOT_JUDGED)
+        self.assertIn("原因码", str(cm.exception))
+
+    def test_unknown_code_raises(self):
+        with self.assertRaises(ValueError) as cm:
+            vd._finding("c", "k", vd.YELLOW, "m", reason=vd.NOT_JUDGED, why="whatever")
+        self.assertIn("whatever", str(cm.exception))
+
+    def test_violation_cannot_carry_a_code(self):
+        """"为什么没判"对一次真违约没有答案；要描述就写 message。"""
+        with self.assertRaises(ValueError):
+            vd._finding("c", "k", vd.YELLOW, "m", why=vd.EMPTY_RUN)
+
+    def test_codes_are_unique_and_lowercase(self):
+        self.assertEqual(len(set(vd.WHY_CODES)), len(vd.WHY_CODES))
+        for c in vd.WHY_CODES:
+            self.assertEqual(c, c.lower(), c)
+            self.assertNotIn("/", c, "码不许做层级（会让聚合退化成 grep）")
 
 
 if __name__ == "__main__":

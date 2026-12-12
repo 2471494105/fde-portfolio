@@ -406,6 +406,61 @@ class ItemsStateSplitTest(unittest.TestCase):
         self.assertEqual(set(t["items_by_state"]), set(red_items.ITEM_STATES))
 
 
+class NotJudgedByWhyTest(unittest.TestCase):
+    """K-22：没判的格子要按原因码分桶——「没登记事件列」和「列可空」不是同一种病。"""
+
+    def test_check_view_passes_the_bucket_through(self):
+        r = row("source_values", "skipped",
+                details={"not_judged": 3,
+                         "not_judged_by_why": {"temporal_unregistered": 2, "column_nullable": 1}})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged_by_why"],
+                         {"temporal_unregistered": 2, "column_nullable": 1})
+
+    def test_old_row_without_the_field_is_an_empty_dict_not_a_zero(self):
+        """老行没这一维：给空 dict，页面据此显示「没有原因可比」，不许编一个 0。"""
+        r = row("source_values", "skipped", details={"not_judged": 2})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged_by_why"], {})
+
+    def test_totals_add_up_across_checks(self):
+        """跨判据相加成立：单位都是「格子」——与 `violations` 那条相反。"""
+        rows = [row("source_values", "skipped",
+                    details={"not_judged": 2,
+                             "not_judged_by_why": {"temporal_unregistered": 2}}),
+                row("data_health", "skipped",
+                    details={"not_judged": 1, "not_judged_by_why": {"column_nullable": 1}})]
+        t = board.summarize(rows, now=NOW)["totals"]
+        self.assertEqual(t["not_judged"], 3)
+        self.assertEqual(t["not_judged_by_why"],
+                         {"temporal_unregistered": 2, "column_nullable": 1})
+
+    def test_missing_row_carries_an_empty_bucket(self):
+        c = board.summarize([], expected={"never_ran"}, now=NOW)["checks"][0]
+        self.assertEqual(c["not_judged_by_why"], {})
+
+    def test_integer_count_is_not_read_as_zero(self):
+        """K-22 实测的那个假绿：写侧写 int，读侧只认 list，页面恒 0。
+
+        真库当时的形状就是这样一行：`{"not_judged": 3, "not_judged_by_why": {...}}`。
+        """
+        r = row("source_values", "skipped",
+                details={"not_judged": 3,
+                         "not_judged_by_why": {"temporal_unregistered": 2, "column_nullable": 1}})
+        v = board.check_view(r, now=NOW)
+        self.assertEqual(v["not_judged"], 3)
+        self.assertEqual(board.summarize([r], now=NOW)["totals"]["not_judged"], 3)
+
+    def test_count_shapes(self):
+        """四种写法各认一次；`bool` 不许被当成 1。"""
+        self.assertEqual(board._count(3), 3)
+        self.assertEqual(board._count(["a", "b"]), 2)
+        self.assertEqual(board._count({"k": 1}), 1)
+        self.assertEqual(board._count(True), 0)
+        self.assertEqual(board._count(None), 0)
+        self.assertEqual(board._count("3"), 0)   # 字符串不猜：它不是计数
+
+
 class RedItemsOnPageTest(unittest.TestCase):
     """页面那一列必须存在，且状态词与代码同集合——只加字段不上屏就是 K-19 复发。"""
 
@@ -452,6 +507,19 @@ class RedItemsOnPageTest(unittest.TestCase):
         """K-21d：后端算了 `items_with_cleared`，页面必须说「清 N 道」。"""
         self.assertIn("items_with_cleared", self.html)
         self.assertIn("items_with_new", self.html)
+
+    def test_page_renders_every_why_code(self):
+        """K-22：码→中文必须全，少一个就会在屏幕上露出 `temporal_unregistered` 这种生码。
+
+        两处各守一半：这里守页面词表 == `WHY_CODES`（+ 读侧兜底的 `unrecorded`），
+        `test_value_domain` 守写侧码集合。"""
+        import re
+
+        from app.ds import value_domain
+        m = re.search(r"const NW = \{(.*?)\};", self.html, re.S)
+        self.assertIsNotNone(m, "页面里找不到 NW 表")
+        keys = set(re.findall(r"(\w+):", m.group(1)))
+        self.assertEqual(keys, set(value_domain.WHY_CODES) | {"unrecorded"})
 
 
 if __name__ == "__main__":

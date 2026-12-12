@@ -123,6 +123,7 @@ def from_values(payload: dict) -> dict:
     ids: list[str] = []
     item_keys: list[str] = []   # K-20 逐项身份：比 `ids` 多一段判据名，见下面 details 注
     notes: list[str] = []
+    nj_why: dict[str, str] = {}  # 没判的格子 → 原因码（K-22，一格子一码）
     thin: list[dict] = []      # 判了但没判全的格子（checked != considered）
     base: dict | None = None   # 这一次有没有「过去的自己」
     judged = 0                 # 真正比过的值合计（跨表、跨列）
@@ -137,7 +138,11 @@ def from_values(payload: dict) -> dict:
             # 「我没判」不许被数成「有值越线」。缺这个字段的老 payload 按 violation：
             # K-18 之前红黄本来就都算违约，语义不变。
             if str(f.get("reason") or "violation") == "not_judged":
-                notes.append(f"{table}:{f.get('column')}:{f.get('check')}")
+                key = f"{table}:{f.get('column')}:{f.get('check')}"
+                notes.append(key)
+                # K-22：一格一码。老 payload 没有 `why` 时记 `unrecorded`——**它表示
+                # 「这一轮记不下来原因」，不是「没有原因」**，页面要照它显示，不许吞掉。
+                nj_why.setdefault(key, str(f.get("why") or "unrecorded"))
                 continue
             if sev in ("red", "breaking"):
                 counts["red" if sev == "red" else "breaking"] += 1
@@ -206,7 +211,19 @@ def from_values(payload: dict) -> dict:
             # judged / considered 是整轮合计：`status=skipped` 时靠它区分
             # 「一个值都没判」和「判了 200 个值、只差停更那一项」。
             "notes": sorted(set(notes)),
-            "not_judged": len(set(notes)),
+            # 口径（K-22，2026-12-12 修正）：这里只数 `reason=not_judged` 的格子。
+            # 原来写 `len(set(notes))`，而 `notes` 同时装「没判」和「note 级留痕」两类——
+            # 今天三个 note 恰好都是 not_judged，所以数没错，但那是巧合：哪天出现一条
+            # note 级违约（判了、有值、只是不值得升黄），它会被算进「没判」，
+            # 字段名就名不副实了。k8s 的 Condition 把 `Reason`（原因码，必填）与
+            # `Message`（人话）分成两列，正是为了让「算不算数」和「怎么描述」不互相冒充。
+            # 现在：`notes` 仍是「留痕清单」（两类都在），`not_judged` 只数没判的，
+            # 两者不等就是有 note 级违约，这个差本身是信息。
+            "not_judged": len(nj_why),
+            # 按原因码分桶（K-22）：一张表里「没登记 temporal_role」和「列可空」是两种病，
+            # 修复动作一个是补登记册、一个是接受它。只给合计等于让人去查。
+            "not_judged_by_why": {k: list(nj_why.values()).count(k)
+                                  for k in sorted(set(nj_why.values()))},
             "judged": judged,
             "considered": considered,
             "coverage": thin,

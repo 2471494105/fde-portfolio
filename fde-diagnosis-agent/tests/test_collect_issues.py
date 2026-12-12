@@ -157,7 +157,29 @@ class FromValuesFifthState(unittest.TestCase):
         ]))
         self.assertEqual(row["status"], "skipped")
         self.assertEqual(row["red_count"], 0)                 # 不冒充件数
+        # K-22 口径修正：这条 finding 没有 `reason=not_judged`（老 payload / note 级违约），
+        # 它在 `notes` 里留痕，但**不算「没判」**——两个字段回答的是两个问题。
+        self.assertEqual(row["details"]["notes"], ["biz_defect_record:(表):stale"])
+        self.assertEqual(row["details"]["not_judged"], 0)
+        self.assertEqual(row["details"]["not_judged_by_why"], {})
+
+    def test_note_with_reason_counts_as_not_judged(self):
+        """同一条 note，只要标了 `reason=not_judged`，就必须进没判数与原因桶。"""
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "stale", "severity": "note",
+             "reason": "not_judged", "why": "temporal_unregistered"},
+        ]))
+        self.assertEqual(row["status"], "skipped")
         self.assertEqual(row["details"]["not_judged"], 1)
+        self.assertEqual(row["details"]["not_judged_by_why"], {"temporal_unregistered": 1})
+
+    def test_old_payload_without_why_is_not_silently_dropped(self):
+        """老 row 没 `why`：要显式记成 `unrecorded`——「记不下来原因」不是「没有原因」。"""
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "drift", "severity": "yellow", "reason": "not_judged"},
+        ]))
+        self.assertEqual(row["details"]["not_judged"], 1)
+        self.assertEqual(row["details"]["not_judged_by_why"], {"unrecorded": 1})
 
     def test_note_does_not_swallow_red(self):
         row = collect_issues.from_values(_payload([

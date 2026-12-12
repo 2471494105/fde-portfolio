@@ -122,7 +122,23 @@ def _details(row: dict) -> dict:
 
 
 def _count(v) -> int:
-    return len(v) if isinstance(v, (list, tuple)) else 0
+    """台账里的「计数」有几种写法，全都要认——差别不是风格，是同一件事的两份副本。
+
+    实测（K-22，2026-12-12）：写侧 `collect_issues` 写的是**整数** `len(nj_why)`，
+    而这里原来只认 `list/tuple`，于是真库 `not_judged=3` 在页面上显示成 **0**——
+    一个「没判 0」的假绿，正好是这一层要防的形状。早期测试行用的是 list，
+    所以单测一直是绿的：两边各自自洽，合起来错。
+
+    `bool` 是 `int` 的子类，先挡掉（`True` 不该被数成 1）；
+    `dict` 取键数（`not_judged_by_why` 那种形状若被误传进来，至少给个诚实的规模）。
+    """
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, int):
+        return max(0, v)
+    if isinstance(v, (list, tuple, set, dict)):
+        return len(v)
+    return 0
 
 
 def _age_hours(stamp, now: datetime) -> float | None:
@@ -234,6 +250,9 @@ def check_view(row: dict, now: datetime | None = None,
         "red_metric": str(d.get("red_metric") or ""),
         "yellow": yellow,
         "not_judged": _count(d.get("not_judged")),
+        # 没判的原因码分桶（K-22）：老行没这一维时给空 dict——页面据此显示「原因未记」，
+        # 不许把它显示成「没有没判的」。口径与写侧一致：只涵盖 `reason=not_judged` 的格子。
+        "not_judged_by_why": dict(d.get("not_judged_by_why") or {}),
         "notes": _count(d.get("notes")),
         "judged": int(d.get("judged") or 0),
         "considered": int(d.get("considered") or 0),
@@ -287,7 +306,7 @@ def summarize(rows: list[dict], expected=None,
         checks.append({
             "check_id": cid, "run_id": None, "status": None, "status_label": _LABEL[None],
             "red": 0, "issues": None, "violations": None, "red_metric": "",
-            "yellow": 0, "not_judged": 0, "notes": 0,
+            "yellow": 0, "not_judged": 0, "notes": 0, "not_judged_by_why": {},
             "judged": 0, "considered": 0, "dataset": "",
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
             "red_state": "no_history", "code_changed": None, "caveat": None,
@@ -308,6 +327,12 @@ def summarize(rows: list[dict], expected=None,
         # 「这一轮没判的项」与「说明」分开数：前者是能力缺口，后者是观察富余。
         # 这两样只来自值域判据族（`collect_issues`），合计有明确单位。
         "not_judged": sum(int(c["not_judged"] or 0) for c in checks),
+        # 原因分桶可以跨判据相加：单位统一成「格子数」（`表:列:判据`）。这与
+        # `violations` 那条相反——那边是行/条/项混在一起，相加无意义。
+        "not_judged_by_why": {k: sum(int((c.get("not_judged_by_why") or {}).get(k, 0))
+                                     for c in checks)
+                              for k in sorted({k for c in checks
+                                               for k in (c.get("not_judged_by_why") or {})})},
         "notes": sum(int(c["notes"] or 0) for c in checks),
         # 违约件数只加**违约族**，并给出参与相加的判据数——单独一个数会让人
         # 以为跨判据可比。K-16 的注释早就写了「其余 check 恒为 0」，

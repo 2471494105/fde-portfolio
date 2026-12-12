@@ -46,6 +46,34 @@ BREAKING, RED, YELLOW, NOTE = "breaking", "red", "yellow", "note"
 VIOLATION, NOT_JUDGED = "violation", "not_judged"
 REASONS = (VIOLATION, NOT_JUDGED)
 
+# `not_judged` 的**原因码**（K-22，2026-12-12）。每条 not_judged 的 finding 必须带一个，
+# 且只许取下面这组值——这是 `_finding` 的不变量，不是约定。
+#
+# 为什么要码而不是只留一句 message：一句人话**聚合不了**。真库现在三格「没判」是
+# 两种病（没登记 temporal_role 2 处 + 列可空 1 处），页面只能说「没判 3」，
+# 读的人不知道该去补登记册还是接受它。
+#
+# 一手依据：Kubernetes API conventions 对 Condition 的 `Reason` 写死了三件事——
+#   ① "Use of the `Reason` field is required." / "This field may not be empty."
+#   ② "`Reason` is intended to be a one-word, CamelCase representation of the category of
+#      cause of the current status"（分类，不是描述）
+#   ③ "`Reason` is intended to be used in concise output … and in summarizing occurrences
+#      of causes"——聚合是它的本职；"`Message` is intended to be a human-readable phrase"
+# 落到这里：码只回答「哪一类没判」，`message` 继续写人话（表名、列名、分母）。
+#
+# 失效条件：新增一处 not_judged 而不登记码 → `_finding` 直接抛错（写侧）；
+# `tests/test_value_domain.py` 另有一条把「真样本里出现的码集合」与这张清单对齐，
+# 两处各守一半。若某一类「没判」需要第三层细节（例如空转要按跳过的原因再分），
+# 往 `message` 里写，不许把码拆成层级字符串（`empty_run/missing`），那会让聚合退化成 grep。
+EMPTY_RUN = "empty_run"                              # 判据空转：分母全跳过
+NO_BASELINE = "no_baseline"                           # 第一次跑，没有过去的自己
+BASELINE_BROKEN = "baseline_broken"                   # 列集合或类型变了，历史断代
+TEMPORAL_UNREGISTERED = "temporal_unregistered"       # 没有列登记 temporal_role=event
+COLUMN_NULLABLE = "column_nullable"                   # 列可空，空值不算错
+TZ_UNSTATED = "tz_unstated"                           # 库里有 tz、登记没写 %z
+WHY_CODES = (EMPTY_RUN, NO_BASELINE, BASELINE_BROKEN, TEMPORAL_UNREGISTERED,
+             COLUMN_NULLABLE, TZ_UNSTATED)
+
 DATE_CANDIDATES = ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M",
                    "%Y-%m-%dT%H:%M:%S")
 
@@ -137,20 +165,29 @@ def _num(v):
     return x if math.isfinite(x) else None
 
 
-def _finding(col, check, severity, message, samples=None, reason=VIOLATION) -> dict:
+def _finding(col, check, severity, message, samples=None, reason=VIOLATION, why=None) -> dict:
     """一条 finding。`reason` 与 `severity` 正交（见文件头那组常量的注释）。
 
-    两条不变量在这里挡住，而不是指望每个调用点记着：
+    四条不变量在这里挡住，而不是指望每个调用点记着：
       - 红 / breaking 只能是 violation：判据说「数据不合格」时才用红，
         「我没判」不许借红的颜色出场（那是 DOC-159 假红的镜像）。
       - reason 只认 `REASONS` 里的值。
+      - `not_judged` 必须带原因码 `why`，且码只认 `WHY_CODES`（K-22）：
+        没码的「没判」在台账里只能聚合成一个数，读的人不知道该找谁。
+      - violation 不许带 `why`：`why` 回答「为什么没判」，一个真的违约没有这个答案。
+        要描述违约原因，写进 `message`。
     """
     if reason not in REASONS:
         raise ValueError(f"reason 只认 {'/'.join(REASONS)}，收到 {reason!r}")
     if severity in (BREAKING, RED) and reason != VIOLATION:
         raise ValueError(f"{severity} 只能是 violation，收到 reason={reason!r}")
+    if reason == NOT_JUDGED:
+        if why not in WHY_CODES:
+            raise ValueError(f"not_judged 必须带原因码（{WHY_CODES} 之一），收到 {why!r}")
+    elif why is not None:
+        raise ValueError(f"violation 不许带 why，收到 why={why!r}")
     return {"column": col, "check": check, "severity": severity,
-            "reason": reason, "message": message, "samples": samples or []}
+            "reason": reason, "why": why, "message": message, "samples": samples or []}
 
 
 def _iso(v):
@@ -335,7 +372,7 @@ def check_format(col: str, values: list, dom: dict) -> Findings:
         out.append(_finding(col, "format", NOTE,
                             f"{tz_unstated}/{len(filled)} 个值带时区，登记 {fmt} 没写 %z"
                             f"——时区不参与判定（要判就先把登记补成带 %z 的格式）", [],
-                            reason=NOT_JUDGED))
+                            reason=NOT_JUDGED, why=TZ_UNSTATED))
 
     if not bad:
         return out
@@ -397,7 +434,7 @@ def check_empty(col: str, values: list, dom: dict, required: bool | None = None)
     if allowed:
         out.append(_finding(col, "empty", NOTE,
                             f"空值 {empty}/{len(values)}（列可空）", [],
-                            reason=NOT_JUDGED))
+                            reason=NOT_JUDGED, why=COLUMN_NULLABLE))
     else:
         out.append(_finding(col, "empty", YELLOW,
                             f"空值 {empty}/{len(values)}（列声明 NOT NULL）", []))
@@ -720,7 +757,7 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
                     f"判据空转：{part.considered} 个{part.unit}全部跳过"
                     f"（{'，'.join(f'{k}={v}' for k, v in part.skipped.items())}），"
                     f"这条判据没有给出任何结论",
-                    reason=NOT_JUDGED))
+                    reason=NOT_JUDGED, why=EMPTY_RUN))
 
     # 整表没有基线时，漂移判据压根没跑。这件事必须说出来，否则「今天全绿」会被读成
     # 「和昨天比没变化」——而那正是这一层要防的误读。只报一条，不按列重复。
@@ -730,7 +767,8 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
         findings.append(_finding(
             "(表)", "drift", YELLOW,
             f"漂移判据这次没跑：{why}——本轮只有绝对判据能说话，绿不等于「没变化」",
-            reason=NOT_JUDGED))
+            reason=NOT_JUDGED,
+            why=NO_BASELINE if base_reason == "no_baseline" else BASELINE_BROKEN))
 
     # 「停更」只判登记为 temporal_role="event" 的列。有流动的列却一列都没登记时，
     # 这条判据永远不会红——这件事得留在报告里，否则「没报停更」会被读成「没停更」。
@@ -741,7 +779,7 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
             "(表)", "stale", NOTE,
             f"没有列登记 temporal_role=event（有时间的列：{'、'.join(time_cols)}）"
             f"——停更判据在这张表上不会红，是没声明，不是没停更",
-            reason=NOT_JUDGED))
+            reason=NOT_JUDGED, why=TEMPORAL_UNREGISTERED))
 
     severities = {f["severity"] for f in findings}
     # exit 是给 shell / 台账的口径：3=拒跑（量纲或整体换了语义）、1=有红、0=其余。

@@ -84,12 +84,15 @@ README 里两类数字要分开处理：
 
 ```powershell
 cd fde-diagnosis-agent
-.\venv\Scripts\python.exe -X utf8 -m unittest discover -s tests   # 全量单测
-.\venv\Scripts\python.exe -X utf8 eval\check_verdict.py           # 动过判据/夹具就跑这个
-cd ..
-.\fde-diagnosis-agent\venv\Scripts\python.exe -X utf8 fde-diagnosis-agent\scripts\check_readme_numbers.py
-.\fde-diagnosis-agent\venv\Scripts\python.exe -X utf8 fde-diagnosis-agent\scripts\check_docs_index.py
+.\venv\Scripts\python.exe -X utf8 -m unittest discover -s tests   # 全量单测（37 秒）
+.\venv\Scripts\python.exe -X utf8 scripts\run_gates.py            # 静态闸一把跑（含数据面三道）
 ```
+
+- `run_gates.py` 的清单写死在文件顶部 `GATES`。**加一道闸就加进这张表**，否则它不在提交前的
+  视野里；`tests/test_run_gates.py` 会盯住「清单里的脚本不存在」与「数据面三道缺一」。
+- 它把「没库」记成**未观测（exit 2）**，不记成绿——同 `DOC-185`。
+- 原来这里只列了单测 + 三个脚本，数据面三道（认领 / 两本账 / 未来兼容提醒）不在里面，
+  2026-12-13 才发现：**清单靠人记，等于没有清单**。
 
 - 中文路径加 `git -c core.quotepath=false`。
 - 只 `git add` 本轮动过的文件，别把 `data/sandbox/from_csv/` 里的临时脏文件带上去。
@@ -1188,7 +1191,7 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 `fde-diagnosis-agent/docs/20261213_186_未来会烂在哪：四条假设的提醒.md`。本节只立规矩。
 
 **怎么发现违反**：
-① `python -X utf8 scripts/check_future_breaks.py` —— 红只有 F1，黄是签字/记账；
+① `python -X utf8 scripts/run_gates.py`（提交前那一条）—— 里面有它；单跑 `scripts/check_future_breaks.py` 看细节：红只有 F1，黄是签字/记账；
 ② `--today <未来日期>` 跑一遍，看 F2 是否如期说话；
 ③ 严格 YAML 解析 `ci.yml`（重复键抛错），并打印每步 `name::run`；
 ④ 某条豁免的 `review_by` 挂了但没人记得为什么是那天——那日期是猜的，不是复核节奏。

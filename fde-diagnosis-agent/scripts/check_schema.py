@@ -4639,23 +4639,32 @@ def main(argv=None) -> int:
         f"{len(unrun)} 节未测成 / {len(refused)} 节拒跑"
     )
 
-    # 红不是同一种红：permanent（样本设计如此）与 fixable（未到期）只警告，
-    # overdue（说好要修却没修）与 unregistered（没登记）才阻断。登记表在
-    # data/mapping/gate_states.json；没有登记表等于没有任何豁免。
-    grouped = gstate.classify(red, gstate.load(), date.today())
+    # 红不是同一种红：permanent（样本设计如此）、external（外部事实，本仓库修不了）
+    # 与 fixable（未到期）只警告，overdue（说好要修却没修）与 unregistered（没登记）
+    # 才阻断。登记表在 data/mapping/gate_states.json；没有登记表等于没有任何豁免。
+    registry = gstate.load()
+    grouped = gstate.classify(red, registry, date.today())
     if red:
-        print(f"红分四态：permanent {len(grouped['permanent'])} / "
-              f"fixable {len(grouped['fixable'])} / overdue {len(grouped['overdue'])} / "
+        print(f"红分五态：permanent {len(grouped['permanent'])} / "
+              f"fixable {len(grouped['fixable'])} / external {len(grouped['external'])} / "
+              f"overdue {len(grouped['overdue'])} / "
               f"unregistered {len(grouped['unregistered'])}")
         for g in grouped["permanent"]:
             print(f"  · {g['section']:18s} permanent    {g['why']}")
         for g in grouped["fixable"]:
             print(f"  · {g['section']:18s} fixable      到期 {g['due']} —— {g['why']}")
+        for g in grouped["external"]:
+            print(f"  · {g['section']:18s} external     复查 {g['review_by']}"
+                  f"（{g['owner']}）—— {g['why']}")
         for g in grouped["overdue"]:
             print(f"  ! {g['section']:18s} overdue      逾期 {g['days']} 天"
                   f"（{g['due']}）—— {g['why']}")
         for g in grouped["unregistered"]:
             print(f"  ! {g['section']:18s} unregistered —— {g['why']}")
+    # external 的复查日过了只提醒、不阻断：到期日证明不了事实变了（见 gate_states 注释）。
+    for g in gstate.review_due(registry, date.today()):
+        print(f"  ? {g['section']:18s} 复查已过期（{g['review_by']}，{g['owner']}）"
+              f"—— 该外部事实是否仍成立，要读 why 重新判，不自动变红")
 
     block = gstate.blocking(grouped)
     if block:

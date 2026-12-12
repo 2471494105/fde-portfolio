@@ -1090,3 +1090,39 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 登记就漏检（漏检方向，不是误报方向）；③ 跨层容忍的判定粒度是「claim 的值或正文命中任一层」，
 不是「两套口径都被点出」——后者需要句子级引文，本代没有；④ 旧快照（41 份）走降级分支，等于用
 旧口径被验证，新口径只在新录的轨迹上成立。
+
+## 二十二、红的归属：五态、两本账、一条闸（2026-12-13，DOC-184）
+
+规矩：
+
+1. **一条红只允许五种下落**：`permanent`（样本设计如此，判据需要靶子）/ `fixable`（人工可修，带
+   `due`）/ `external`（外部事实，本仓库修不了，带 `owner` + `review_by`）/ `overdue`（说好要修却
+   没修）/ `unregistered`（没登记）。前三种不阻断，后两种阻断。
+2. **`due` 只属于 `fixable`。** 任何别的态挂 `due`，到期就会按日历变红——2026-12-13 那次整轮阻断
+   就是这么来的（`ref_integrity` 是靶子，却登成可修并挂 `due 2026-12-10`）。
+3. **`external` 不是放行。** 它必须能回答「在等谁」（`owner`）与「什么时候复查」（`review_by`）；
+   有出口的节，红会转成客户问题单。`review_by` 过期只打印提醒、不阻断，因为到期日证明的是时间
+   过去了，不是事实变坏了（依据：AWS Well-Architected `OPS06-BP01`「Every alert maps to a
+   documented and ideally automated response, with a clear owner and escalation path.」）。
+4. **豁免必须显式写出来。** 缺 `why` 按未登记处理，不静默放行（依据：dbt《freshness》「To
+   exclude a source from freshness calculations, explicitly set `freshness: null`.」）。
+5. **两本登记账必须说同一件事。** 红账 `data/mapping/gate_states.json`（`check_schema` 读）与
+   覆盖账 `eval/observer_expect.json`（`check_gate_coverage` 读）的节集合、日期、定性由
+   `scripts/check_registry_consistency.py` 对着判；新增只在一本里的节，要么补另一本，要么写进
+   `ALLOW_OBSERVER_ONLY` 并给理由。
+6. **同一个结论只许一个人读。** 判「这条红该不该阻断」的那处代码必须同时看到归属与到期日；
+   两处各判一半，就会一边阻断、一边以为明年才到期。
+
+**具体方案（五态字段、三条自检、五规则、白名单、取舍与失效条件）**：Obsidian `90_生产骨架/
+00_地图与原则/官方文档对照：诊断Agent模式的一手依据与自研Know-how` 第二十节；仓内
+`fde-diagnosis-agent/docs/20261213_184_到期日不是判据.md`。本节只立规矩。
+
+**怎么发现违反**：
+① `grep -n '"due"' data/mapping/gate_states.json` 之后看那一条的 `state` 是不是 `fixable`；
+② 同一节名在两个登记文件里各出现一次、日期不同——直接跑 `scripts/check_registry_consistency.py`；
+③ 某条阻断在说明里答不出「谁在等 / 做什么」——那就是 `unregistered`，不该有豁免；
+④ 有人把 `review_by` 往后改而不是重新判一遍——这是把登记型用成永久豁免。
+
+失效条件：① 白名单是唯一绕过规则 5 的口子，理由写不清就不许加；② 本闸只比两份 JSON 的结构，
+不比「红现在是否还在」——那要分别跑 `check_schema` 与 `check_gate_coverage`；③ `check_schema`
+聚合仍会因 `device_station` 拒跑返回 3，「无结论」不等于「通过」。

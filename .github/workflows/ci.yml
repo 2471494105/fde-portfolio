@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2269 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2291 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -114,7 +114,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2269 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2291 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -322,6 +322,18 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python fde-diagnosis-agent/scripts/check_state_fields.py
+
+      # 两本登记账一致性闸（2026-12-13，DOC-184）：红账（data/mapping/gate_states.json）
+      # 与覆盖账（eval/observer_expect.json）必须对同一节说同一件事。
+      # 起因：ref_integrity 在红账里挂 due 2026-12-10（逾期即阻断）、在覆盖账里
+      # due 2027-03-31（无主、明年才到期），12-11 起整轮阻断三天没人看见；
+      # time_alignment 一边 registered（不判）一边 due 2026-12-20。
+      # 两本单独自洽、合起来错——此前没有任何一处代码同时读它们。纯标准库读 JSON。
+      - name: registry two ledgers
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python fde-diagnosis-agent/scripts/check_registry_consistency.py
 
       # 轴完整性闸（2026-12-02，D-4）：评测链（run_eval + mock_qms）的 import 闭包里，
       # 每个 .py 必须在四轴之一，或在带理由的 OFF_AXIS 白名单里；未登记即红。

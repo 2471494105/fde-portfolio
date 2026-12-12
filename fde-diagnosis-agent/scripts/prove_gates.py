@@ -806,6 +806,18 @@ TABLE = [
         "stdout": "[selftest] FAIL",
         "why": "拒绝分支被短路：入口还在跑、还在打印，但已经不再拦任何东西",
     },
+    {
+        # 2026-12-13 DOC-184：第一次有闸同时读两本登记账（红账 / 覆盖账）。
+        # 变异把 time_alignment 改回 fixable+due，而覆盖账仍是 registered——
+        # 两本单独自洽、合起来两种说法，正是这次事故的形状。
+        # 纯标准库读 JSON，副本上直接能跑；控制组绿是因为两本真的一致。
+        "name": "registry_two_ledgers",
+        "gate": "fde-diagnosis-agent/scripts/check_registry_consistency.py",
+        "args": [],
+        "touch": "mut_registry_time_alignment_fixable",
+        "stdout": "两种说法并存",
+        "why": "红账说要修、覆盖账说不判：改一本忘另一本必须当场红",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -890,6 +902,25 @@ def mut_time_alignment_out_of_window(root: Path) -> list[str]:
     }], "错位表")
 
 
+def mut_registry_time_alignment_fixable(root: Path) -> list[str]:
+    """把 `time_alignment` 从 external 改回 fixable + 旧到期日：两本账从此两种说法。
+
+    这就是 2026-12-13 查到的形状——覆盖账已经判 `registered`（不判），红账还挂着
+    `due 2026-12-20`（到期即阻断）。改一本忘另一本，两本单独都自洽，合起来错。
+    """
+    rel = "fde-diagnosis-agent/data/mapping/gate_states.json"
+    p = root / rel
+    data = json.loads(p.read_text(encoding="utf-8"))
+    ent = (data.get("states") or {}).get("time_alignment")
+    if not ent:
+        raise RuntimeError("变异没落到文件上：gate_states.json 里没有 time_alignment")
+    ent.pop("review_by", None)
+    ent["state"] = "fixable"
+    ent["due"] = "2026-12-20"
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    return [rel]
+
+
 _MUTATORS = {
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
     "mut_permissions_drop_deny": mut_permissions_drop_deny,
@@ -921,6 +952,7 @@ _MUTATORS = {
     "mut_hygiene_secret": mut_hygiene_secret,
     "pre_time_alignment_self_compare": pre_time_alignment_self_compare,
     "mut_time_alignment_out_of_window": mut_time_alignment_out_of_window,
+    "mut_registry_time_alignment_fixable": mut_registry_time_alignment_fixable,
     "mut_ids_contract_blind": mut_ids_contract_blind,
     "_mutate_broken": _mutate_broken,
 }

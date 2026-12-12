@@ -284,5 +284,107 @@ class RedStateTest(unittest.TestCase):
         self.assertEqual(out["totals"]["no_history"], 1)
 
 
+class RedItemsTest(unittest.TestCase):
+    """K-20：判据级差分看不见「换了一批行」，逐项身份补上这一维。
+
+    存在理由：`defect_fields` 上周红 5 行、这周也红 5 行，`red_state` 只说
+    `persisting`——做事的人和没做事的人看起来一样。
+    """
+
+    def _items(self, **kw):
+        from app.ds import red_items
+        return red_items.payload(**kw)
+
+    def test_no_previous_row_has_no_item_diff(self):
+        cur = row("defect_fields", "fail", red=1, details=self._items(items=["DL-0021"]))
+        v = board.check_view(cur, now=NOW)
+        self.assertEqual(v["items_state"], "no_prev")
+        self.assertIsNone(v["new_items"])
+
+    def test_old_rows_without_the_field_are_unwritten(self):
+        """老台账没有这一维：`red_state` 说 cleared，但逐项维不许跟着说「全清了」。"""
+        cur = row("defect_fields", "ok", red=0, details={"red_metric": "violating_rows"})
+        prev = row("defect_fields", "fail", red=5, hours_ago=1.5, run_id=0,
+                   details={"red_metric": "violating_rows"})
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "cleared")
+        self.assertEqual(v["items_state"], "unwritten")
+        self.assertIsNone(v["cleared_items"])
+
+    def test_swapped_rows_are_new_and_cleared(self):
+        cur = row("defect_fields", "fail", red=2, details=self._items(items=["B", "C"]))
+        prev = row("defect_fields", "fail", red=2, hours_ago=1.5, run_id=0,
+                   details=self._items(items=["A", "B"]))
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["red_state"], "persisting")     # 判据级：还是那条老红
+        self.assertEqual(v["items_state"], "diffed")       # 逐项级：换人了
+        self.assertEqual((v["new_items"], v["cleared_items"]), (["C"], ["A"]))
+
+    def test_truncated_row_cannot_diff(self):
+        from app.ds import red_items
+        big = [f"k{i}" for i in range(red_items.CAP + 2)]
+        cur = row("station_contract", "fail", red=len(big), details=self._items(items=big))
+        prev = row("station_contract", "fail", red=2, hours_ago=1.5, run_id=0,
+                   details=self._items(items=["a", "b"]))
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["items_state"], "truncated")
+        self.assertIsNone(v["new_items"])
+
+    def test_omitted_row_is_not_an_empty_set(self):
+        cur = row("time_alignment", "fail", red=30,
+                  details=self._items(items=None, total=30))
+        prev = row("time_alignment", "ok", red=0, hours_ago=1.5, run_id=0,
+                   details=self._items(items=[]))
+        v = board.check_view(cur, now=NOW, prev=prev)
+        self.assertEqual(v["items_state"], "cur_omitted")
+        self.assertEqual(v["red_items_total"], 30)
+        self.assertIsNone(v["new_items"])
+
+    def test_totals_count_checks_not_items(self):
+        """逐项法的合计只能数**判据道数**：项的单位各不相同，跨判据相加就是 442 那次的错。"""
+        rows = [row("defect_fields", "fail", red=1, details=self._items(items=["B"])),
+                row("defect_fields", "fail", red=1, hours_ago=1.5, run_id=0,
+                    details=self._items(items=["A"])),
+                row("freshness", "fail", red=1, details=self._items(items=["t"])),
+                row("freshness", "fail", red=1, hours_ago=1.5, run_id=0,
+                    details=self._items(items=["t"]))]
+        t = board.summarize(rows, now=NOW)["totals"]
+        self.assertEqual(t["items_diffed"], 2)
+        self.assertEqual(t["items_with_new"], 1)
+        self.assertEqual(t["items_with_cleared"], 1)
+        self.assertEqual(t["items_unavailable"], 0)
+
+    def test_missing_check_row_carries_the_items_fields(self):
+        """没跑过的判据也要有这几格，否则页面读到 undefined 会当成「无变化」。"""
+        c = board.summarize([], expected={"never_ran"}, now=NOW)["checks"][0]
+        self.assertEqual(c["items_state"], "unwritten")
+        self.assertIsNone(c["new_items"])
+
+
+class RedItemsOnPageTest(unittest.TestCase):
+    """页面那一列必须存在，且状态词与代码同集合——只加字段不上屏就是 K-19 复发。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+        cls.html = (Path(__file__).resolve().parents[1] / "app/web/static/index.html"
+                    ).read_text(encoding="utf-8")
+
+    def test_page_has_the_column(self):
+        self.assertIn("<span>逐项</span>", self.html)
+        self.assertIn("新增", self.html)      # 逐项清单的 title 里说「新增哪几项」
+        self.assertIn("无变化", self.html)     # 差集算过且两边一致
+
+    def test_page_status_words_cover_code_states(self):
+        """`IT` 表要覆盖除 `diffed` 外的全部状态（`diffed` 渲染成数字，不进表）。"""
+        import re
+
+        from app.ds import red_items
+        m = re.search(r"const IT = \{(.*?)\};", self.html, re.S)
+        self.assertIsNotNone(m, "页面里找不到 IT 表")
+        keys = set(re.findall(r"(\w+):", m.group(1)))
+        self.assertEqual(keys, set(red_items.ITEM_STATES) - {"diffed"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,50 @@ class FromValuesCounting(unittest.TestCase):
         self.assertEqual((row["status"], row["red_count"]), ("ok", 0))
 
 
+class FromValuesRedItems(unittest.TestCase):
+    """K-20 逐项身份：值域判据要交出「哪几个格子红了」。
+
+    `ids` 只到 `表:列`，同一列被两条判据判红时会撞键；撞了键差集就是噪声，
+    比不分项更糟（`app/ds/red_items.py` R3）。所以键里必须带判据名。
+    """
+
+    GATE = "没有逐项身份 → 「清掉 3 格、新增 1 格」显示成「持续红」，做事和没做事一样"
+
+    def test_keys_carry_the_check_name(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "conf_pct", "check": "range", "severity": "red"},
+            {"column": "conf_pct", "check": "unit", "severity": "red"}]))
+        self.assertEqual(row["details"]["red_items"],
+                         ["biz_defect_record:conf_pct:range",
+                          "biz_defect_record:conf_pct:unit"])
+        self.assertEqual(row["details"]["red_items_total"], 2)
+        self.assertNotIn("red_items_dup", row["details"])
+
+    def test_yellow_is_an_item_too(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "judge", "check": "coverage", "severity": "yellow"}]))
+        self.assertEqual(row["details"]["red_items"],
+                         ["biz_defect_record:judge:coverage"])
+
+    def test_clean_round_writes_an_explicit_empty(self):
+        """干净的一轮要写空集：「判过、没有项」，读侧才敢说「清掉了」。"""
+        row = collect_issues.from_values(_payload([]))
+        self.assertEqual(row["details"]["red_items"], [])
+        self.assertNotIn("red_items_omitted", row["details"])
+
+    def test_not_judged_findings_are_not_items(self):
+        row = collect_issues.from_values(_payload([
+            {"column": "(表)", "check": "drift", "severity": "yellow", "reason": "not_judged"}]))
+        self.assertEqual(row["details"]["red_items"], [])
+
+    def test_contract_declares_it_cannot_enumerate(self):
+        """隔离行没有主键（那条注写在 `from_contract` 里）——如实写「列不出来」。"""
+        row = collect_issues.from_contract(
+            {"fail": ["pk_unique"], "quarantine": {"rows": 5, "reasons": {"dup": 5}}})
+        self.assertEqual(row["details"]["red_items_omitted"], "not_enumerable")
+        self.assertEqual(row["details"]["red_items_total"], 6)
+
+
 class FromValuesVisibility(unittest.TestCase):
     """note 与分母：判据看不见的那部分必须到达台账。"""
 

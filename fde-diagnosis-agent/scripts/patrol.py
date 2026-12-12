@@ -189,12 +189,16 @@ def _record_crash(check_ids: list[str], code: int, secs: float, tail: str) -> No
     让人知道这一轮的"自身出错"只落在退出码里。
     """
     try:
+        from app.ds import red_items as dsred
         from app.ds import runlog
 
         for cid in check_ids:
             runlog.record(
                 cid, "error", 0, int(secs * 1000), dataset=None,
-                details={"error": f"exit={code}", "tail": tail[-400:]},
+                details={"error": f"exit={code}", "tail": tail[-400:],
+                         # 逐项身份（K-20）：判据自己崩了，红 0 —— 这一维明确是空，
+                         # 不是「没写」。读侧据此才敢说「这一轮清了什么」。
+                         **dsred.payload([])},
             )
     except Exception as e:  # noqa: BLE001 —— 库不通时不能再把巡检弄挂一次
         print(f"[!] 「{'+'.join(check_ids)}」的 error 没写进台账"

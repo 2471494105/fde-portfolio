@@ -63,6 +63,7 @@ if str(ROOT) not in sys.path:
 from app.ds import field_checks as fc            # noqa: E402
 from app.ds import profile                      # noqa: E402
 from app.ds import runlog                        # noqa: E402
+from app.ds import red_items as dsred            # noqa: E402
 from app.ds import source_schema as ss           # noqa: E402
 from app.ds import station_contract as sc        # noqa: E402
 from app.ds import gate_states as gstate          # noqa: E402
@@ -1086,12 +1087,23 @@ def main_source_schema(argv: list) -> int:
     if record_run:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         drifted = [r for r in results if r["exit"] >= 1]
-        items = 0
+        # 逐项身份（K-20）：一表一列一项，键写 `表.列:漂移类`。`ids` 只到表级，
+        # 「同一张表上周红 A 列、这周红 B 列」在表级看起来一模一样。
+        keys = []
         for r in drifted:
-            d = r["s1_drift"]
-            items += (len(d["added"]) + len(d["removed"]) + len(d["type_changed"])
-                      + len(d["required_changed"]) + len(d["rename_suspect"]))
-            items += len(r["s3_breaking"])
+            d, t = r["s1_drift"], r["table"]
+            keys += [f"{t}.{c}:added" for c in d["added"]]
+            keys += [f"{t}.{c}:removed" for c in d["removed"]]
+            keys += [f"{t}.{x['column']}:type" for x in d["type_changed"]]
+            keys += [f"{t}.{x['column']}:required" for x in d["required_changed"]]
+            sus = d["rename_suspect"] or {}
+            keys += [f"{t}.{c}:rename?" for c in
+                     (sus.get("added") or []) + (sus.get("removed") or [])]
+            keys += [f"{t}:breaking:{b}" for b in r["s3_breaking"]]
+        # 漂移项数就是键的个数。原先这里写 `len(d["rename_suspect"])`——那是 dict 的
+        # 键数（恒为 2：`added` / `removed`），「加了 3 列、减了 1 列」会被数成 2。
+        # 一个数只有一个来源，才不会和逐项清单各说各话（K-20 顺手修的）。
+        items = len(keys)
         ids = [f"{CHECK_ID_source_schema}#{client}/{r['table']}" for r in drifted]
         details = {
             "red_metric": "drift_items",
@@ -1100,6 +1112,7 @@ def main_source_schema(argv: list) -> int:
             "observed_via": sorted({r["observed_via"] for r in results}),
             "drifted_tables": [r["table"] for r in drifted],
             "ids": ids,
+            **dsred.payload(keys),
         }
         status = "fail" if worst >= 1 else "ok"
         try:
@@ -1456,6 +1469,8 @@ def main_ref_integrity(argv: list[str]) -> int:
             "ids": total_ids,
             "locate": summary["locate"],
             "not_compared": [{"pair": p, "why": w} for p, w in NOT_COMPARED],
+            # 逐项身份（K-20）：`ids` 本来就是孤儿行的稳定编号，直接复用。
+            **dsred.payload(total_ids),
         }
         try:
             run_id = runlog.record(CHECK_ID_ref_integrity, status, red_rows, duration_ms,
@@ -1641,6 +1656,9 @@ def main_defect_fields(argv: list[str]) -> int:
             "ids": summary["red_ids"],
             # 行级定位（K-9）：`ids` 本来就是这张表的裸主键，可以直接当 pk 用。
             "locate": [{"table": table, "pk": pk} for pk in summary["red_ids"]],
+            # 逐项身份（K-20）：一行一个主键。K-15 的判据级差分在这里永远显示
+            # 「持续」——上周红 A 行、这周红 B 行，行数一样，人看不出换行了。
+            **dsred.payload(summary["red_ids"]),
         }
         try:
             run_id = runlog.record(
@@ -1893,6 +1911,9 @@ def main_station_contract(argv: list) -> int:
             "locate": _locate_of_contracts(summary.get("contracts")),
             "gaps": {g["id"]: g["state"] for g in summary.get("gaps") or []},
             "today_override": today.isoformat() if today != date.today() else None,
+            # 逐项身份（K-20）：`契约#键` 一行的身份，复用上面那份 `ids`。
+            **dsred.payload([f"{c['id']}#{k}" for c in summary.get("contracts") or []
+                             for k in (c.get("keys") or [])]),
         }
         try:
             run_id = runlog.record(
@@ -2244,7 +2265,9 @@ def main_status_policy(argv: list) -> int:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         fails = [k for k, v in checks.items() if v["status"] == "fail"]
         red = len(fails)
-        details = {"red_metric": "failed_checks", "fails": fails, "skip_db": skip_db}
+        details = {"red_metric": "failed_checks", "fails": fails, "skip_db": skip_db,
+                   # 逐项身份（K-20）：一项 = 一条没过的子判据名。
+                   **dsred.payload(fails)}
         try:
             run_id = runlog.record(
                 "status_policy",
@@ -2440,6 +2463,8 @@ def main_freshness(argv: list[str]) -> int:
             "static_skipped": [r["table"] for r in rows if r["static"] and r["time_col"]],
             "threshold_hours": max_age,
             "map": str(map_path.name),
+            # 逐项身份（K-20）：一项 = 一张过旧/未来时间的表（`ids` 就是表名）。
+            **dsred.payload(res["ids"]),
         }
         try:
             run_id = runlog.record(CHECK_ID_freshness, status, red, duration_ms,
@@ -2904,6 +2929,8 @@ def main_alarm_ack(argv: list[str]) -> int:
                 {"table": table if "." in table else f"public.{table}", "pk": pk}
                 for pk in res["red_pks"]
             ],
+            # 逐项身份（K-20）：一行一个主键（`red_ids` 与 `red_pks` 同源同序）。
+            **dsred.payload(res["red_ids"]),
         }
         try:
             run_id = runlog.record("alarm_ack", status, res["red_rows"], duration_ms,
@@ -4483,7 +4510,11 @@ def main_time_alignment(argv: list[str]) -> int:
         duration_ms = int((time.perf_counter() - t0) * 1000)
         details = {"red_metric": "rows_outside_window", "red_ids": disjoint + partial,
                    "states": {r["id"]: r["state"] for r in rows},
-                   "window": [ref_lo.isoformat(), ref_hi.isoformat()]}
+                   "window": [ref_lo.isoformat(), ref_hi.isoformat()],
+                   # 逐项身份（K-20）：这一道的红单位是**行**，台账里能说清身份的只有
+                   # 库对（`disjoint + partial`，真库 2 个）。所以如实写「列不出来」——
+                   # 拿 2 个库名冒充 30 行的身份，差集会算出「清了 28 行」这种假结论。
+                   **dsred.payload(None, total=red_rows)}
         try:
             run_id = runlog.record("time_alignment", status, red_rows, duration_ms,
                                    dataset=f"{ref['dsn']} @ {ref['table']}",

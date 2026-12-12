@@ -302,7 +302,9 @@
   /* 数据面判据（K-19）：一张只读表。三件事必须能分开读——
      档位（这一轮判出了什么）、静默（它多久没跑）、没判（这一轮有几项没看）。
      颜色只给档位；静默在判据名后面加一个词，不与 warn 抢同一个黄。 */
-  .db-head,.db-row{display:grid;grid-template-columns:168px 72px 96px 76px 92px 88px minmax(0,1fr);
+  /* 第 7 列「逐项」（K-20）：判据级只看得出「红了几行」，看不出「换了一批行」。
+     宽度 96px 只够放「新 2 / 清 1」，逐项清单在 title 里；再多就得换行，扫读会散。 */
+  .db-head,.db-row{display:grid;grid-template-columns:150px 68px 92px 72px 80px 74px 96px minmax(0,1fr);
        gap:10px;align-items:center}
   .db-head{font-size:11px;color:var(--ink-3);letter-spacing:.02em;
        padding:0 10px 6px;border-bottom:1px solid var(--line-2)}
@@ -408,7 +410,7 @@
       新红若赶上判据改过，会标「· 判据改过」，那是提醒不是结论。
       「本行计数」按各判据自己的口径：违约族是件数，`alert_sweep` 是推送条数——不跨判据相加。
     </div>
-    <div class="db-head"><span>判据</span><span>档位</span><span>本行计数</span><span>判了多少</span><span>没判/说明</span><span>归因</span><span>最近一次 · 语料</span></div>
+    <div class="db-head"><span>判据</span><span>档位</span><span>本行计数</span><span>判了多少</span><span>没判/说明</span><span>归因</span><span>逐项</span><span>最近一次 · 语料</span></div>
     <div id="dbBoard"></div>
   </section>
 </main>
@@ -880,7 +882,8 @@ async function loadDataHealth(){
   } catch (e) {
     hint.textContent = '没读到';
     box.innerHTML = '<div class="db-row"><span class="cid">台账读不到</span><span></span><span></span>'
-      + '<span></span><span></span><span class="db-note">' + esc(String(e.message || e)) + '</span></div>';
+      + '<span></span><span></span><span></span><span></span>'
+      + '<span class="db-note">' + esc(String(e.message || e)) + '</span></div>';
     return;
   }
   const t = d.totals, bs = t.by_status || {};
@@ -892,7 +895,13 @@ async function loadDataHealth(){
     + (t.from_check_change ? ' · 其中判据改过 ' + t.from_check_change : '')
     + (t.violations_checks
         ? ' · 违约 ' + t.violations + ' 件（' + t.violations_checks + ' 条判据）'
-        : ' · 无违约族判据');
+        : ' · 无违约族判据')
+    /* 逐项维（K-20）：数的是判据道数，不是项数——项的单位各判据不同，不许相加。 */
+    + ' · 逐项可差 ' + (t.items_diffed || 0) + ' 道'
+    + (t.items_with_new ? '（新 ' + t.items_with_new + ' 道有新项）' : '')
+    + (t.items_truncated ? ' · 超上限 ' + t.items_truncated : '')
+    + (t.items_unavailable ? ' · 列不出 ' + t.items_unavailable : '');
+
   box.innerHTML = d.checks.map(c => {
     const cls = c.status || 'none';
     /* 真库实测的 7 种 unit（2026-12-12）：写侧写了就照写侧拼，写侧没写才回「本级口径」。
@@ -910,6 +919,28 @@ async function loadDataHealth(){
                 no_history: '无历史', unknown: '无法判定'};
     const att = (AT[c.red_state] || '无法判定')
       + (c.caveat === 'possibly_from_check_change' ? ' · 判据改过' : '');
+    /* 第 7 列「逐项」（K-20）：只有拿到两轮的键才谈得上差集。`new_items` 为 null 时
+       说明这一维用不了（写侧没写 / 列不出来 / 被截断 / 键重复），**不许显示成 0**——
+       那是「这一轮没变」的意思，我们并没有这个证据。 */
+    const IT = {unwritten: '未写', cur_omitted: '列不出', prev_omitted: '上次没写',
+                no_prev: '无历史', truncated: '超上限', dup_keys: '键重复'};
+    let itemCell = IT[c.items_state] || '—';
+    let itemTitle = '';
+    if (Array.isArray(c.new_items) && Array.isArray(c.cleared_items)) {
+      const parts = [];
+      if (c.new_items.length) parts.push('新 ' + c.new_items.length);
+      if (c.cleared_items.length) parts.push('清 ' + c.cleared_items.length);
+      itemCell = parts.length ? parts.join(' / ') : '无变化';
+      const more = (list, tag) => list.length
+        ? tag + '：' + list.slice(0, 3).join('、') + (list.length > 3 ? ' 等 ' + list.length + ' 项' : '') + '\n'
+        : '';
+      itemTitle = more(c.new_items, '新增') + more(c.cleared_items, '清掉')
+        + '本轮共 ' + (c.red_items_total || 0) + ' 项';
+    } else if (c.red_items_truncated) {
+      itemCell = '超上限';
+    } else if (c.red_items && c.red_items.length) {
+      itemTitle = c.red_items.slice(0, 5).join('、');
+    }
     return '<div class="db-row' + (c.stale ? ' stale' : '') + '">'
       + '<span class="cid" title="' + esc(c.check_id) + '">' + esc(c.check_id) + '</span>'
       + '<span><span class="db-tag ' + cls + '">' + esc(c.status_label) + '</span></span>'
@@ -917,6 +948,7 @@ async function loadDataHealth(){
       + '<span class="db-num">' + judged + '</span>'
       + '<span class="db-num">' + nj + '</span>'
       + '<span class="db-num">' + att + '</span>'
+      + '<span class="db-num" title="' + esc(itemTitle) + '">' + esc(itemCell) + '</span>'
       + '<span class="db-note">' + dbAgo(c) + ' · ' + esc(c.dataset || '未写语料') + '</span>'
       + '</div>';
   }).join('');

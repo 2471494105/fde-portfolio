@@ -38,6 +38,7 @@ if str(ROOT) not in sys.path:
 
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
+from app.ds import red_items as dsred  # noqa: E402
 from app.ds.coverage import (  # noqa: E402
     SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
 )
@@ -562,6 +563,11 @@ def record_sweep(dsn: str, t0: float, events: list[dict], closes: list[dict],
         "quiet": quiet,
         "error": errs[0] if errs else None,
         "open": int(open_n),
+        # 逐项身份（K-20）：这一道的红单位是**推送事件**，身份就是 `alert_id`。
+        # 于是「这一轮新推了哪几条」可以和上一轮比：推过的不会重复推，
+        # 差集里的 `new` 只可能是新事件，`cleared` 只可能是被关掉的。
+        **dsred.payload([dsred.key("alert", e["alert_id"]) for e in pushed
+                         if e.get("alert_id") is not None], total=len(pushed)),
     }
     try:
         return runlog.record(

@@ -495,6 +495,34 @@ dbt `run_results.json` 把 `status` 与 `failures` 放在两列。三家都在�
 `data_contract` 是违约项、`time_alignment` 是错位行，第一版页面加起来显示
 「442 个问题」——加法的前提是同单位，跨判据求和出来的数什么都不是。
 
+**第八件事：计数是「有多少」，身份是「是哪几项」——两件事，缺后者等于没差集。**
+
+`defect_fields` 上周红 5 行、这周也红 5 行，`red_state` 只能给 `persisting`：
+「没人动」「清了 3 行又来 3 行」「5 行全换了」在屏幕上是同一行字——做事的人和没做事的人
+长得一样。反过来更坏：把「这一轮没列出来的项」当成「已清掉」，页面会宣布一批不存在的修复。
+
+规矩三条：① 每一行红的 `details` 都要带**逐项身份**（键），键取主键或带判据名的组合键，
+不用整行、不用计数；② 列不出来就写 `red_items_omitted="not_enumerable"`，
+**不许塞哨兵字符串、不许折成空集**（空集是「一项都没有」，不知道是「不知道」）；
+③ 截断与键重复都要显式（`red_items_truncated` / `red_items_dup`），**任一侧截断或键重复，
+差集一律不下结论**——被截断的全量算出来的 `cleared` 是假的。
+
+依据：GX `result_format` 的 `unexpected_index_column_names` 要「primary key (PK) column(s)
+or other columns with unique identifiers」；`include_unexpected_rows` 返回 EVERY row、
+「unmanageable amount of data」——所以台账只放键、不放行；`partial_unexpected_count`
+把「这是部分」做成显式参数，且 `partial_unexpected_index_list` 与 `unexpected_index_list`
+字段分开；dbt snapshots 的 `unique_key` 要求「really unique」——键不唯一，差集就是噪声。
+
+怎么发现违反：`grep red_items gov_check_run` 的条数应当跟着班次涨；
+页面「逐项」列出现 `未写 / 列不出 / 超上限` 时，那一格**表示这一维没有结论**，读的人要先看见它。
+静态闸 `tests/test_red_items.py::RecordSitesTest` 扫 6 个文件 12 个写点，全部要有交代
+（注释与 docstring 里的说明文字先排除，否则闸变噪声——它只看「这段代码附近有没有提」，
+看不出「提到了但传给了别的 dict」）。
+
+失效条件：某道判据的红项数常态化破 `red_items.CAP`（现 500）→ 该补分组键，不是调大上限；
+调大必须同时重算台账单行体积上限。`norm()` 只做 ISO/布尔/去空白，`1` 与 `1.0` 仍是两个键，
+列类型混写时差集会误报。
+
 **一句话版本：不看分母的绿，不算绿；没有过去的自己，「变了」也不算判过。**
 
 **数据面改动前的必读**（笔记库 `90_生产骨架/34_E_数据面/`）：
@@ -509,6 +537,7 @@ dbt `run_results.json` 把 `status` 与 `failures` 放在两列。三家都在�
 | 缺失的写法：NaN 不是 NULL，所以没人认领它 | 碰 `missing_encoding`、非有限数、空值档位 |
 | 三条判据的底气：中位数、不反推、未登记拒跑 | 改 `value_domain.py` 任一判据前 |
 | 三种静默失效：删多了、没听见、记不到 | 判据要依赖「变化」而不是「当前值」时 |
+| `35_F_判定与护栏/失败模式表（FMEA）：先列会怎么坏，再配判据`（F-49～F-51） | 加字段/加逐项身份/做差集前：先看这条在表里有没有编号，没有就先登记 |
 
 依据=笔记《不看分母的绿不算绿》第六节：Google《Data Validation for ML》(MLSys 2019) 的
 distribution skew（服务分布 vs 训练分布，无 baseline 算不出来）、ISO/IEC 25012 的 completeness

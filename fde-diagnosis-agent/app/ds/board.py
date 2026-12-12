@@ -53,10 +53,22 @@ no_history, unknown}`，取的是「这一行」与「同一个 `check_id` 的�
   真库反证：`alert_sweep` 上一轮 `ok / red_count=2`（推了两条），按计数算会判成
   「上一轮有红、这一轮清了」——而它从来没有违约。档位是 K-17/K-18 统一过的那根轴。
 
-局限（写进 DOC-164）：差分只到**判据级**。同一判据里「上周红的是 A 列、这周红的是 B 列」
-会显示成 `persisting`——因为台账里普遍没有逐项身份（只有 `time_alignment` 写了
-`red_ids`，而它是 2 个库名，不是行身份）。要做到逐项差分，得由写侧补一份稳定的
-`details.red_items`，那条登记在 K-20。
+第六条：判据级不够，还要逐项（K-20）
+--------------------------------
+K-15 的差分会把「上周红 A 行、这周红 B 行」显示成 `persisting`——行数一样，
+做事的人和没做事的人看起来一样。所以写侧另交一份 `details.red_items`
+（规约与一手依据见 `app/ds/red_items.py`），读侧在这里做集合差集：`new_items` /
+`cleared_items` 与 `items_state ∈ diffed / unwritten / cur_omitted / prev_omitted /
+no_prev / truncated / dup_keys`。
+
+三条边界，缺一条就会造出比「不分项」更糟的假象：
+- **老台账没有这一维**（`unwritten`）→ 不下差集，也不当「清空」；
+- **任一侧被截断**（`truncated`）→ 两个方向都不下结论（`new` 同样会误报）；
+- **键不唯一**（`dup_keys`）→ 差集无意义，只报「身份不唯一」。
+
+仍然到不了的地方（如实写在 DOC-165）：`time_alignment` 的红单位是行、台账里只有
+库对身份；`data_contract` 的隔离行没有主键——这两道固定 `cur_omitted`。
+它们要逐项，得先有能指到行的东西，不是把键写得更花。
 
 失效条件
 --------
@@ -73,6 +85,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+from . import red_items
 from . import runlog
 
 # 与 `runlog` 模块注释里的「超过 24 小时就报红」同一个数：两处口径必须一致，
@@ -197,6 +210,11 @@ def check_view(row: dict, now: datetime | None = None,
     violations = d.get("violation_count")
     violations = int(violations) if isinstance(violations, (int, float)) else None
     attribution = red_state(row, prev)
+    # 逐项身份（K-20）：判据级差分看不出「上周红 A 行、这周红 B 行」。
+    # `items` 是这一轮写侧给出的键（可能被截断、可能列不出来），`idiff` 是两个方向
+    # 的差集；两者都要透传，页面才能说「新增 2 项 · 清掉 1 项」而不是「持续红」。
+    items = red_items.payload_of(d)
+    idiff = red_items.diff(d, _details(prev) if prev is not None else None)
     return {
         "check_id": row.get("check_id") or "?",
         "run_id": row.get("run_id"),
@@ -223,6 +241,14 @@ def check_view(row: dict, now: datetime | None = None,
         "red_state": attribution["state"],
         "code_changed": attribution["code_changed"],
         "caveat": attribution["caveat"],
+        # 逐项维（K-20）：键本身（截断后的前 CAP 条）、真实项数、差集结果。
+        "red_items": items["items"],
+        "red_items_total": items["total"],
+        "red_items_truncated": items["truncated"],
+        "red_items_omitted": items["omitted"],
+        "items_state": idiff["state"],
+        "new_items": idiff["new"],
+        "cleared_items": idiff["cleared"],
     }
 
 
@@ -260,6 +286,10 @@ def summarize(rows: list[dict], expected=None,
             "judged": 0, "considered": 0, "dataset": "",
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
             "red_state": "no_history", "code_changed": None, "caveat": None,
+            # 没跑过就没有逐项信息：这一维 `unwritten`，不是「零项」。
+            "red_items": [], "red_items_total": 0, "red_items_truncated": False,
+            "red_items_omitted": None, "items_state": "unwritten",
+            "new_items": None, "cleared_items": None,
         })
 
     checks.sort(key=lambda c: (_RANK.get(c["status"], 9),
@@ -289,6 +319,14 @@ def summarize(rows: list[dict], expected=None,
         "no_history": sum(1 for c in checks if c["red_state"] == "no_history"),
         "from_check_change": sum(1 for c in checks
                                  if c["caveat"] == "possibly_from_check_change"),
+        # 逐项维（K-20）：这里数的是**判据道数**，不是项数——项的单位各不相同
+        # （行、键、推送条、漂移项），跨判据相加就是 K-19 第 4 条那个错。
+        "items_diffed": sum(1 for c in checks if c["items_state"] == "diffed"),
+        "items_with_new": sum(1 for c in checks if c["new_items"]),
+        "items_with_cleared": sum(1 for c in checks if c["cleared_items"]),
+        "items_unavailable": sum(1 for c in checks if c["items_state"] in
+                                 ("unwritten", "cur_omitted", "prev_omitted", "dup_keys")),
+        "items_truncated": sum(1 for c in checks if c["items_state"] == "truncated"),
         "stale_hours": stale_hours,
     }
     return {"generated_at": now.isoformat(), "checks": checks, "totals": totals}

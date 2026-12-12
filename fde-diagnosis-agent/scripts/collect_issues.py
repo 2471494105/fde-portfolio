@@ -46,6 +46,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.ds import runlog  # noqa: E402
+from app.ds import red_items as dsred  # noqa: E402
 
 PY = sys.executable
 DSN_DEFAULT = "postgresql://postgres:postgres@localhost:5432/fde_client"
@@ -95,6 +96,10 @@ def from_contract(payload: dict) -> dict:
             "quarantine_samples": q.get("samples") or {},
             "assert_total": payload.get("total"),
             "checked_at": payload.get("checked_at"),
+            # 逐项身份（K-20）：这一道**列不出来**——`ids` 里是断言名与原因名，
+            # 不是行；隔离行 `quarantine_rows` 可能 500 行而原样样本每原因只存一条，
+            # 拿原因名冒充 500 行的身份，差集会算出「清了 499 行」这种假结论。
+            **dsred.payload(None, total=red),
         },
     }
 
@@ -116,6 +121,7 @@ def from_values(payload: dict) -> dict:
     都没下，写成 ok 就是假绿（详见下面 status 那段注）。
     """
     ids: list[str] = []
+    item_keys: list[str] = []   # K-20 逐项身份：比 `ids` 多一段判据名，见下面 details 注
     notes: list[str] = []
     thin: list[dict] = []      # 判了但没判全的格子（checked != considered）
     base: dict | None = None   # 这一次有没有「过去的自己」
@@ -143,6 +149,7 @@ def from_values(payload: dict) -> dict:
             else:
                 continue
             ids.append(f"{table}:{f.get('column')}")
+            item_keys.append(f"{table}:{f.get('column')}:{f.get('check')}")
         for c in t.get("coverage") or []:
             judged += int(c.get("checked") or 0)
             considered += int(c.get("considered") or 0)
@@ -204,6 +211,10 @@ def from_values(payload: dict) -> dict:
             "considered": considered,
             "coverage": thin,
             "baseline": base,
+            # 逐项身份（K-20）：一项 = 一个越界格子 `表:列:判据`。
+            # 键里带 `check` 是必须的：`ids` 只到 `表:列`，同一列被两条判据同时判红
+            # 时会映到同一个键（`red_items_dup` 会把它报出来，但那时差集已经不可用了）。
+            **dsred.payload(item_keys, total=red + yellow),
         },
     }
 

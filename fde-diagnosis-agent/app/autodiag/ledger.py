@@ -56,10 +56,20 @@ def record(verdict: str, duration_ms: int, red_count: int = 0,
     分开的理由不是好看——`alert_sweep` 按 `check_id` 分组判静默，
     两件事混在一行里，其中一件停了查不出来。
     """
+    from app.ds import red_items as dsred
     from app.ds import runlog
 
     payload = {"verdict": verdict}
     payload.update(details or {})
+    # 逐项身份（K-20）：这一层是三个调用方的公共入口，规约放这儿，免得每处各写一遍
+    # 又各自漂。身份取 `alert_id`（事件诊断）或 `设备#工位`（回归），都拿不到就
+    # 如实写「列不出来」——`red_items` 里不许塞 `verdict` 这种整轮只有一个值的字段，
+    # 那会把「换了设备红」显示成「同一项持续红」。
+    if "red_items" not in payload and "red_items_omitted" not in payload:
+        ident = payload.get("alert_id") or (
+            f"{payload.get('device')}#{payload.get('target')}" if payload.get("device") else None)
+        payload.update(dsred.payload([ident] if (red_count > 0 and ident) else [],
+                                     total=max(0, int(red_count))))
     return runlog.record(
         check_id=check_id,
         status=status_for(verdict),

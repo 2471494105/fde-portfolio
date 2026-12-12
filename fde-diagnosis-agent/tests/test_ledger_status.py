@@ -6,7 +6,9 @@
 时踩过的坑」——被判据 5 错杀的小节标题、被判据 3 抓出来的 D-16。
 """
 
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -116,6 +118,47 @@ class RealLedgerTest(unittest.TestCase):
     def test_ledger_is_in_repo(self):
         # 账本被挪走时，闸会退化成 exit 3（未看守）。这条钉住它还在原处。
         self.assertTrue((ROOT / "docs" / "20261125_03_待做总表.md").exists())
+
+
+class ReadCommitsTest(unittest.TestCase):
+    """判据 3 的证据只算「改过代码」的提交（DOC-168）。
+
+    真事：登记 D-87 的那次提交标题里带着编号、却只改了账本，闸把登记读成了实现，
+    新条目一进去就自证违反。这里造一个临时仓把两种情况都摆出来，钉住分界。
+    """
+
+    def _git(self, root, *args):
+        subprocess.run(["git", "-C", str(root),
+                        "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                       check=True, capture_output=True, text=True, encoding="utf-8")
+
+    def test_docs_only_commit_is_not_evidence(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._git(root, "init", "-q", ".")
+            (root / "docs").mkdir()
+            (root / "app").mkdir()
+
+            (root / "docs" / "ledger.md").write_text("x\n", encoding="utf-8")
+            self._git(root, "add", "-A")
+            self._git(root, "commit", "-q", "-m", "台账补 D-900：只是登记")
+
+            (root / "app" / "m.py").write_text("y\n", encoding="utf-8")
+            self._git(root, "add", "-A")
+            self._git(root, "commit", "-q", "-m", "fix(D-901): 真改代码")
+
+            commits, why = read_commits(root)
+            if why:
+                self.skipTest("git 不可用：（%s）" % why)
+            subjects = [s for _, s in commits]
+            self.assertEqual(len(subjects), 1, subjects)
+            self.assertIn("D-901", subjects[0])
+            self.assertNotIn("D-900", "".join(subjects))
+
+    def test_audit_lets_registered_item_stay_notdone(self):
+        # 端到端：状态写「未做」，历史里只有一条纯粹登记它的文档提交 → 不红。
+        broken = audit(entry("D-902", "", "未做"), [])
+        self.assertEqual(broken, [], broken)
 
 
 if __name__ == "__main__":

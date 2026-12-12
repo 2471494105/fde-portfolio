@@ -512,11 +512,39 @@ def check_future(col: str, values: list, dom: dict, now=None) -> Findings:
                             "tz_uncomparable": uncomparable})
     if not future:
         return out
-    out.append(_finding(col, "future", RED,
+    # 档位由登记决定，不由判据拍死（2026-12-12，D-87）。
+    # 为什么要这个口子：`client_a/defect_logs` 的第 5 行（2027/01/01）是**隔离区夹具**，
+    # 它必须留在样本里给 `check_sync` / `data_health` 的 delta 判据和 `check_future`
+    # 自己当正例；一份"故意脏"的样本上，判据若只能红，整张表就永远是红的，
+    # 红的代价是人学会忽略它（`range_severity` 早就走过这条路，同一张表的 conf_pct）。
+    # 一手依据：GX `mostly`（"Return success: True if at least mostly fraction of values
+    # match the expectation"）——「已知的少数不合规」写在期望配置里，不写在判据里；
+    # dbt 的 `severity: error | warn` 也是**逐测试声明**，不是全局放宽。
+    # 失效条件：① 声明的值只许 red/yellow（写错抛错，不静默当默认——`warn` 与「我没判」
+    #   在别处是两件事，混一个就会造出假黄）；② 降成 yellow 之后这列不再有红，
+    #   所以**降档必须同时写 `note` 说清是哪几行、为什么、什么时候失效**，
+    #   且不许拿它当"真脏值也放过"的后门（那要改数据，不是改档位）。
+    sev = dom.get("future_severity") or RED
+    if sev not in (RED, YELLOW):
+        raise ValueError(f"{col}: future_severity 只认 {RED}/{YELLOW}，登记里写的是 {sev!r}")
+    out.append(_finding(col, "future", sev,
                         f"{len(future)}/{len(filled)} 个值在 {FUTURE_TOLERANCE_DAYS} 天之后"
                         f"（已发生的时间戳不该在未来）",
                         [str(x) for x in future[:3]]))
     return out
+
+
+def _no_event_why(roles: dict) -> str:
+    """「没有事件列」这件事，是没登记，还是登记了静态属性？一句话说清。
+
+    2026-12-12（D-87）：原来不分这两种，一律说"是没声明"。`client_a/devices.install_dt`
+    是安装日期——**登记成 attribute 才是对的**，此时再劝人去补 event 等于教人把
+    静态属性伪装成事件流（那会让停更判据对着一个不流动的值天天报）。
+    """
+    if not roles:
+        return "是没声明，不是没停更；补登记 event 才会有停更判据"
+    return ("这样登记是对的，静态属性不该有停更判据；若这张表其实有只增不减的时间列，"
+            "改那一列的 temporal_role")
 
 
 def check_coverage(col: str, values: list, dom: dict) -> Findings:
@@ -790,10 +818,15 @@ def analyze(client: str, table: str, path=None, limit: int | None = DEFAULT_LIMI
     event_cols = [c for c, d in doms.items() if d.get("temporal_role") == "event"]
     time_cols = [c for c, d in doms.items() if profile.is_temporal_domain(d)]
     if time_cols and not event_cols:
+        roles = {c: d["temporal_role"] for c, d in doms.items() if d.get("temporal_role")}
+        if roles:
+            pairs = "、".join(f"{c}={r}" for c, r in sorted(roles.items()))
+            head = f"没有事件列（登记的是 {pairs}）"
+        else:
+            head = f"没有列登记 temporal_role=event（有时间的列：{'、'.join(time_cols)}）"
         findings.append(_finding(
             "(表)", "stale", NOTE,
-            f"没有列登记 temporal_role=event（有时间的列：{'、'.join(time_cols)}）"
-            f"——停更判据在这张表上不会红，是没声明，不是没停更",
+            f"{head}——停更判据在这张表上不会红：{_no_event_why(roles)}",
             reason=NOT_JUDGED, why=TEMPORAL_UNREGISTERED))
 
     severities = {f["severity"] for f in findings}

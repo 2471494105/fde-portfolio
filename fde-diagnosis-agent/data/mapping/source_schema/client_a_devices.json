@@ -57,7 +57,9 @@
       ]
     },
     "install_dt": {
-      "format": "%Y/%m/%d"
+      "format": "%Y/%m/%d",
+      "temporal_role": "attribute",
+      "note": "安装日期是设备档案上的静态属性，不是事件流：一台设备装好了就不再变，登记 event 会让停更判据对着一个不流动的值天天报。登记 attribute 是为了让表级那句「没有列登记 temporal_role」变成「登记过、只是不是事件流」——两者的处置完全不同（前者是漏登记，后者是本来就该这样）。"
     },
     "equip_no": {
       "allow_empty": true,

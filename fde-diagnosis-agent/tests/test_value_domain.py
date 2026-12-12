@@ -138,6 +138,11 @@ class TestAnalyzeOnRealSamples(unittest.TestCase):
         第 5、6 行 150 与 -10（超域）。加 future 判据之前 2027 那行没人看得见，
         所以这条断言从「只有 conf_pct 一条」改成两条——是判据补齐后的事实，
         不是为了让测试变绿而放宽。
+
+        2026-12-12 再改：未来时间那一档由登记决定（`future_severity`），这一列的
+        2027 行是隔离区夹具（`eval/quarantine_fixtures.json` 有认领），登记里降成黄。
+        于是整表 exit 从 1 变 0——变的不是判据，是「这一行算不算真脏」的声明。
+        判据本身仍默认红（见 `TestFuture.test_future_is_red`），只有显式登记才降档。
         """
         dev = vd.analyze("client_a", "devices")
         self.assertEqual(dev["exit"], 0, dev["findings"])
@@ -150,9 +155,9 @@ class TestAnalyzeOnRealSamples(unittest.TestCase):
                           ("(表)", "stale", "note")})
 
         logs = vd.analyze("client_a", "defect_logs")
-        self.assertEqual(logs["exit"], 1, logs["findings"])
+        self.assertEqual(logs["exit"], 0, logs["findings"])
         self.assertEqual({(f["column"], f["check"], f["severity"]) for f in logs["findings"]},
-                         {("conf_pct", "range", "yellow"), ("captured_at", "future", "red"),
+                         {("conf_pct", "range", "yellow"), ("captured_at", "future", "yellow"),
                           ("(表)", "drift", "yellow"), ("(表)", "stale", "note")})
 
     def test_quantum_shift_on_real_shape_is_breaking(self):
@@ -231,6 +236,24 @@ class TestFuture(unittest.TestCase):
 
     def test_empty_is_ignored(self):
         self.assertEqual(vd.check_future("t", ["", None], self.FMT, now=self.NOW), [])
+
+    def test_declared_yellow_declines_the_grade(self):
+        """降档只能来自登记：判据本身仍默认红（上一条），点名写了才降。"""
+        dom = dict(self.FMT, future_severity="yellow")
+        f = vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW)
+        self.assertEqual(f[0]["severity"], vd.YELLOW)
+        self.assertEqual(f[0]["check"], "future")
+
+    def test_declared_red_is_still_red(self):
+        dom = dict(self.FMT, future_severity="red")
+        f = vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW)
+        self.assertEqual(f[0]["severity"], vd.RED)
+
+    def test_bad_severity_raises_instead_of_guessing(self):
+        """写错档位名不许静默退回默认红，也不许当成绿——直接炸，免得登记看错了还以为生效了。"""
+        dom = dict(self.FMT, future_severity="warning")
+        with self.assertRaises(ValueError):
+            vd.check_future("t", ["2027-01-01 08:00"], dom, now=self.NOW)
 
 
 class TestCoverage(unittest.TestCase):
@@ -518,13 +541,18 @@ class TestTableStatus(unittest.TestCase):
 
     def test_real_tables_say_what_they_mean(self):
         """真样本：devices 只有「没判成」（列可空、没登记 event），如实记 skipped；
-        defect_logs 有真红（未来时间戳）与真黄（越界百分比）。这两个值是改动结果，
-        不是为了让测试变绿放宽。"""
+        defect_logs 有一条真黄（越界百分比）和一条登记后降档的黄（未来时间戳的夹具行）。
+        这两个值是改动结果，不是为了让测试变绿放宽。
+
+        2026-12-12（D-87）：原来这里是 `status=red`，靠的是 2027 那行未来时间戳；
+        那行是隔离区夹具、登记里已点名降黄，所以整表落到 `warn`——红的消失要能在
+        登记里找到出处（`client_a_defect_logs.json` 的 `future_severity` + note），
+        不是判据被改松了。"""
         dev = vd.analyze("client_a", "devices")
         self.assertEqual(dev["status"], "skipped", dev["findings"])
         self.assertTrue(all(f["reason"] == vd.NOT_JUDGED for f in dev["findings"]), dev["findings"])
         logs = vd.analyze("client_a", "defect_logs")
-        self.assertEqual(logs["status"], "red", logs["findings"])
+        self.assertEqual(logs["status"], "warn", logs["findings"])
         self.assertTrue(any(f["severity"] == vd.YELLOW and f["reason"] == vd.VIOLATION
                             for f in logs["findings"]), logs["findings"])
 

@@ -62,7 +62,9 @@
       "note": "真实样本第 5、6 行是 150 与 -10，属隔离区夹具（check_data_contract 需要它们触发断言），不是源端口径变化；整列量纲真变了（全列 ≤1）仍然判 breaking"
     },
     "captured_at": {
-      "format": "%Y/%m/%d %H:%M"
+      "format": "%Y/%m/%d %H:%M",
+      "future_severity": "yellow",
+      "note": "第 5 行（rec_id=4）的 2027/01/01 08:00 是隔离区夹具：check_sync 重放这份样本时用它喂 data_health 的 delta 判据、也给 check_future 自己当正例（eval/quarantine_fixtures.json 有登记）。所以本列的未来时间降为黄：仍然出声、仍然计数，但不让一行夹具把整表判红。失效条件：这一行若被换成真数据，降黄就是给真脏值开后门，必须当天改回默认红。另：本列**故意不登记 temporal_role=event**——这条夹具会让 max(captured_at) 停在 2027，停更判据从此不可能红，宁可少判一条也不假判。"
     },
     "judge": {
       "enum": [

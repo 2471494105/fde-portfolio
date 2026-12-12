@@ -470,6 +470,31 @@ Dataset `unique name within the datasource namespace`——名字只在 namespac
 `tests/test_ids_contract.py::VerifyHarnessDoesNotRecordTest` 静态钉住（找 argv 列表，
 **不要按 `run([` 找调用**——`CASES` 里先登记后执行的探针会漏掉，变异反证时全绿）。
 
+**第七件事：写侧加的字段，读侧必须有一个消费点，否则算「没加完」。**
+
+判据台账连着加了四列——`skipped`（K-14）、`red_count`/`yellow_count`（K-16）、
+`details.reason`（K-18）、`dataset`（K-13）——每列都有单测、CLI 都打印，
+而中控台对 `gov_check_run` **零命中**。于是「没跑」「没判」「静默」三种状态，
+在屏幕上和「全绿」长得一模一样；`time_alignment` 静默 181 小时、`alert_sweep`
+`ok` 却带了两个数，谁都不知道。这句话本来写在自己的注释里：
+`runlog.STATUSES` 说「下游一处都不显示 skipped，它就是只进不出的死状态，
+判据：grep 的消费点 ≥ 2」。
+
+规矩是**同一个提交里交两样东西**：数据（字段/接口）与屏幕（谁把它显示出来）。
+依据：Prometheus `absent()` 把「没有 series」与「值为 0」分成两条路；
+DataHub `AssertionResultType` 单列 `INIT` / `INSUFFICIENT_DATA`；
+dbt `run_results.json` 把 `status` 与 `failures` 放在两列。三家都在防同一件事：
+把一个「不知道」显示成「零」。
+
+怎么发现违反：`grep` 新字段名在 `app/web/`（或任一展示层）出现几次；
+再用 `tests/test_board.py::PageWiringTest` 那种静态断言钉住——路由在不在、
+`fetch` 在不在、渲染函数有没有被**调用**、几个维度词在不在、有没有把不同单位的数加起来。
+测「数算得对不对」的用例挡不住这一条：它们全绿，而屏幕是空的。
+
+顺带一条口径：**不同单位的数不许相加**。`alert_sweep.red_count` 是推送条数、
+`data_contract` 是违约项、`time_alignment` 是错位行，第一版页面加起来显示
+「442 个问题」——加法的前提是同单位，跨判据求和出来的数什么都不是。
+
 **一句话版本：不看分母的绿，不算绿；没有过去的自己，「变了」也不算判过。**
 
 **数据面改动前的必读**（笔记库 `90_生产骨架/34_E_数据面/`）：

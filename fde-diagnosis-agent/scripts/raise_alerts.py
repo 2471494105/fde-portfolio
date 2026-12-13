@@ -44,6 +44,7 @@ if str(ROOT) not in sys.path:
 
 from app.ds import alerts as al  # noqa: E402
 from app.ds import runlog  # noqa: E402
+from app.ds import series  # noqa: E402
 from app.ds import red_items as dsred  # noqa: E402
 from app.ds.coverage import (  # noqa: E402
     SCHEDULED_CHECK_IDS, UNMANNED_CHECK_IDS,
@@ -191,6 +192,22 @@ def load_open_order_keys(dsn: str) -> list[str]:
         return [r[0] for r in cur.fetchall()]
 
 
+def _run_order(row: dict) -> tuple:
+    """告警侧的「谁更新」排序键：`(ran_at, run_id)`。
+
+    为什么要显式排序（2026-12-13）：SQL 已按 `(check_id, dataset)` 分区，同一个
+    `check_id` 会拿到至多 2×语料数 行，而 `ORDER BY check_id, rn` 会把不同语料的
+    rn=1 混在一起。不排序就取 `runs[0]/runs[1]`，等于让「上一轮」来自另一份语料。
+    `run_id DESC` 是破平键：同一秒跑完两个 check 时，不破平会让红变绿读成绿变红。
+
+    失效条件：`plan()` 开始用到第三行（如「连续几轮红」），那时要改 SQL 的 `rn <= 2`
+    与这里一起加常量 N，别只改一边。
+    """
+    t = row.get("ran_at")
+    ts = t.timestamp() if hasattr(t, "timestamp") else float("-inf")
+    return (ts, int(row.get("run_id") or 0))
+
+
 def as_run(row: dict) -> dict:
     d = row.get("details") or {}
     return {
@@ -227,13 +244,12 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     同一份 rows 在不同环境里给出不同结果——重放旧账本时会得到另一份事件清单。
     `main()` 传这一份，测试也能钉住"传进来的就是唯一真相"。
     """
-    by_check: dict[str, list[dict]] = {}
-    for r in rows:
-        by_check.setdefault(r["check_id"], []).append(r)
+    by_key = series.group_rows(rows)
 
     events: list[dict] = []
     closes: list[dict] = []
-    for check_id in al.RED_FROM_LEDGER:
+    for key in by_key:
+        check_id = key.check_id
         # 扫描自己的 red_count 是「本次新增推送数」，不是违约行；拿它做红事件会自指造噪音
         if check_id == "alert_sweep":
             continue
@@ -241,15 +257,17 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
         # 上一轮把这两类硬接成客户事件（#6/#7），客户点进去会发现那条脏行不在自己库里；
         # 这里顺手把已经开着的旧事件关掉，理由写清楚是口径问题、不是数据修好了。
         if al.is_external(check_id):
-            closes.append({"dedup_key": f"{check_id}:red",
+            closes.append({"dedup_key": f"{key.label()}:red",
                            "reason": "口径更正：外部自检（fde_sandbox / 源端样本）不计入客户库事件"})
             continue
-        runs = by_check.get(check_id) or []
-        if not runs:
+        if check_id not in al.RED_FROM_LEDGER:
             continue
+        runs = sorted(by_key[key], key=_run_order, reverse=True)
         cur = as_run(runs[0])
         prev = as_run(runs[1]) if len(runs) > 1 else None
-        out = al.plan_transition(check_id, prev, cur, owner=al.OWNERS.get(check_id))
+        # 身份用 `key.label()`：未知语料保持 `check_id`（旧 key 逐字不变），
+        # 其他语料 `check_id@dataset`——两份语料的同一条红挤在同一个 key 上会互相关闭。
+        out = al.plan_transition(key.label(), prev, cur, owner=al.OWNERS.get(check_id))
         events.extend(out["events"])
         closes.extend(out["closes"])
 
@@ -267,8 +285,16 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # 既不在红通道、又会被 external 排除，那就是彻底沉默。
     # 报出来也不会被误读成客户数据问题——`plan_transition` 给它固定的是
     # 「判据自己跑挂了 / amber」，不是数据红。
-    for cid, runs in by_check.items():
-        cur = as_run(runs[0])
+    # 下面两支（「判据自己跑挂了」与「哨兵发不出消息」/静默）按 `check_id` 合起来看：
+    # 运行健康和「多久没跑」是判据的全局属性，不是某一份语料的属性——按语料拆开会让
+    # 一份语料崩了、另一份正常时被算成「已恢复」，也会让静默题面拼出 `check_id@dataset`，
+    # 与清单里的 `check_id` 对不上而假报「从没跑过」。
+    by_cid: dict[str, list] = {}
+    for key, grp in by_key.items():
+        by_cid.setdefault(key.check_id, []).extend(grp)
+
+    for cid, runs in by_cid.items():
+        cur = as_run(sorted(runs, key=_run_order, reverse=True)[0])
         if cur.get("status") != "error":
             continue
         events.extend(al.plan_transition(cid, None, cur)["events"])
@@ -276,7 +302,7 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # 哨兵自己发不出消息：单独一支。它既不是数据红（`red_count` 的口径是推送数）、
     # 也不是 error（那表示脚本崩了）——它表示「跑完了，但没送到人手上」。
     # 上面那个循环对它整条 continue，`status='fail'` 因此曾经零事件。
-    delivery = al.delivery_events(by_check.get("alert_sweep") or [])
+    delivery = al.delivery_events(by_cid.get("alert_sweep") or [])
     events.extend(delivery["events"])
     closes.extend(delivery["closes"])
 
@@ -284,7 +310,7 @@ def plan(rows: list[dict], orders: list[dict], now: datetime,
     # 事件用的（外部自检的结果不进客户库事件流），跟「它多久没跑」是两件事。
     # 剔了会有个很难看的假事件：source_values 明明刚跑过，因为被剔出 last，
     # 题面里找不到它的 ran_at，于是被报成「从没跑过」。
-    last = {cid: as_run(rs[0]) for cid, rs in by_check.items() if rs}
+    last = {cid: as_run(sorted(rs, key=_run_order, reverse=True)[0]) for cid, rs in by_cid.items() if rs}
     # 静默的题面 = 「清单里该跑的全部」∪「台账里跑过的」。
     #
     # 用清单当权威、历史只作补充。只用历史的话，一个**从没写过台账**的判据

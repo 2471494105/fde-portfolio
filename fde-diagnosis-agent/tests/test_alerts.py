@@ -522,6 +522,62 @@ class LedgerReadContract(unittest.TestCase):
                          "本轮就是红的，不该去关红事件——关了说明顺序读反")
 
 
+class TwoCorpusSplit(unittest.TestCase):
+    """两份语料同一条判据：红事件必须分开，静默与自检必须合并。
+
+    2026-12-13 的事故：中控台已按两列分区读台账，告警侧仍 `setdefault(check_id)`，
+    于是两份语料的最新两轮被当成同一条序列的 cur/prev——A 的红会被 B 的绿关掉。
+    """
+
+    @staticmethod
+    def _ra():
+        return LedgerReadContract._ra()
+
+    def test_two_datasets_get_two_red_keys(self):
+        now = datetime(2026, 12, 13, 12, 0, tzinfo=TZ)
+        rows = [
+            {"check_id": "defect_fields", "dataset": "客户A", "run_id": 3,
+             "ran_at": now, "status": "fail", "red_count": 1, "details": {"ids": ["A"]}},
+            {"check_id": "defect_fields", "dataset": "客户A", "run_id": 2,
+             "ran_at": now - timedelta(hours=1), "status": "ok", "red_count": 0,
+             "details": {"ids": []}},
+            {"check_id": "defect_fields", "dataset": "客户B", "run_id": 5,
+             "ran_at": now, "status": "fail", "red_count": 1, "details": {"ids": ["B"]}},
+            {"check_id": "defect_fields", "dataset": "客户B", "run_id": 4,
+             "ran_at": now - timedelta(hours=1), "status": "ok", "red_count": 0,
+             "details": {"ids": []}},
+        ]
+        events, _closes, _ = self._ra().plan(rows, [], now)
+        keys = [e["dedup_key"] for e in events]
+        self.assertIn("defect_fields@客户A:red", keys)
+        self.assertIn("defect_fields@客户B:red", keys)
+        self.assertNotIn("defect_fields:red", keys, "两份语料不许挤回旧 key")
+
+    def test_unknown_dataset_keeps_legacy_key(self):
+        now = datetime(2026, 12, 13, 12, 0, tzinfo=TZ)
+        rows = [
+            {"check_id": "defect_fields", "dataset": None, "run_id": 3, "ran_at": now,
+             "status": "fail", "red_count": 1, "details": {"ids": ["A"]}},
+            {"check_id": "defect_fields", "dataset": "", "run_id": 2,
+             "ran_at": now - timedelta(hours=1), "status": "ok", "red_count": 0,
+             "details": {"ids": []}},
+        ]
+        events, _c, _ = self._ra().plan(rows, [], now)
+        self.assertEqual([e["dedup_key"] for e in events if e["dedup_key"].endswith(":red")],
+                         ["defect_fields:red"], "未知语料要保持旧 key：否则改造会制造假关闭")
+
+    def test_silence_stays_per_check_not_per_dataset(self):
+        """静默是判据属性：「多久没跑」不因为换了一份语料就重置。"""
+        now = datetime(2026, 12, 13, 12, 0, tzinfo=TZ)
+        rows = [
+            {"check_id": "defect_fields", "dataset": "客户A", "run_id": 3,
+             "ran_at": now, "status": "fail", "red_count": 1, "details": {"ids": ["A"]}},
+        ]
+        _e, closes, _ = self._ra().plan(rows, [], now)
+        self.assertNotIn("defect_fields@客户A:silent", [c["dedup_key"] for c in closes],
+                         "静默按语料拆开会造出清单里不存在的 key，被报成从没跑过")
+
+
 class PlanSilentUniverse(unittest.TestCase):
     """静默的题面是「清单 ∪ 历史」，不是「历史」。
 

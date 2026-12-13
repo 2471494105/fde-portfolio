@@ -93,6 +93,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import red_items
 from . import runlog
+from . import series
 
 # 与 `runlog` 模块注释里的「超过 24 小时就报红」同一个数：两处口径必须一致，
 # 否则页面说绿、告警说静默。依据是巡检 30 分钟一轮（48 轮 ≈ 24 h）与
@@ -329,7 +330,7 @@ def check_view(row: dict, now: datetime | None = None,
         "run_id": row.get("run_id"),
         # 语料身份（K-13 的后半截，2026-12-13）：接第二份语料时，同一个 check_id 会有
         # 两张卡，人只能靠这一列区分它们。空串照原样交给页面，不编「默认语料」。
-        "dataset": str(row.get("dataset") or ""),
+        "dataset": series.key_of(row).dataset,
         "status": status,
         "status_label": _LABEL.get(status, status),
         "red": red,
@@ -386,7 +387,7 @@ def check_view(row: dict, now: datetime | None = None,
         "notes_other": max(0, _count(d.get("notes")) - _nj),
         "judged": _judged,
         "considered": _considered,
-        "dataset": row.get("dataset") or "",
+        "dataset": series.key_of(row).dataset,
         "ran_at": row.get("ran_at").isoformat() if isinstance(row.get("ran_at"), datetime) else row.get("ran_at"),
         "age_hours": None if age is None else round(age, 1),
         "stale": bool(stale),
@@ -417,22 +418,16 @@ def summarize(rows: list[dict], expected=None,
     （只给归因维用）。传一行就是 `no_history`，不猜。
     """
     now = now or datetime.now(timezone.utc)
-    # 分组键是 **(check_id, dataset)**，不是 check_id（2026-12-13）。依据：K-13 的闸守的是
-    # 「一个 check_id 只许一份语料」，而那只在「读侧先改」之后才立得稳（Prometheus 数据
-    # 模型：任一 label 值变了就是另一条序列——dataset 就是那个 label）。现在只有一份语料，
-    # 分组结果与旧口径逐条相同；等真有第二份，同一 check_id 会出两张卡，「上一行」也只
-    # 与同语料的那一行比，红数不会在两次运行之间来回跳。
-    groups: dict[tuple[str, str], list[dict]] = {}
-    seen_ids: set[str] = set()
-    for row in rows:
-        cid = row.get("check_id")
-        if not cid:
-            continue
-        seen_ids.add(cid)
-        groups.setdefault((cid, str(row.get("dataset") or "")), []).append(row)
+    # 分组键由 `series.group_rows()` 一处给出（S1，2026-12-13）：身份是
+    # `SeriesKey(check_id, dataset)`，不是「一个 check_id 加一个可选参数」。
+    # 依据 Prometheus 数据模型：任一 label 值变了就是另一条序列——`dataset` 就是那个 label。
+    # 现在只有一份语料，分组结果与旧口径逐条相同；等真有第二份，同一 check_id 会出两张卡，
+    # 「上一行」也只与同语料的那一行比，红数不会在两次运行之间来回跳。
+    groups = series.group_rows(rows)
+    seen_ids: set[str] = {key.check_id for key in groups}
 
     checks = []
-    for grp in groups.values():
+    for key, grp in groups.items():
         grp.sort(key=_order_key, reverse=True)
         checks.append(check_view(grp[0], now=now, stale_hours=stale_hours,
                                  prev=grp[1] if len(grp) > 1 else None))
@@ -450,7 +445,7 @@ def summarize(rows: list[dict], expected=None,
             "not_judged_items_truncated": False,
             "not_judged_why_conflict": 0, "notes_other": 0,
             "unreadable_fields": 0, "not_judged_why_dirty": 0,
-            "judged": 0, "considered": 0, "dataset": "",
+            "judged": 0, "considered": 0, "dataset": series.UNKNOWN_DATASET,
             "ran_at": None, "age_hours": None, "stale": False, "details_ok": False,
             "red_state": "no_history", "code_changed": None, "caveat": None,
             # 没跑过就没有逐项信息：这一维 `unwritten`，不是「零项」。

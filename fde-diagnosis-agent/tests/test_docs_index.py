@@ -5,8 +5,12 @@
 它红的时候，你看不出是自己写错了索引，还是判据自己错了。普查时它是 33 节里唯一
 一个没有判据函数、也没被任何用例点过名的节（48 行里零行被执行）。
 
-这里把它的四条判据各自弄坏一次：篇数、行数、编号、目录多文件。每一条都必须是
+这里把它的判据各自弄坏一次：篇数、行数、编号、目录多文件、缺文件、墓碑。每一条都必须是
 「改坏一处 → 退出码 1」，而不是「跑一遍真仓库恰好是绿的」。
+
+另外钉住一条**曾经是死的**判据（`DOC-187` 六.19）：有墓碑行时，篇数不可能同时等于
+「表格行数」与「docs/ 的文件数」——原来要求两者相等，导致补了 `不可引用` 仍然红。
+现在篇数只与文件数比，行数改判「文件数 + 墓碑数」。
 """
 
 import contextlib
@@ -66,14 +70,33 @@ class SectionTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("一致。", out)
 
-    # ---- 判据：标题篇数 == 表格行数 == docs/ 里的 md 数 ----
+    # ---- 判据：标题篇数 == docs/ 里的 md 数（行数是打印项，不再比） ----
 
     def test_title_count_wrong_is_red(self):
         self.build(3, [("DOC-1", "a.md", "有效"), ("DOC-2", "b.md", "有效")],
                    ["a.md", "b.md"])
         code, out = self.run_it()
         self.assertEqual(code, 1, out)
-        self.assertIn("标题写 3 篇，表格实际 2 行", out)
+        self.assertIn("标题写 3 篇，docs/ 实际 2 个 md", out)
+
+    # ---- 墓碑：真墓碑必须绿（原来这条是死的，补了 `不可引用` 仍红） ----
+
+    def test_tombstone_row_keeps_index_green(self):
+        self.build(1, [("DOC-1", "a.md", "有效"),
+                       ("DOC-2", "ghost.md", "**不可引用**·文件从未入库")],
+                   ["a.md"])
+        code, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertIn("墓碑 1 行：DOC-2", out)
+
+    def test_row_count_must_equal_files_plus_tombs(self):
+        # 墓碑行数与真实文件数对不上：这里 b.md 在盘上、却没进索引，行数却只有 2。
+        self.build(2, [("DOC-1", "a.md", "有效"),
+                       ("DOC-2", "ghost.md", "不可引用")],
+                   ["a.md", "b.md"])
+        code, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn("表格 2 行 ≠ docs 2 个 md + 墓碑 1 行", out)
 
     def test_missing_title_line_is_red(self):
         self.index.write_text("| `DOC-1` | `a.md` | 主题 | 有效 |\n", encoding="utf-8")

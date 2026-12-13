@@ -1209,7 +1209,7 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
-现状（2026-12-13 P5 起库第一段）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`，且证的方法体里必须真有一句断言**；薄壳背后 33 节的补证顺序由**覆盖普查**定（不是「节名被提及几次」，量具是 `scripts/section_coverage_census.py`，它没有 `GATE`、不是闸），**六节已有自己的反例（`docs_index` 7 / `device_station` 7 / `freshness` 6 / `ref_integrity` 3 / `defect_fields` 3 / `alarm_ack` 3 = 34 条）**；要库的证走 `tests/pgfix.py` 的临时 schema（库名只认 `fde_test*`），CI 的 `postgres` job 建空库 `fde_test`。
+现状（2026-12-13 P5 起库第一段）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`，且证的方法体里必须真有一句断言**；薄壳背后 33 节的补证顺序由**覆盖普查**定（不是「节名被提及几次」，量具是 `scripts/section_coverage_census.py`，它没有 `GATE`、不是闸），**七节已有自己的反例（`docs_index` 9 / `device_station` 7 / `freshness` 6 / `ref_integrity` 3 / `defect_fields` 3 / `alarm_ack` 3 / `data_contract` 3 = 34 条，另有夹具自检 5 条）**；要库的证走 `tests/pgfix.py` 的临时 schema（库名只认 `fde_test*`），CI 的 `postgres` job 建空库 `fde_test`。
 
 1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
    `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。
@@ -1270,3 +1270,9 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
     没库才 `SkipTest`（CI 的 `postgres` job 建它，并对 `skipped=` 判红）。
     为什么不是建库：`fde_rag` 是参考线、`fde_client` 是客户模型（在 mock-mes），第三个库只装测试自己的表，
     空库一条数据都不要——否则又回到「两份要同步的真相」。
+
+17. **一节的取数只认一个来源：`--dsn` / `--table` 传到哪，那一节就只能读到哪。**
+    出现「A 子判据按参数、B 子判据按默认值」就是接线错（`status_policy` 现在就是：
+    `--dsn` 进了 `check_db_states`，取工单行那条 `load_wo_rows()` 还连着客户库）。
+    这种错不会让闸变红，只会让「他换了库以为验过了」——所以要在改那一节时一起修，
+    不许等夹具指不进去才发现。

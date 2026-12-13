@@ -390,16 +390,25 @@ def section_docs_index() -> int:
             continue
         doc_id, fname = hit.group(1), hit.group(2).strip()
         rows.append((doc_id, fname, line))
-        if any(k in line for k in TOMBSTONE):
+        # 墓碑只认**状态单元格**，并且那个文件必须真的不在。
+        # 为什么要两个条件：正文里引到「不可引用」四个字的行并不少（`DOC-187` 自己那条就在讲
+        # 这条规则），按整行扫会把健康行也算成墓碑——一个词就能给缺失文件开后门。
+        status = line.strip().strip("|").split("|")[-1].strip()
+        if any(k in status for k in TOMBSTONE) and not (DOCS / fname).exists():
             tombs.append(doc_id)
 
     files = sorted(p.name for p in DOCS.glob("*.md") if p.name != INDEX.name)
     problems = []
 
-    if declared != len(rows):
-        problems.append(f"标题写 {declared} 篇，表格实际 {len(rows)} 行")
+    # 篇数只与 docs/ 的真实 md 数比；表格行数降为打印项。
+    # 为什么不再要求「篇数 == 行数」：有墓碑时行数必然等于「文件数 + 墓碑数」，
+    # 一个数不可能同时等于两者——那就是一条永远红、只能靠人手工凑的判据
+    # （`DOC-187` 六.19 记的死规则：补了 `不可引用` 仍红）。改后仍然咬人：
+    # 真墓碑要被数进来（第二查），缺文件不带墓碑照样红（下面的存在性检查）。
     if declared != len(files):
         problems.append(f"标题写 {declared} 篇，docs/ 实际 {len(files)} 个 md（不含索引）")
+    if len(rows) != len(files) + len(tombs):
+        problems.append(f"表格 {len(rows)} 行 ≠ docs {len(files)} 个 md + 墓碑 {len(tombs)} 行")
 
     ids = [r[0] for r in rows]
     dup = {i for i in ids if ids.count(i) > 1}
@@ -420,8 +429,8 @@ def section_docs_index() -> int:
         elif n > 1:
             problems.append(f"{fname} 在索引里出现 {n} 次")
 
-    print(f"标题 {declared} 篇 / 表格 {len(rows)} 行 / docs {len(files)} 个 md"
-          f"（墓碑 {len(tombs)} 行：{', '.join(tombs) or '无'}）")
+    print(f"标题 {declared} 篇 / docs {len(files)} 个 md / 表格 {len(rows)} 行"
+          f" / 墓碑 {len(tombs)} 行：{', '.join(tombs) or '无'}")
     if problems:
         print(f"!! {len(problems)} 处不一致：")
         for p in problems:

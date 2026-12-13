@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """薄壳：实现已并入 `scripts/check_sync.py` 的 `ds_parity` 节。
 
-保留原因：`scripts/parity_selftest.py` 以子进程方式跑这个路径来证明
-「对账抓得住差异」；它要求退出码 0/1/2 与打印逐行不变。跑法不变：
+保留原因：`eval/HARNESS.md` 的「满一个发布周期再删」规则（2026-12-17 到期），
+不是还有调用方——`scripts/parity_selftest.py` 2026-12-13 起改成跑
+`tests/test_ds_parity_section.py`（临时库上的反证），不再走这个路径。
+跑法不变：
     python -X utf8 scripts/check_ds_parity.py
 """
 from __future__ import annotations

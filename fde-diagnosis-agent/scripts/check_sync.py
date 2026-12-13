@@ -47,13 +47,13 @@ for _p in (str(ROOT / "scripts"), str(ROOT)):
         sys.path.insert(0, _p)
 
 import check_data_contract as cdc  # noqa: E402
-from app.ds import get_row_source, get_source  # noqa: E402
+from app.ds import get_row_source, get_source, set_source  # noqa: E402
 from app.ds.delete_sync import ABSENT_CONFIRM, MIN_SNAPSHOT_RATIO, plan_deletes  # noqa: E402
 from app.ds.incremental import plan  # noqa: E402
 from app.ds.mapping import Mapping  # noqa: E402
 from app.ds.status_policy import closed_states, policy_summary  # noqa: E402
 from app.ds.time_axis import TIME_AXIS, axis_issues  # noqa: E402
-from app.ds.pg import DSN as PG_DSN  # noqa: E402
+from app.ds.pg import CONNECT_TIMEOUT, DSN as PG_DSN, PgSource  # noqa: E402
 from app.ds.runlog import CLIENT_DSN as MES_DSN  # noqa: E402
 from app.tools.inspect import inspect_device  # noqa: E402
 
@@ -1705,6 +1705,11 @@ def mtx_main(argv=None) -> int:
 #   打印理由。硬比会把「源没有这张表」记成「数据不一致」，那是假缺陷。
 #
 # 退出码：0 全一致 / 1 有差异 / 2 源不可用。
+#
+# 用法：`python scripts/check_sync.py --only=ds_parity [--pg-dsn=…] [--mes-dsn=…]`
+# 两个 DSN 分别给游标源与行源。给 `--pg-dsn` 时同时把 app/ds 的游标源指到同一个库，
+# 因为逐字段读的是 `inspect_device`，它不认这个字符串——只改枚举处，比对就会去读
+# 另一个库，而两边恰好都有同名设备时屏幕上看不出接线错了（同 `ds_matrix` 的教训）。
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -1781,24 +1786,28 @@ def norm_date(value) -> str:
     return text
 
 
-def pg_device_keys() -> list[str]:
+def pg_device_keys(dsn: str) -> list[str]:
     """以我们自己的库为准枚举键。
 
     MES 有 48 台，我们只收进来 5 台；拿 MES 的 48 台当键，会把「还没接的设备」
     全记成「游标源查无」，那不是数据错，是我们只做了其中一段。键必须来自
     「我们已经声明负责的那部分」。
     """
-    with psycopg.connect(PG_DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+    # connect_timeout：这一节的失败形态是「源不可用 → 退 2」，没有超时就会先挂住
+    # 再谈退几。依据见 `app/ds/pg.py` 的 CONNECT_TIMEOUT 注释（黑洞地址实测 130 s+）。
+    with psycopg.connect(dsn, row_factory=dict_row,
+                         connect_timeout=CONNECT_TIMEOUT) as conn, conn.cursor() as cur:
         cur.execute(f"SELECT {KEY_COLUMN} FROM {TABLE} ORDER BY {KEY_COLUMN}")
         return [r[KEY_COLUMN] for r in cur.fetchall()]
 
 
-def load_mes_profiles(keys: list[str]) -> dict[str, dict]:
+def load_mes_profiles(keys: list[str], dsn: str) -> dict[str, dict]:
     """一次取全，别在循环里开连接。缺的键就是缺的，交给调用方判存在性。"""
     if not keys:
         return {}
     cols = ", ".join(f"{src} AS {dst}" for src, dst in MES_COLUMN_MAP.items())
-    with psycopg.connect(MES_DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+    with psycopg.connect(dsn, row_factory=dict_row,
+                         connect_timeout=CONNECT_TIMEOUT) as conn, conn.cursor() as cur:
         cur.execute(
             f"SELECT {cols} FROM {MES_TABLE} WHERE equip_no = ANY(%s)",
             (list(keys),),
@@ -1806,22 +1815,51 @@ def load_mes_profiles(keys: list[str]) -> dict[str, dict]:
         return {r[KEY_COLUMN]: dict(r) for r in cur.fetchall()}
 
 
-def par_main() -> int:
+def par_main(argv=None) -> int:
+    """用法：`--only=ds_parity [--pg-dsn=…] [--mes-dsn=…]`。
+
+    两个 DSN 而不是一个：这一节的整个故事就是「同一台设备在两个库」，只给一个
+    等于让一半断言落在没被指定的那个库上——屏幕上看不出来（真实库恰好也有这些
+    设备时它会绿），换台机器就变成「源的错」。
+    """
+    pg_dsn, mes_dsn = PG_DSN, MES_DSN
+    for arg in (argv if argv is not None else sys.argv[1:]):
+        if arg.startswith("--pg-dsn="):
+            pg_dsn = arg.split("=", 1)[1]
+        if arg.startswith("--mes-dsn="):
+            mes_dsn = arg.split("=", 1)[1]
+
+    # 逐字段读的是 `inspect_device`，它走 app/ds 的游标源，不认上面那两个字符串。
+    # 两处必须指到同一个库，否则枚举用一个库、比对读另一个库，而两边都有同名设备时
+    # 屏幕上完全看不出接线错了（`ds_matrix` 就是这么错过一次）。
+    # 接管区间覆盖**整个比对**，不只是枚举——还原早了，比对读的还是旧源。
+    # 只在显式给了 --pg-dsn 时接管：不给就保持调用前的源，单跑行为与合并前一致。
+    if pg_dsn == PG_DSN:
+        return _par_report(pg_dsn, mes_dsn)
+    prev_source = get_source()
+    set_source(PgSource(pg_dsn))
     try:
-        keys = pg_device_keys()
+        return _par_report(pg_dsn, mes_dsn)
+    finally:
+        set_source(prev_source)
+
+
+def _par_report(pg_dsn: str, mes_dsn: str) -> int:
+    try:
+        keys = pg_device_keys(pg_dsn)
     except Exception as exc:
-        print(f"[FAIL] 游标源枚举失败（{PG_DSN.rsplit('/', 1)[-1]}.{TABLE}）："
+        print(f"[FAIL] 游标源枚举失败（{pg_dsn.rsplit('/', 1)[-1]}.{TABLE}）："
               f"{type(exc).__name__}: {exc}")
         return 2
-    print(f"游标源 {'pg':<4} 库={PG_DSN.rsplit('/', 1)[-1]} 表={TABLE}，{len(keys)} 台")
+    print(f"游标源 {'pg':<4} 库={pg_dsn.rsplit('/', 1)[-1]} 表={TABLE}，{len(keys)} 台")
 
     try:
-        mes = load_mes_profiles(keys)
+        mes = load_mes_profiles(keys, mes_dsn)
     except Exception as exc:
-        print(f"[FAIL] 行源取数失败（{MES_DSN.rsplit('/', 1)[-1]}.{MES_TABLE}）："
+        print(f"[FAIL] 行源取数失败（{mes_dsn.rsplit('/', 1)[-1]}.{MES_TABLE}）："
               f"{type(exc).__name__}: {exc}")
         return 2
-    print(f"行源   {'mes':<4} 库={MES_DSN.rsplit('/', 1)[-1]} 表={MES_TABLE}，{len(mes)} 台")
+    print(f"行源   {'mes':<4} 库={mes_dsn.rsplit('/', 1)[-1]} 表={MES_TABLE}，{len(mes)} 台")
 
     bad = []
     checked = 0
@@ -1894,7 +1932,7 @@ def section_ds_matrix(argv=None) -> int:
 
 def section_ds_parity(argv=None) -> int:
     """两源逐字段比。0 全一致 / 1 有差异 / 2 源不可用。"""
-    return par_main()
+    return par_main(argv)
 
 
 RUNNERS = {

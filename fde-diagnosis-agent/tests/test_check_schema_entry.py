@@ -22,6 +22,7 @@ import io
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -81,6 +82,36 @@ class EntryAggregation(unittest.TestCase):
         self._all(0)
         check_schema.RUNNERS["db_floor"] = _fake(2)
         self.assertEqual(_quiet(check_schema.main, [])[0], 2)
+
+    def test_registered_abort_does_not_make_exit_three(self):
+        """已登记的拒跑不再让入口退 3（2026-12-13）。
+
+        改之前 `device_station` 恒拒跑，整个入口恒退 3，5 节红跟着一起读成「没测成」。
+        现在只认「拒跑且没登记」为真信号。
+        """
+        self._all(0)
+        check_schema.RUNNERS["device_station"] = _fake(3)
+        code, out = _quiet(check_schema.main, [])
+        self.assertEqual(code, 0)
+        self.assertIn("拒跑 1 节，都登记过", out)
+
+    def test_unregistered_abort_still_exit_three(self):
+        self._all(0)
+        check_schema.RUNNERS["source_values"] = _fake(3)  # 不在 gate_states 里
+        code, out = _quiet(check_schema.main, [])
+        self.assertEqual(code, 3)
+        self.assertIn("拒跑未登记", out)
+
+    def test_fixable_registration_cannot_explain_abort(self):
+        """拿 `fixable` 去解释拒跑必须无效——否则改个登记就能关掉一整节。"""
+        self._all(0)
+        check_schema.RUNNERS["source_values"] = _fake(3)
+        reg = {"states": {**check_schema.gstate.load().get("states", {}),
+                          "source_values": {"state": "fixable", "why": "可修",
+                                            "due": "2026-12-20"}}}
+        with unittest.mock.patch.object(check_schema.gstate, "load", lambda: reg):
+            code, _ = _quiet(check_schema.main, [])
+        self.assertEqual(code, 3)
 
     def test_refused_is_three_not_one(self):
         self._all(0)

@@ -101,6 +101,52 @@ def blocking(grouped: dict) -> list[str]:
             + [g["section"] for g in grouped["overdue"]])
 
 
+ABORT_STATES = ("permanent", "external")
+
+
+def classify_aborted(sections: list[str], registry: dict) -> dict:
+    """拒跑（本节明确不给结论）也要分类（2026-12-13）。
+
+    为什么：`check_schema` 的 15 节里，`device_station` 的前提自检在这份样本上
+    恒成立（过半设备横跨多工位），它拒跑，于是整个入口恒退 3。runner 把 3 记
+    「未观测」——5 节红 + 1 节拒跑的运行读起来像「什么都没测成」，红就没人看了。
+
+    拒跑不该和红共用一套豁免逻辑：`fixable` 对拒跑没有意义（没有可修的红），
+    所以这里只认两种登记——`permanent`（前提在这份样本上就是不成立，设计如此）
+    与 `external`（前提靠外部给，等别人）。缺 `why`、缺 `since`/`owner+review_by`
+    的一律回到「未登记」，按真信号处理。
+
+    一手依据：JUnit Assumptions——前置不成立是 aborted，不是 failed；但前提要
+    显式 assume，不能默认成立。这里是「登记即 assume」。
+    """
+    states = registry.get("states") or {}
+    known, unregistered = [], []
+    for name in sections:
+        ent = states.get(name)
+        st = ((ent or {}).get("state") or "").strip()
+        why = ((ent or {}).get("why") or "").strip()
+        if not ent:
+            unregistered.append({"section": name, "why": "未登记：拒跑即真信号"})
+            continue
+        if st not in ABORT_STATES:
+            unregistered.append(
+                {"section": name, "why": f"state={st!r} 不适用拒跑，只认 {ABORT_STATES}"})
+            continue
+        if not why:
+            unregistered.append({"section": name, "why": f"登记为 {st!r} 但没写 why"})
+            continue
+        if st == "permanent" and not ent.get("since"):
+            unregistered.append({"section": name, "why": "permanent 拒跑没写 since"})
+            continue
+        if st == "external" and not ((ent.get("owner") or "").strip()
+                                     and ent.get("review_by")):
+            unregistered.append({"section": name, "why": "external 拒跑没写 owner+review_by"})
+            continue
+        known.append({"section": name, "state": st, "why": why})
+    return {"known": known, "unregistered": unregistered}
+
+
+
 def review_due(registry: dict, today: date | None = None) -> list[dict]:
     """`external` 里复查日已过的条目。只供打印提醒，不参与阻断（见模块注释）。"""
     today = today or date.today()

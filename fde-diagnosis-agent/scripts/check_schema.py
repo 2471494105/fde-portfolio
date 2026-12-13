@@ -33,10 +33,13 @@
 统一成一张参数表等于重写判据，不是收口。
 
 退出码：
-    0  十五节全过
+    0  十五节全过（**不含**：已登记的常驻红、已登记的拒跑）
     1  有节判定失败（红是最确定的事实，压过其它状态）
     2  有节没测成（脚本崩了 / 连不上库 / 参数不认识）
-    3  有节拒跑（本节明确拒绝给结论，如 S5 的「基准变了」）
+    3  有节拒跑且**没登记**（2026-12-13 收窄：拒跑本身不是 3，只有说明不了
+       原因的拒跑才是 3。登记的拒跑（`permanent` / `external`）照样打印，
+       但不改总退出码——否则 `device_station` 的前提自检会让整个入口恒退 3，
+       runner 记成「未观测」，5 节红跟着一起消失。依据见 `gate_states.classify_aborted`）
 
 判据逐字搬移，未改一字；`--only` 供 `prove_gates` 与单测各自拿独立控制组。
 
@@ -4703,12 +4706,25 @@ def main(argv=None) -> int:
     if unrun:
         print("!! 未测成（不是绿，也不是红）：" + ", ".join(unrun))
         return 2
+    # 拒跑也要分「原因说得清 / 说不清」（2026-12-13）。登记的照样打印，
+    # 但不改退出码——详见文件头 3 那一行的说明。
+    refused_unregistered = []
     if refused:
-        print("!! 拒跑（本节明确不给结论）：" + ", ".join(refused))
+        aborted = gstate.classify_aborted(refused, registry)
+        for g in aborted["known"]:
+            print(f"  · {g['section']:18s} 拒跑（已登记 {g['state']}）—— {g['why'][:60]}")
+        refused_unregistered = [g["section"] for g in aborted["unregistered"]]
+        for g in aborted["unregistered"]:
+            print(f"  ! {g['section']:18s} 拒跑未登记 —— {g['why']}")
+        if not refused_unregistered:
+            print(f"拒跑 {len(refused)} 节，都登记过：本轮不因此改退出码，结论仍要看上面的红。")
+    if refused_unregistered:
+        print("!! 拒跑（本节明确不给结论，且没登记原因）：" + ", ".join(refused_unregistered))
         return 3
     if red:
         print("基线红已登记，本轮无新增信号。")
-    print("全部通过。")
+    else:
+        print("全部通过。")
     return 0
 
 

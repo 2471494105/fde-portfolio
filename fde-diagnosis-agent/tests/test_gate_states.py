@@ -141,5 +141,55 @@ class RegistrySelfCheck(unittest.TestCase):
                 self.assertNotIn("due", ent, f"{name} 不是 fixable 却挂了 due")
 
 
+class AbortedTest(unittest.TestCase):
+    """拒跑也要分五态（2026-12-13）：登记了的拒跑不是「未观测」。
+
+    语义依据 JUnit Assumptions：前置不成立 → aborted，不是 failed；aborted 不算失败，
+    但要能说出**为什么**不成立。所以这里成对测：登记够格的要放行，登记不够格的一律
+    不许放行——否则「已登记拒跑」就成了关掉一整节的开关。
+    """
+
+    def test_permanent_with_since_is_known(self):
+        aborted = gate_states.classify_aborted(
+            ["x"], {"states": {"x": {
+                "state": "permanent", "why": "粒度要重定", "since": "2026-12-13"}}})
+        self.assertEqual([g["section"] for g in aborted["known"]], ["x"])
+        self.assertEqual(aborted["unregistered"], [])
+
+    def test_external_with_owner_and_review_by_is_known(self):
+        aborted = gate_states.classify_aborted(
+            ["x"], {"states": {"x": {
+                "state": "external", "why": "客户侧未给", "owner": "产线",
+                "review_by": "2027-03-31"}}})
+        self.assertEqual([g["section"] for g in aborted["known"]], ["x"])
+        self.assertEqual(aborted["unregistered"], [])
+
+    def test_unregistered_abort_is_unknown(self):
+        aborted = gate_states.classify_aborted(["x"], {"states": {}})
+        self.assertEqual(aborted["known"], [])
+        self.assertEqual([g["section"] for g in aborted["unregistered"]], ["x"])
+
+    def test_fixable_cannot_explain_an_abort(self):
+        """fixable 是「能修但还没修」——它解释不了「这一节根本没判」。"""
+        aborted = gate_states.classify_aborted(
+            ["x"], {"states": {"x": {
+                "state": "fixable", "why": "可修", "due": "2026-12-20"}}})
+        self.assertEqual(aborted["known"], [])
+        self.assertEqual([g["section"] for g in aborted["unregistered"]], ["x"])
+
+    def test_permanent_without_since_is_unknown(self):
+        """没有起算日 = 不知道它拒跑多久了，不能算登记够格。"""
+        aborted = gate_states.classify_aborted(
+            ["x"], {"states": {"x": {"state": "permanent", "why": "w"}}})
+        self.assertEqual(aborted["known"], [])
+        self.assertEqual([g["section"] for g in aborted["unregistered"]], ["x"])
+
+    def test_real_registry_covers_device_station(self):
+        """真登记表：`device_station` 必须是够格的 permanent 拒跑。"""
+        aborted = gate_states.classify_aborted(["device_station"], gate_states.load())
+        self.assertEqual([g["section"] for g in aborted["known"]], ["device_station"])
+        self.assertEqual(aborted["unregistered"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

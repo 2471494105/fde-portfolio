@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2501 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2517 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -128,7 +128,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2501 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2517 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:
@@ -448,6 +448,19 @@ jobs:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
         run: python scripts/check_dual_rulers.py
+      # 闸之间不重判（2026-12-13，P4 第三段-4 的替代做法：双档，不升单档）。
+      # 为什么门籍里它一直是 `severity: warn`：这道闸本身还没有能真红的反例，
+      # 升 block 等于「自己证明自己」——它红的时候，恰恰是最需要人看一眼的时候。
+      # 为什么这里又当 block 跑：CI 日志没人读，warn 在 CI 里等于没有；
+      # 而它报出来的东西是「两份门籍声明撞了同一个受判对象」，这条是可修的
+      # （改门籍，不是改数据），代价低、没有误伤面。
+      # 两条路的分界：本地 = 有人当场看 → 提示；CI = 谁都不看 → 必须失败。
+      # 局限：本档只覆盖「声明撞车 / 转发没落地 / 节名对不上」三类，语义上的重判看不见。
+      - name: 闸之间不重判（本地 warn / CI 当 block）
+        env:
+          LANG: C.UTF-8
+          PYTHONUTF8: "1"
+        run: python scripts/check_gate_claims.py
       # 班次归属：每条判据都要能回答「它多久跑一次」。答不上来的必须显式登记成
       # 「设计上没有班次」并写清理由——不登记就是漏登记，运行期会变成
       # coverage:unregistered 事件，但事件要等下一轮扫描才出，这里当场红。

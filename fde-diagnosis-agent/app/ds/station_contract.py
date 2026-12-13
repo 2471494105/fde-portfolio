@@ -247,11 +247,29 @@ def _reason_counts(bad: list[dict]) -> dict[str, int]:
 
 
 def _gap_problems(g: dict, violations: int, today: date) -> list[str]:
+    """缺口登记够不够格。三种登记形态（2026-12-13 加第三种）：
+
+    - `due`：本仓库承诺「到某天之前修掉」。过期仍有违约 = 说好要修却没修 → 红。
+    - 无 `due`：没写到期日 → 红。
+    - `state=external` + `owner` + `review_by`：补它要外部动作（产线补录、客户重导），
+      本仓库承诺不了。**`due` 过期不再当红**，改成「复查到期」只打印——依据是
+      `data/mapping/gate_states.json` 里 external 的那条约定：「review_by 到期只打印
+      提醒、不自动变红——到期日证明的是时间过去了，不是事情变坏了」。
+      但登记本身仍要够格：缺 `owner` / 缺 `review_by` 一律红，否则 external 就成了
+      「什么都不写也能豁免」的后门（一手依据：JUnit Assumptions——前置不成立是
+      aborted，不是 failed；豁免也要有登记才算 aborted）。
+    """
     problems = []
+    external = (g.get("state") or "").strip() == "external"
     if not (g.get("owner") or "").strip():
         problems.append(f"缺口没写责任方：{g.get('missing')}")
     due = g.get("due")
-    if not due:
+    if external:
+        if not (g.get("review_by") or "").strip():
+            problems.append(f"external 缺口没写复查日 review_by：{g.get('missing')}")
+        else:
+            date.fromisoformat(str(g["review_by"]))  # 格式坏了就抛，让上面的 try 接住
+    elif not due:
         problems.append(f"缺口没写到期日：{g.get('missing')}")
     else:
         d = date.fromisoformat(str(due))
@@ -265,6 +283,19 @@ def _gap_problems(g: dict, violations: int, today: date) -> list[str]:
 def _gap_note(g: dict, violations: int, today: date) -> str:
     if violations == 0:
         return "已闭合：违约行归零"
+    if (g.get("state") or "").strip() == "external":
+        rb = g.get("review_by")
+        # 登记不够格时 `_gap_problems` 已经把它判红了；这里只负责说人话，**不许在这里抛**——
+        # 一抛整节就变成「未测成」（runner 记 2），红反而看不见。2026-12-13 写证时抓到：
+        # 缺 review_by 的 external 会走到 `date.fromisoformat('None')`，SectionError 吞掉红。
+        if not rb:
+            return f"外部事实：{violations} 行违约，但没写复查日（登记不够格）"
+        try:
+            left = (date.fromisoformat(str(rb)) - today).days
+        except ValueError:
+            return f"外部事实：{violations} 行违约，复查日 {rb!r} 不是日期（登记不够格）"
+        tail = f"复查还有 {left} 天（{rb}）" if left >= 0 else f"复查已到期 {abs(left)} 天（{rb}）"
+        return f"外部事实：{violations} 行违约，本仓库修不了（{tail}）"
     due = g.get("due")
     if not due:
         return f"仍有 {violations} 行违约，且没有到期日"

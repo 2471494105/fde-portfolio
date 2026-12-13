@@ -123,10 +123,14 @@ def _load_dotenv(path: Path) -> None:
 # 失效条件：`plan()` 开始用到 `runs[2]` 或更早的行（比如要算「连续几轮红」），
 # 那时把 `rn <= 2` 改成常量 N，并由 plan 侧断言用的是同一年的 N。
 LATEST_TWO_SQL = (
-    "SELECT check_id, run_id, ran_at, status, red_count, yellow_count, details"
+    "SELECT check_id, run_id, ran_at, status, red_count, yellow_count, details, dataset"
     " FROM ("
+    # 语料身份是两列（K-13 后半截，2026-12-13）：只按 check_id 分区，第二份语料进来后
+    # 「上一轮」会取到另一份语料的行，红变绿/绿变红会被读成真的翻转（Prometheus 数据模型：
+    # 任一 label 值变了就是另一条序列，dataset 就是那个 label）。
     "   SELECT *, row_number() OVER ("
-    "     PARTITION BY check_id ORDER BY ran_at DESC, run_id DESC) AS rn"
+    "     PARTITION BY check_id, coalesce(dataset, '')"
+    "     ORDER BY ran_at DESC, run_id DESC) AS rn"
     "   FROM gov_check_run"
     " ) t"
     " WHERE rn <= 2"

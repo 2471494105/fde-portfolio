@@ -160,17 +160,44 @@ def issue_count(row: dict) -> int:
 
 
 
-def latest(check_id: str, dsn: str = CLIENT_DSN) -> dict | None:
+def latest(check_id: str, dsn: str = CLIENT_DSN, dataset: str | None = None) -> dict | None:
+    """最近一行。带 `dataset` 时按 **(check_id, dataset)** 取，不带时保持旧口径。
+
+    为什么加这个参数（2026-12-13，K-13 的后半截）
+    -------------------------------------------
+    `check_ids_contract` 的 K-13 判的是「同一个 check_id 挂了两份 dataset」——一旦
+    真要接第二条语料，读侧只按 `check_id` 取最近一行，页面上的红数就会在两次运行
+    之间交替，而两边说的都不是「现在」。那张闸的 docstring 里写着接第二条语料前
+    必须先改读侧，这里就是那个改法：**读取口径由调用方明说**，不猜。
+
+    为什么是「参数」不是「全局改成两列」：现在全仓只有一份语料，全局改等于让所有
+    调用点都传一个永远相同的值——那是假抽象。等真有第二条语料，要变的只是调用点
+    多传一个 `dataset`，SQL 已经在下面等着。
+
+    一手对照：Prometheus 数据模型——"Every time series is uniquely identified by its
+    metric name and optional key-value pairs called labels"，且「任一 label 值变了
+    就是另一条序列」。`dataset` 就是那个 label：它的值一变，身份就变了。
+    """
     import psycopg
     from psycopg.rows import dict_row
 
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, yellow_count,"
-            " dataset, code_hash"
-            " FROM gov_check_run WHERE check_id = %s ORDER BY ran_at DESC LIMIT 1",
-            (check_id,),
-        )
+        if dataset is None:
+            cur.execute(
+                "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, yellow_count,"
+                " dataset, code_hash"
+                " FROM gov_check_run WHERE check_id = %s ORDER BY ran_at DESC LIMIT 1",
+                (check_id,),
+            )
+        else:
+            cur.execute(
+                "SELECT run_id, check_id, ran_at, duration_ms, status, red_count, yellow_count,"
+                " dataset, code_hash"
+                " FROM gov_check_run"
+                " WHERE check_id = %s AND coalesce(dataset, '') = %s"
+                " ORDER BY ran_at DESC LIMIT 1",
+                (check_id, dataset),
+            )
         row = cur.fetchone()
     return dict(row) if row else None
 

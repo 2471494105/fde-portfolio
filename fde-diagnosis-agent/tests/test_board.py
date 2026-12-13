@@ -759,6 +759,49 @@ class UnreadableShapesTest(unittest.TestCase):
         self.assertIn("unreadable_fields", html)
 
 
+class DatasetIdentityTest(unittest.TestCase):
+    """分组键是 (check_id, dataset)（2026-12-13，K-13 的后半截）。
+
+    反例要抓住的错法只有一种：两个语料的同一 check_id 被归成一组，「上一行」取到
+    另一份语料——于是红数在两次运行之间来回跳，人看到「新红」去查，查到的却是别人
+    的数据。只有一份语料时，这里的行为必须和旧口径逐字相同。
+    """
+
+    def test_two_datasets_get_two_cards(self):
+        rows = [row("source_values", "fail", red=3, dataset="客户A", hours_ago=0.5),
+                row("source_values", "ok", red=0, dataset="客户B", hours_ago=1.0,
+                    run_id=0)]
+        s = board.summarize(rows, now=NOW)
+        got = sorted((c["check_id"], c["dataset"], c["status"]) for c in s["checks"])
+        self.assertEqual(got, [("source_values", "客户A", "fail"),
+                               ("source_values", "客户B", "ok")])
+        self.assertEqual(s["totals"]["by_status"]["fail"], 1)  # 红按卡算，不按 check_id 算
+
+    def test_prev_only_from_same_dataset(self):
+        """「上一轮」不许跨语料。跨了的话客户B 的 ok 会被客户A 的红判成「刚修好」。"""
+        rows = [row("source_values", "ok", red=0, dataset="客户B", hours_ago=0.5),
+                row("source_values", "fail", red=9, dataset="客户A", hours_ago=1.0,
+                    run_id=0)]
+        s = board.summarize(rows, now=NOW)
+        card = [c for c in s["checks"] if c["dataset"] == "客户B"][0]
+        self.assertEqual(card["status"], "ok")
+        self.assertEqual(card["red_state"], "no_history", card.get("red_state"))
+
+    def test_single_dataset_keeps_old_behaviour(self):
+        rows = [row("source_values", "fail", red=2, hours_ago=0.5),
+                row("source_values", "ok", hours_ago=1.0, run_id=0)]
+        s = board.summarize(rows, now=NOW)
+        self.assertEqual(len(s["checks"]), 1)
+        self.assertEqual(s["checks"][0]["red"], 2)
+
+    def test_expected_fallback_still_keyed_by_check_id(self):
+        """名单里补「未跑过」的仍是按 check_id，不是 (check_id, 语料)。"""
+        rows = [row("source_values", "ok")]
+        s = board.summarize(rows, expected={"source_values", "freshness"}, now=NOW)
+        ids = sorted(c["check_id"] for c in s["checks"])
+        self.assertEqual(ids, ["freshness", "source_values"])
+
+
 class BoardDefaultsToReadOnlyTest(unittest.TestCase):
     """A-10：展示层默认连接不许是超级用户。
 

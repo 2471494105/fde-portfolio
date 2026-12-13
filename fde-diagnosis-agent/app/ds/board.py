@@ -77,9 +77,10 @@ no_prev / truncated / dup_keys`。
 
 失效条件
 --------
-- 这份读侧只在「每个 `check_id` 只有一份语料」时成立（K-13 的闸在守）。
-  真接第二份语料的那天，`latest_per_check` 必须改成按 `(check_id, dataset)` 取，
-  否则页面显示的仍是「谁最后跑谁的说法」。
+- 语料身份已改成 `(check_id, dataset)`（2026-12-13）：分组、最近两行、页面卡片三处
+  都按两列走。**这一条不再是失效条件**，但留下它的后半截：真有第二份语料时，页面
+  会把同一个 `check_id` 出两张卡，靠 `dataset` 列区分；如果那时页面没有显示这一列，
+  人看到的就是「同一件事有两个互相矛盾的红数」——所以新增卡片字段时别把 `dataset` 丢了。
 - `STALE_HOURS` 是「巡检 30 分钟一轮 + `data_health` 日跑」这套班次下的数。
   班次改了（例如日跑判据变周跑），这个阈值必须跟着改，否则一条周跑的判据
   会有 6 天显示「静默」——那是假红，人会学会无视它。
@@ -326,6 +327,9 @@ def check_view(row: dict, now: datetime | None = None,
     return {
         "check_id": row.get("check_id") or "?",
         "run_id": row.get("run_id"),
+        # 语料身份（K-13 的后半截，2026-12-13）：接第二份语料时，同一个 check_id 会有
+        # 两张卡，人只能靠这一列区分它们。空串照原样交给页面，不编「默认语料」。
+        "dataset": str(row.get("dataset") or ""),
         "status": status,
         "status_label": _LABEL.get(status, status),
         "red": red,
@@ -413,22 +417,27 @@ def summarize(rows: list[dict], expected=None,
     （只给归因维用）。传一行就是 `no_history`，不猜。
     """
     now = now or datetime.now(timezone.utc)
-    groups: dict[str, list[dict]] = {}
+    # 分组键是 **(check_id, dataset)**，不是 check_id（2026-12-13）。依据：K-13 的闸守的是
+    # 「一个 check_id 只许一份语料」，而那只在「读侧先改」之后才立得稳（Prometheus 数据
+    # 模型：任一 label 值变了就是另一条序列——dataset 就是那个 label）。现在只有一份语料，
+    # 分组结果与旧口径逐条相同；等真有第二份，同一 check_id 会出两张卡，「上一行」也只
+    # 与同语料的那一行比，红数不会在两次运行之间来回跳。
+    groups: dict[tuple[str, str], list[dict]] = {}
+    seen_ids: set[str] = set()
     for row in rows:
         cid = row.get("check_id")
         if not cid:
             continue
-        groups.setdefault(cid, []).append(row)
+        seen_ids.add(cid)
+        groups.setdefault((cid, str(row.get("dataset") or "")), []).append(row)
 
     checks = []
     for grp in groups.values():
-        # K-13 的闸保证只有一份语料；真接第二份那天这里必须改成 (check_id, dataset)，
-        # 见模块注释。
         grp.sort(key=_order_key, reverse=True)
         checks.append(check_view(grp[0], now=now, stale_hours=stale_hours,
                                  prev=grp[1] if len(grp) > 1 else None))
 
-    for cid in sorted(set(expected or ()) - set(groups)):
+    for cid in sorted(set(expected or ()) - seen_ids):
         checks.append({
             "check_id": cid, "run_id": None, "status": None, "status_label": _LABEL[None],
             "red": 0, "issues": None, "violations": None, "red_metric": "",
@@ -566,7 +575,7 @@ def fetch_rows(dsn: str = runlog.RO_DSN, limit: int = 5000,
         cur.execute(
             "SELECT run_id, check_id, ran_at, duration_ms, status,"
             " red_count, yellow_count, dataset, code_hash, details FROM ("
-            "  SELECT *, row_number() OVER (PARTITION BY check_id"
+            "  SELECT *, row_number() OVER (PARTITION BY check_id, coalesce(dataset, '')"
             "    ORDER BY ran_at DESC, run_id DESC) AS rn"
             "  FROM gov_check_run) t"
             " WHERE rn <= %s ORDER BY check_id, rn LIMIT %s",

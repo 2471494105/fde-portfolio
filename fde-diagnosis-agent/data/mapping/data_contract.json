@@ -51,6 +51,9 @@
       "owner": "产线计划员",
       "raised": "2026-11-26",
       "due": "2026-12-03",
+      "state": "external",
+      "review_by": "2027-03-31",
+      "external_why": "补 station_id/prod_line 要产线计划员在源系统里补录（2026-12-13 实测仍是 60/60 全空）。本仓库承诺不了这个日期，所以 due=2026-12-03 过期不再当「说好要修却没修」；改判外部事实，到 review_by 只打印复查提醒。判据参考 data/mapping/gate_states.json 的 external 约定。",
       "evidence_note": "受影响行数由判据现场数（当前 60/60），样例单号随整改单生成"
     },
     {
@@ -60,17 +63,22 @@
       "owner": "产线计划员",
       "raised": "2026-11-26",
       "due": "2026-12-03",
+      "state": "external",
+      "review_by": "2027-03-31",
+      "external_why": "同 gap_wo_station_line：缺陷表 302/302 两列全空，要产线补录，本仓库修不了；due 过期改判外部事实，到 review_by 只提醒。",
       "evidence_note": "受影响行数由判据现场数，样例记录号随整改单生成"
     }
   ],
   "gap_rules": {
     "red_when": [
       "缺口没有责任方",
-      "缺口没有到期日",
-      "到期日已过且违约行仍 > 0"
+      "缺口没有到期日（且未声明 state=external）",
+      "到期日已过且违约行仍 > 0（且未声明 state=external）",
+      "声明了 state=external 但没写 review_by（外部事实也要有复查日，否则豁免没有期限）"
     ],
     "warn_when": [
-      "有责任方、有到期日、到期日未到、违约行 > 0"
+      "有责任方、有到期日、到期日未到、违约行 > 0",
+      "state=external：违约行 > 0 但本仓库修不了，只打印复查（到期也不转红，依据 gate_states.json）"
     ],
     "closed_when": "违约行 = 0（产线补齐即自动闭合，不需要人签字说修好了）",
     "why": "认领缺口不是容忍：它有责任人、有期限、有证据，到期自动转红。例外必须可追，否则「暂时」会变成永久。"

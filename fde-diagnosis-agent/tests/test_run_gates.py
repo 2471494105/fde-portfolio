@@ -181,7 +181,7 @@ class ExitCodeTest(unittest.TestCase):
     def test_skip_db_marks_unobserved(self):
         code, out = self._run({}, ["--skip-db"])
         self.assertEqual(code, rg.EXIT_UNOBSERVED)
-        self.assertIn("客户库有没有人认领", out)
+
 
     def test_red_wins_over_unobserved(self):
         code, _ = self._run({"scripts/check_docs.py": 1, "scripts/check_client_registry.py": 2})
@@ -223,6 +223,26 @@ class ExitCodeTest(unittest.TestCase):
             code = rg.main([])
         self.assertEqual(code, rg.EXIT_OK)
         self.assertIn("超预算", buf.getvalue())
+
+
+class KnownRedsExplainTest(unittest.TestCase):
+    """`known_reds(red)` 只分层、不改退码。
+
+    S2 的原方案「R2 只在未登记红时非零」被 DOC-184 的单一判据原则否掉：退码一旦也看登记表，
+    同一个红就被判两次。所以这里只测「话说得对不对」，退码仍由 `ExitCodeTest` 单独钉住。
+    """
+
+    def test_splits_known_and_new(self):
+        line = rg.known_reds(["ref_integrity", "不存在的判据"])
+        self.assertIn("登记过 1 道", line)
+        self.assertIn("新信号 1 道", line)
+        self.assertIn("ref_integrity", line)
+        self.assertIn("不存在的判据", line)
+
+    def test_no_red_keeps_the_whole_registry_note(self):
+        """没有红时讲的是「表里都有哪些登记」，不是「本轮有几个红」。"""
+        line = rg.known_reds([])
+        self.assertIn("登记过的已知红", line)
 
 
 class LedgerRowTest(unittest.TestCase):

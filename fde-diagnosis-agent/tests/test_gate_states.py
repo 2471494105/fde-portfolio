@@ -141,6 +141,41 @@ class RegistrySelfCheck(unittest.TestCase):
                 self.assertNotIn("due", ent, f"{name} 不是 fixable 却挂了 due")
 
 
+class SplitRedsTest(unittest.TestCase):
+    """S2：把「这一轮的红」拆成登记过的 / 新信号。
+
+    拆的资格只有一条：状态合法 + 有 `why` + fixable 没过期。缺一个就回新信号——
+    否则一条写坏的登记就能永久静音一道闸。
+    """
+
+    def test_registered_with_reason_is_known(self):
+        known, new = gate_states.split_reds(["perm", "ext"], _registry(), TODAY)
+        self.assertEqual(known, ["ext", "perm"])
+        self.assertEqual(new, [])
+
+    def test_missing_why_is_new_signal(self):
+        _k, new = gate_states.split_reds(["nowhy"], _registry(), TODAY)
+        self.assertEqual(new, ["nowhy"])
+
+    def test_overdue_fixable_is_new_signal(self):
+        _k, new = gate_states.split_reds(["late"], _registry(), TODAY)
+        self.assertEqual(new, ["late"])
+
+    def test_unregistered_is_new_signal(self):
+        _k, new = gate_states.split_reds(["nothing_here"], _registry(), TODAY)
+        self.assertEqual(new, ["nothing_here"])
+
+    def test_unknown_state_is_new_signal(self):
+        _k, new = gate_states.split_reds(["weird"], _registry(), TODAY)
+        self.assertEqual(new, ["weird"])
+
+    def test_state_of_is_empty_for_unregistered(self):
+        self.assertEqual(gate_states.state_of("nothing_here", _registry()), "")
+
+    def test_state_of_returns_the_registered_word(self):
+        self.assertEqual(gate_states.state_of("perm", _registry()), "permanent")
+
+
 class AbortedTest(unittest.TestCase):
     """拒跑也要分五态（2026-12-13）：登记了的拒跑不是「未观测」。
 

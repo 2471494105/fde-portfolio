@@ -64,29 +64,44 @@ def _last_line(text: str) -> str:
     return "(没有输出)"
 
 
-def known_reds() -> str:
-    """把登记表里的「已知红」拼成一行解释，**只解释、不判定**。
+def known_reds(red: list[str] | None = None) -> str:
+    """把本轮的红按登记表分成「登记过的」与「新信号」，**只解释、不判定**。
 
     为什么只解释：红的归属只能有一处判（`DOC-184`：到期日不是判据）。runner 若拿五态去
     改退出码，同一个红就被判了两次；两次判据一旦漂移，「这个红算不算数」就没人说得清。
-    所以这里只回答读屏的人一个问题——**屏幕上这几个红，是造出来的靶子，还是新信号。**
+    S2 的「R2 只在未登记红时非零」正是这条禁止的写法，所以只收 API、不动退码。
+
+    分组本身交给 `gate_states.split_reds`（登记资格：状态合法 + 有 why + fixable 没过期），
+    这里不重写一遍——否则「什么样的登记算数」又会有第二个实现。
 
     读不到表就不解释（返回空串）：这是一句注释，不该有把跑闸带崩的能力。
     """
-    path = ROOT / "data" / "mapping" / "gate_states.json"
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     try:
-        states = json.loads(path.read_text(encoding="utf-8")).get("states", {})
-    except (OSError, ValueError):        # 文件没了 / JSON 坏了 —— 都不影响跑闸
+        from app.ds import gate_states
+        registry = gate_states.load()
+    except Exception:                    # noqa: BLE001 - 文件没了 / JSON 坏了 / 导入失败
         return ""
-    if not states:
+    if not (registry.get("states") or {}):
         return ""
-    groups: dict[str, list[str]] = {}
-    for name, item in states.items():
-        review = f"（review_by {item['review_by']}）" if item.get("review_by") else ""
-        groups.setdefault(item.get("state", "?"), []).append(f"{name}{review}")
-    parts = [f"{st} {len(names)} 道：{'、'.join(names)}" for st, names in sorted(groups.items())]
-    return ("登记过的已知红（data/mapping/gate_states.json，"
-            "只解释、不改退出码）：" + "；".join(parts) + "。不在这份名单上的红才是新信号。")
+    if not red:
+        groups: dict[str, list[str]] = {}
+        for name, item in registry["states"].items():
+            groups.setdefault(item.get("state", "?"), []).append(name)
+        parts = [f"{st} {len(names)} 道：{'、'.join(names)}" for st, names in sorted(groups.items())]
+        return ("登记过的已知红（data/mapping/gate_states.json，"
+                "只解释、不改退出码）：" + "；".join(parts) + "。不在这份名单上的红才是新信号。")
+    known, new = gate_states.split_reds(list(red), registry)
+    if not known and not new:
+        return ""
+    line = f"本轮 {len(red)} 道红里：登记过 {len(known)} 道"
+    if known:
+        line += f"（{'、'.join(known)}）"
+    line += f"；新信号 {len(new)} 道"
+    if new:
+        line += f"（{'、'.join(new)}）——这些才要当场修"
+    return line + "。登记过的不改退出码，口径见 DOC-184。"
 
 
 # 闸的结果 → `gov_check_run.status` 的五态。依据 `data/schema_gov_check_run.sql` 的口径：
@@ -353,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
     if red or batch_red:
         if red:
             print(f"有红 {len(red)} 道：{'、'.join(red)}——修完再提交。")
-            note = known_reds()
+            note = known_reds(red)
             if note:
                 print(f"  {note}")
         if batch_red:

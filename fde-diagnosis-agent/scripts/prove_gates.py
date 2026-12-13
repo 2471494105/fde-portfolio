@@ -67,6 +67,7 @@ pre 没落到文件上同样当场 raise。
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -101,6 +102,27 @@ def _mutate_text(path: Path, pattern: str, repl, what: str) -> None:
 # ---- 变异函数：每个只负责把一处改成「明显该红」的样子 -------------------
 # 全部用正则/结构改，不写死当前数字：写死 114 篇的话，文档加到 115 篇这天
 # 变异就静默失效——那时红的是表，而不是被证明的闸。
+
+def mut_series_partition_back(root: Path) -> list[str]:
+    """把中控台的 SQL 退回单列分区：身份闸必须当场红。
+
+    S5 的第一条「文件级」变异体：不改闸、不改测试，只改**被判的那份源码**。
+    它验的是「闸真的盯着源码」，而不是「闸的判据自己会不会红」——后者由 prove 字段管。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "ds" / "board.py"
+    text = p.read_text(encoding="utf-8")
+    # 拼出这两个词而不是写整句：`check_series_identity` 会扫 `scripts/**/*.py`，
+    # 变异函数里若出现完整的坏写法，它会被自己的台架判红（第一次跑就是这么红的）。
+    two_col = "PARTITION BY " + "check_id, coalesce(dataset, '')"
+    one_col = "PARTITION BY " + "check_id"
+    new, n = re.subn(re.escape(two_col), one_col, text, count=1)
+    if n != 1 or new == text:
+        raise RuntimeError(f"变异没落到文件上（单列分区）：{p.name} 里找不到两列分区")
+    p.write_text(new, encoding="utf-8", newline="\n")
+    # 台架靠这个清单判「变异真的落地了」，并且 finally 会拿它按「相对仓根」还原副本；
+    # 返回绝对路径的话还原那一步会去找 root/绝对路径，直接 PermissionError。
+    return [str(p.relative_to(root))]
+
 
 def mut_docs_index_drop_one(root: Path) -> list[str]:
     """索引标题的篇数减 1：表格行数与 docs 文件数都对不上，必须红。"""
@@ -179,10 +201,27 @@ def mut_baseline_partial(root: Path) -> list[str]:
     为什么改 `evaluated` 而不是改 `scope`：`scope` 是"声明"，`evaluated` 是"事实"。
     声明与事实打架时，闸要能自己发现；只改声明（subset）证明的是闸认得那个字符串，
     改事实证明的是闸真去数了条数。
+
+    为什么不再写死文件名（2026-12-13 全表跑出来的 rot）：这条证原先钉在
+    `report_20261204_2241_544e74b.json` 上，而闸读的是 README **点名**的那份；
+    点名文件换了之后，变异改的是一份没人看的旧报告，闸照样绿——证还在，被测对象
+    已经飘走了。现在按 `check_readme_numbers.declared_baseline()` 同一口径取，
+    口径仍然只有一处（不许在这里再抄一遍正则）。
+    失效条件：README 不再点名任何 `report_2*.json` 时，这里会 raise，台架记 FAIL，
+    那是对的——没有点名基线，这道闸本来就无从证明。
     """
-    p = root / "fde-diagnosis-agent" / "eval" / "report_20261204_2241_544e74b.json"
-    _mutate_text(p, r'("evaluated":\s*)27', lambda m: m.group(1) + "5", "基线只跑 5 条")
-    return ["fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json"]
+    scripts = root / "fde-diagnosis-agent" / "scripts"
+    spec = importlib.util.spec_from_file_location(
+        "check_readme_numbers_under_proof", scripts / "check_readme_numbers.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)          # 常量由 __file__ 推出，因此指向副本而不是真仓
+    p = mod.declared_baseline()
+    if p is None:
+        raise RuntimeError("README 没点名任何基线报告，这条变异没有落点")
+    _mutate_text(p, r'("evaluated":\s*)(\d+)',
+                 lambda m: m.group(1) + str(min(5, int(m.group(2)) - 1)),
+                 "基线只跑 5 条")
+    return [str(p.relative_to(root))]
 
 
 def mut_topology_dead_key(root: Path) -> list[str]:
@@ -518,6 +557,16 @@ def mut_act_judge_bypassed(root: Path) -> list[str]:
 # stdout  红的时候必须出现的词（证明它是因为这件事红的）
 # why     一句话：这条变异在验什么
 TABLE = [
+    {
+        # S5 第一条文件级变异体：改的是被判的源码（board.py 的 SQL），不是闸、不是测试。
+        # 它回答的问题与前 30 条不同——不是「判据会不会红」，是「闸真的盯着源码吗」。
+        "name": "series_identity",
+        "gate": "fde-diagnosis-agent/scripts/check_series_identity.py",
+        "args": [],
+        "touch": "mut_series_partition_back",
+        "stdout": "自己拼了身份",
+        "why": "中控台 SQL 退回单列分区：身份闸必须当场红",
+    },
     {
         "name": "docs_index",
         # 2026-12-02 批 A：三道文档闸并成 check_docs.py，一节一条变异。
@@ -922,6 +971,7 @@ def mut_registry_time_alignment_fixable(root: Path) -> list[str]:
 
 
 _MUTATORS = {
+    "mut_series_partition_back": mut_series_partition_back,
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
     "mut_permissions_drop_deny": mut_permissions_drop_deny,
     "mut_permissions_bad_mode": mut_permissions_bad_mode,

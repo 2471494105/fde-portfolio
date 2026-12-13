@@ -55,6 +55,36 @@ def load(path: Path | str | None = None) -> dict:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+def state_of(name: str, registry: dict | None = None) -> str:
+    """这条判据现在登记成什么；没登记返回 `""`。
+
+    「没登记」返回空串而不是 `"unregistered"`：`unregistered` 是 classify 分组里的一个
+    桶，不是一种状态。把两者混成一个词，迟早有人写 `if state == "unregistered"` 去判红。
+    """
+    reg = load() if registry is None else registry
+    ent = (reg.get("states") or {}).get(name) or {}
+    return (ent.get("state") or "").strip()
+
+
+def split_reds(red_sections: list[str], registry: dict,
+               today: date | None = None) -> tuple[list[str], list[str]]:
+    """把红分成「登记过的」与「新信号」。返回 (known, new)。
+
+    登记的资格只有一种：`state` 属于 `KNOWN_STATES`、写了 `why`、且 fixable 没过期。
+    缺 `why` 或状态拼错的条目**不算登记**——那是登记表的错，不是数据的问题，
+    但它必须以红出现在屏幕上（否则一条写坏的登记就能永久静音一道闸）。
+
+    依据 SRE Book ch.6「Every page should be actionable」的反面：常驻红是噪音，
+    噪音会让人「ignoring a real page that's masked by the noise」。所以常驻红不进退出码；
+    但「登记项转绿」（判据失效）由 `check_registry_liveness` 单独盯，两个方向都不静默。
+    """
+    today = today or date.today()
+    grouped = classify(red_sections, registry, today)
+    known = [x["section"] for k in ("permanent", "external", "fixable") for x in grouped[k]]
+    new = [x["section"] for k in ("overdue", "unregistered") for x in grouped[k]]
+    return sorted(known), sorted(new)
+
+
 def classify(red_sections: list[str], registry: dict, today: date | None = None) -> dict:
     """把这一轮的红按登记表分组。未知状态/缺理由/逾期一律进阻断组。"""
     today = today or date.today()

@@ -71,6 +71,13 @@ DR_REF_RE = re.compile(
 # 加条目的门槛：这段文字本身在讲历史（"当时是 405 行"），改了就失真；否则应当改正文。
 DR_ALLOW: dict[tuple[str, str], str] = {}
 
+# 「活文档」：它们声明的是**现在**的状态，不是某天的快照。指针一旦落到空白处，
+# 就是状态副本过期了，要当场红。历史文档（带日期的复盘/盘点）本来就是快照，
+# 指针指的是「当时那行」，行号随代码漂走是它的属性，只计数不判红。
+# 依据 SRE Book ch.6「Every page should be actionable」的反面：一条指向空白的指针
+# 既不指向代码、也不指向结论，读的人只会白跑一趟。
+DR_LIVE = ("README.md", "00_文档索引.md", "20261125_03_待做总表.md")
+
 
 def dr_strip_fences(lines: list[str]) -> list[str]:
     """把 ``` 围栏内的行替换成空串，保留行号对齐。"""
@@ -158,7 +165,8 @@ def dr_audit(root: Path) -> dict:
                 body_cache[p] = f.read().splitlines()
         return body_cache[p]
 
-    def check_lines(ref: str, target: Path, nums: list[int], kind: str, where: str) -> bool:
+    def check_lines(ref: str, target: Path, nums: list[int], kind: str, where: str,
+                    live: bool) -> bool:
         """行号三项判据，命中就记一条红并返回 True。"""
         body = body_of(target)
         n = len(body)
@@ -177,9 +185,15 @@ def dr_audit(root: Path) -> dict:
                             f"文件共 {n} 行）")
                 return True
         body = target.read_text(encoding="utf-8", errors="replace").splitlines()
-        blank = [x for x in nums if not body[x - 1].strip()]
-        if blank:
-            soft_blank.append(f"{where} 指向空行：{ref}")
+        span = range(nums[0], nums[-1] + 1)
+        blanks = [x for x in span if not body[x - 1].strip()]
+        if not blanks:
+            return False
+        if live and len(blanks) == len(span):
+            # 活文档指向一整段空白：不是「漂了一行」，是这条指针已经没有落点了。
+            hard.append(f"{where} 整段空行：{ref}（活文档的指针必须落到内容上）")
+            return True
+        soft_blank.append(f"{where} 指向空行：{ref}")
         return False
 
     for doc in docs + readmes:
@@ -190,6 +204,7 @@ def dr_audit(root: Path) -> dict:
                 if (str(rel_doc), ref) in DR_ALLOW:
                     continue
                 where = f"{rel_doc}:{line_no}"
+                live = doc.name in DR_LIVE
                 name = ref.split(":")[0]
                 rel = name.replace("\\", "/")
                 for prefix in (root.name + "/", "./"):
@@ -207,12 +222,12 @@ def dr_audit(root: Path) -> dict:
                     elif len(cands) > 1:
                         soft_ambiguous.append(f"{where} 路径多义（{len(cands)} 份）：{ref}")
                     else:
-                        check_lines(ref, cands[0], nums, kind, where)
+                        check_lines(ref, cands[0], nums, kind, where, live)
                 elif bare and kind != "none":
                     stats["bare_line"] += 1
                     cands = index.get(rel, [])
                     if len(cands) == 1:
-                        check_lines(ref, cands[0], nums, kind, where)
+                        check_lines(ref, cands[0], nums, kind, where, live)
                     elif not cands:
                         soft_bare_missing.append(f"{where} 裸文件名找不到（可能是外部文件）：{ref}")
                     else:

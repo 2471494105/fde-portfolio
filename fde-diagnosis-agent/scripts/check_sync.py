@@ -1250,7 +1250,11 @@ def inc_main(argv=None) -> int:
 # 所以 B 类（业务规则）应当在四种形态上完全一致，而 A 类（结构约束）只在换源后红。
 # 这正是「DB 是 pg 形态的额外保护，换源就没有了」的实测。
 #
-# 用法：python scripts/check_ds_matrix.py
+# 用法：python scripts/check_sync.py --only=ds_matrix [--dsn=…] [--json=out.json]
+#
+# 退出码：0 四种形态一致且基线不红 / 1 不一致或基线自己红 / 2 库不可用（没测成）。
+# `--dsn=` 是给夹具用的：默认值一个没动，但这一节原来 DSN 写死在 `MTX_DSN` 里，
+# 于是「跑一遍看看」只能落在 `fde_sandbox`——单测没法钉它，普查里 71 行等于没人跑过。
 
 MTX_DSN = admin(db="fde_sandbox")
 # 历史位置：`load_csv` 原本把 CSV 写在这里（仓库内），跑一次矩阵就留 1000 行 diff。
@@ -1469,7 +1473,7 @@ def compare_roundtrip(data, back, mapping) -> dict:
     return out
 
 
-def probe_client_dirty(conn) -> dict:
+def probe_client_dirty(conn, dsn: str) -> dict:
     """客户真实样本（from_client/）：刻意脏，只问「断言层接不接得住」。
 
     它不进 B 类一致性比较——那份样本装的是另一批值，不是这份数据的客户格式版本。
@@ -1491,7 +1495,7 @@ def probe_client_dirty(conn) -> dict:
         n_dev = cur.fetchone()["n"]
         cur.execute("SELECT count(*) AS n FROM stg_defect_logs")
         n_logs = cur.fetchone()["n"]
-    fails, a_fails, _ = cdc.run(MTX_DSN, STG_TABLES, STG_NONEMPTY, verbose=False,
+    fails, a_fails, _ = cdc.run(dsn, STG_TABLES, STG_NONEMPTY, verbose=False,
                                 allow_missing=("*",))
     truncate_stg(conn)
     conn.commit()
@@ -1522,12 +1526,14 @@ def probe_nomap(conn) -> str:
 
 
 # ---------------------------------------------------------------- main
-def mtx_main(argv=None) -> int:
-    json_out = ""
-    for arg in (argv if argv is not None else sys.argv[1:]):
-        if arg.startswith("--json="):
-            json_out = arg.split("=", 1)[1]
-    with psycopg.connect(MTX_DSN, row_factory=dict_row) as conn:
+def _mtx_collect(dsn: str):
+    """跑四种形态，返回 (summary, nomap_msg, dirty, roundtrip)。只碰库，不打印。
+
+    单独拆出来只为一件事：**「连不上库」必须是退 2，不是抛异常**。
+    抛异常时整条入口靠 `main()` 的兜底才变成 2；直接调 `mtx_main`（薄壳与单测）
+    拿到的是一个 traceback，读的人分不清「没测成」和「被测对象坏了」。
+    """
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
         data = read_source(conn)
         # 注入一条「设备号写错」的日志：pg 真表装不进去，外部源装得进去。
         # ts 用 datetime 而不是字符串：四种形态比的必须是同一份数据，类型也对齐
@@ -1566,15 +1572,40 @@ def mtx_main(argv=None) -> int:
                 cur.execute("SELECT count(*) AS n FROM stg_devices")
                 n_dev = cur.fetchone()["n"]
 
-            fails, a_fails, _ = cdc.run(MTX_DSN, STG_TABLES, STG_NONEMPTY, verbose=False,
+            # dsn 必须跟着走：`cdc.run` 自己开连接，读的是它拿到的串。
+            # 原来这里写死 MTX_DSN，于是「夹具库」和「判据库」会是两个库——
+            # 屏幕上看不出来，只是断言读的那两张表一直不是刚灌好的那两张。
+            fails, a_fails, _ = cdc.run(dsn, STG_TABLES, STG_NONEMPTY, verbose=False,
                                 allow_missing=("*",))
             b_fails = sorted(set(fails) - set(a_fails))
             summary.append((name, n_dev, n_logs, b_fails, sorted(set(a_fails))))
 
         nomap_msg = probe_nomap(conn)
-        dirty = probe_client_dirty(conn)
+        dirty = probe_client_dirty(conn, dsn)
         truncate_stg(conn)
         conn.commit()
+    return summary, nomap_msg, dirty, roundtrip
+
+
+def mtx_main(argv=None) -> int:
+    """退出码：0 四种形态一致且基线不红 / 1 不一致或基线红 / 2 库不可用（没测成）。"""
+    json_out = ""
+    dsn = MTX_DSN
+    for arg in (argv if argv is not None else sys.argv[1:]):
+        if arg.startswith("--json="):
+            json_out = arg.split("=", 1)[1]
+        if arg.startswith("--dsn="):
+            dsn = arg.split("=", 1)[1]
+
+    try:
+        summary, nomap_msg, dirty, roundtrip = _mtx_collect(dsn)
+    except psycopg.OperationalError as exc:
+        # 「连不上」既不是红也不是绿：不这么写，单跑这一节拿到的是 traceback，
+        # 汇总里还得靠外面那层兜底才变成 2。
+        # 顺带一条纪律：别用不可达的地址去试——Windows 上 connect 没有默认超时，会挂住。
+        print(f"[!] 库不可用：{type(exc).__name__}: {str(exc).splitlines()[0]}")
+        print("   这一节没跑出结论（退 2）：既不是通过，也不是有违反。")
+        return 2
 
     print()
     print(f"{'形态':<6} {'设备':>4} {'日志':>4}  {'B 类红':<22} {'A 类红'}")
@@ -1621,7 +1652,7 @@ def mtx_main(argv=None) -> int:
     if json_out:
         payload = {
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "db": MTX_DSN.rsplit("/", 1)[-1],
+            "db": dsn.rsplit("/", 1)[-1],
             "forms": [
                 {"name": n, "devices": nd, "logs": nl, "b_fail": b, "a_fail": a}
                 for n, nd, nl, b, a in summary

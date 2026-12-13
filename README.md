@@ -4,7 +4,7 @@
 >
 > - **技术清单**：[FDE-diagnosis-agent-technical-guide-20261207.pdf](https://github.com/2471494105/fde-portfolio/releases/download/v1.1.3/FDE-diagnosis-agent-technical-guide-20261207.pdf) —— 58 个技术点分九簇，每条带 `file:line` 与实测数字，30 页。**想知道这项目技术上到底做了什么，先看这份。**
 > - **项目介绍**：[`docs/20261120_项目介绍.pdf`](fde-diagnosis-agent/docs/20261120_项目介绍.pdf) —— 11 页：场景、输出、轨迹、架构、工程实现、指标、局限、复现、术语。
-> - **文档索引**：[`docs/00_文档索引.md`](fde-diagnosis-agent/docs/00_文档索引.md) —— 188 篇里哪篇能信、哪篇只是历史，由 CI 守着三方一致。
+> - **文档索引**：[`docs/00_文档索引.md`](fde-diagnosis-agent/docs/00_文档索引.md) —— 189 篇里哪篇能信、哪篇只是历史，由 CI 守着三方一致。
 >
 > 想直接跑：见本页《先看一眼》，只装 Python，不连库、不要 key。整包下载：[Release v1.1.3](https://github.com/2471494105/fde-portfolio/releases/tag/v1.1.3)
 
@@ -86,7 +86,7 @@ CI 绿不等于系统对：coverage 的 33 节里 14 节「跑不了」（runner
 
 4. **在脏数据上真把它弄红过**：往库里塞一条脏记录，四种查法一致性判据会 `FAIL`、退出码 1，删掉后回到绿。
 
-判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（188 篇，索引由 CI 守着三方一致）。
+判据自身的规则见 `fde-diagnosis-agent/docs/00_文档索引.md`（189 篇，索引由 CI 守着三方一致）。
 
 ## 30 秒看懂
 

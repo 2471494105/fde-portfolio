@@ -21,6 +21,15 @@
 另加一条接线证：`--prod-dsn=` / `--sbx-dsn=` 必须真的传到两条连接上。
 这一节原来一个 `--dsn` 都不认，只能对着这台机器上恰好有的 fde_rag / fde_sandbox 跑
 ——「只能在本机验」的判据，等于没有判据（DOC-187 五.27）。
+
+硬杀进程会留下库
+----------------
+`make_database()` 的清理挂在退出栈上，正常失败也清；但进程被强杀（Windows 上 connect
+无默认超时、卡住后被超时杀掉就是这种情况）时退出栈不跑，`fde_test_facts_<hex>` 会留下。
+它不影响下一次跑（库名带随机后缀），但会一直占着。查：`select datname from pg_database
+where datname like 'fde_test%'`；清：`drop database <name> with (force)`。
+2026-12-13 清掉过一个 `fde_test_facts_4250f5f6`（表都建了、`device_fact` 0 行，
+是种数据之前被杀的）。
 """
 
 import contextlib

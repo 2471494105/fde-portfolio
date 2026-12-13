@@ -103,6 +103,42 @@ def _mutate_text(path: Path, pattern: str, repl, what: str) -> None:
 # 全部用正则/结构改，不写死当前数字：写死 114 篇的话，文档加到 115 篇这天
 # 变异就静默失效——那时红的是表，而不是被证明的闸。
 
+def _under_proof(root: Path, rel: str, name: str):
+    """从**副本**里加载一个口径模块，返回它。
+
+    用 `importlib` 按文件路径加载，而不是 `sys.path` + `import`：后者会命中真仓里
+    已经导入的同名模块，常量 `ROOT` 指向真仓，变异就会落到工作区上。
+    常量由模块自己的 `__file__` 推出，因此这里拿到的路径天然指向副本。
+    """
+    spec = importlib.util.spec_from_file_location(name, root / "fde-diagnosis-agent" / rel)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _declared_baseline(root: Path) -> Path:
+    """README 点名的那份基线报告（口径在 `check_readme_numbers`，这里不抄正则）。"""
+    mod = _under_proof(root, "scripts/check_readme_numbers.py",
+                       "check_readme_numbers_under_proof")
+    p = mod.declared_baseline()
+    if p is None:
+        raise RuntimeError("README 没点名任何基线报告，这条变异没有落点")
+    return p
+
+
+def _living_doc(root: Path, suffix: str) -> Path:
+    """活文档里以 `suffix` 结尾的那一份（口径在 `check_docs.DR_LIVE`，这里不抄文件名）。"""
+    mod = _under_proof(root, "scripts/check_docs.py", "check_docs_under_proof")
+    sub = root / "fde-diagnosis-agent"
+    for name in mod.DR_LIVE:
+        if not name.endswith(suffix):
+            continue
+        for cand in (sub / name, sub / "docs" / name):
+            if cand.is_file():
+                return cand
+    raise RuntimeError(f"DR_LIVE 里没有以 {suffix} 结尾的活文档，这条变异没有落点")
+
+
 def mut_series_partition_back(root: Path) -> list[str]:
     """把中控台的 SQL 退回单列分区：身份闸必须当场红。
 
@@ -173,22 +209,21 @@ def mut_egress_unregistered_meta(root: Path) -> list[str]:
     为什么不改白名单而去改报告：改白名单只能证明"表少了会红"，那是判据 5（死名单）
     的地盘；F-16 要防的是**产物多长了一个字段**。所以变异必须长在产物那一侧。
 
-    为什么挑这份：`report_20261204_2241_544e74b.json` 是入库报告里最新的一份
-    （`.gitignore` 里有 `!` 放行），CI 上一定在。变异体只在入库文件上生效，
-    副本跑 prove_gates 才有意义——拿一份只在作者本机存在的报告当变异靶，
-    CI 上会变成"控制组就红"，那不是证明。
+    为什么挑这份：原先写死 `report_20261204_2241_544e74b.json`（"入库报告里最新的一份"）。
+    2026-12-13 全表复跑证明这个理由会过期：跑批一旦换点名，这份旧报告就成了"没人看的
+    文件"，变异落上去控制组绿、变异后也绿。现在按 `declared_baseline()` 取——口径只一处。
 
     值故意写成真手机号：这样它会同时撞上判据 3。锚仍取 `operator_phone`，
     因为键名是这道闸独有的信号，命中"手机号"三个字的路径太多，锚不稳定。
     """
-    p = root / "fde-diagnosis-agent" / "eval" / "report_20261204_2241_544e74b.json"
+    p = _declared_baseline(root)
     _mutate_text(
         p,
         r'("meta"\s*:\s*\{)',
         lambda m: m.group(1) + '\n  "operator_phone": "13812345678",',
         "meta 里加未登记键 operator_phone",
     )
-    return ["fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json"]
+    return [str(p.relative_to(root))]
 
 
 def mut_baseline_partial(root: Path) -> list[str]:
@@ -456,11 +491,13 @@ def mut_ledger_status_flip(root: Path) -> list[str]:
 
     副本里没有 `.git`（`_SKIP` 里排除了它），所以判据 3 是「未看守」的——
     这条变异只许走判据 1。走成判据 3 就等于没验到「标题与状态行自相矛盾」这件事。
+
+    落点按 `DR_LIVE` 取（活文档换了名字，闸和变异一起跟着换），不再写死文件名。
     """
-    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    p = _living_doc(root, "待做总表.md")
     _mutate_text(p, r"\| 状态 \| \*\*已修（2026-12-02，`cd79bc9`）\*\*",
                  "| 状态 | **未做**", "已修条目的状态行翻回未做")
-    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+    return [str(p.relative_to(root))]
 
 
 def mut_summary_drops_injection(root: Path) -> list[str]:
@@ -875,12 +912,14 @@ def mut_doc_refs_out_of_range(root: Path) -> list[str]:
     为什么加在末尾而不是改现有行号：改现有行号要依赖"那一行还在、内容还是那样"，
     文档一改这个变异就静默失效（而失效只表现为控制组和变异组都红/都绿，很难看出来）；
     新增一句只依赖文件还在，判据也只依赖"行号在不在范围内"这一条，永远能触发。
+
+    落点按 `DR_LIVE` 取：活文档换名字时这条证跟着换，不会悄悄落在一份没人读的旧文件上。
     """
-    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    p = _living_doc(root, "待做总表.md")
     text = p.read_text(encoding="utf-8")
     p.write_text(text.rstrip("\n") + "\n\n变异：`app/graph/nodes.py:99999` 指向不存在的一行。\n",
                  encoding="utf-8")
-    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+    return [str(p.relative_to(root))]
 
 
 def mut_hygiene_secret(root: Path) -> list[str]:
@@ -890,12 +929,12 @@ def mut_hygiene_secret(root: Path) -> list[str]:
     但万一这条变异中途失败，留下的改动会让下一条控制组红在无关的地方。文档只被
     文档类闸读，且这份文档不在任何哈希清单里。
     """
-    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    p = _living_doc(root, "待做总表.md")
     text = p.read_text(encoding="utf-8")
     # 字面量在运行期拼出来：直接写 `sk-xxx` 会让卫生闸把 prove_gates 自己判成泄密现场
     fake = "sk-" + "A" * 32
     p.write_text(text.rstrip("\n") + f"\n\n变异：{fake}\n", encoding="utf-8")
-    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+    return [str(p.relative_to(root))]
 
 
 def _rewrite_time_tables(root: Path, tables: list[dict], what: str) -> list[str]:

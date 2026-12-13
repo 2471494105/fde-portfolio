@@ -1209,7 +1209,7 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
-现状（2026-12-13 P4 第三段-3）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`，且证的方法体里必须真有一句断言**；薄壳背后 33 节的补证顺序由**覆盖普查**定（不是「节名被提及几次」，量具是 `scripts/section_coverage_census.py`，它没有 `GATE`、不是闸），已有三节带自己的反例（`docs_index` 7 / `device_station` 7 / `freshness` 6）。
+现状（2026-12-13 P5 起库第一段）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`，且证的方法体里必须真有一句断言**；薄壳背后 33 节的补证顺序由**覆盖普查**定（不是「节名被提及几次」，量具是 `scripts/section_coverage_census.py`，它没有 `GATE`、不是闸），**六节已有自己的反例（`docs_index` 7 / `device_station` 7 / `freshness` 6 / `ref_integrity` 3 / `defect_fields` 3 / `alarm_ack` 3 = 34 条）**；要库的证走 `tests/pgfix.py` 的临时 schema（库名只认 `fde_test*`），CI 的 `postgres` job 建空库 `fde_test`。
 
 1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
    `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。
@@ -1263,3 +1263,10 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
     **`def test_x(self): pass` 也是白条**：它每次都会跑、永远绿、什么都不判。
     它**不证**什么，写在脚本头里：证「存在、有断言、会被跑」，不证「那句断言断的正是这道闸该红的事」
     （`assertEqual(1, 1)` 照样过关，已知假绿入口，不假装解决）；只认一种形状；一证多用只查字面相等。
+
+16. **要库的证不连「这台机器恰好有的库」，走 `tests/pgfix.py` 的临时 schema。**
+    每条用例自己建表、自己删；判据用 `--dsn=` 指过去（`options=-csearch_path=t_…`）。
+    两条硬边界：库名必须 `fde_test*`（指错即 `RuntimeError`，**不跳过**——跳过会让人以为这台机器没库），
+    没库才 `SkipTest`（CI 的 `postgres` job 建它，并对 `skipped=` 判红）。
+    为什么不是建库：`fde_rag` 是参考线、`fde_client` 是客户模型（在 mock-mes），第三个库只装测试自己的表，
+    空库一条数据都不要——否则又回到「两份要同步的真相」。

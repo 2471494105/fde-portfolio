@@ -1,4 +1,4 @@
-# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2404 个用例。
+# 单测闸：每次 push / PR 在干净 runner 上只按 requirements.txt 装依赖，再跑 2418 个用例。
 # 存在的理由：这些用例原来只在本机跑过，"绿"是作者机器的状态，不是仓库的状态。
 # 注意 tests 默认不连真库（见 tests/test_ds_contract.py 开头），所以 unittest job 不起 PostgreSQL；
 # 需要真库的判重用例在 postgres job 里跑（D-35），那条 job 的 skip 数必须是 0。
@@ -100,11 +100,25 @@ jobs:
           # 跑仓库自带的派生链，而不是把派生结果手抄进 stg：链条断了要红在源头。
           python -X utf8 scripts/align_client_mes.py --apply
           python -X utf8 scripts/load_stg_devices.py --apply
+      # 夹具库：空的，一张表都不要（2026-12-13，DOC-187 五.24）。
+      # 为什么要它：`ref_integrity` / `defect_fields` / `alarm_ack` 这几节判据只读客户表，
+      # 而 CI 的最小数仓里根本没有那几张表（实测：biz_alarm / biz_defect_record 不存在、
+      # biz_work_order 没有 wo_no 列），三节全退 2。此前它们登记的 `permanent`
+      # （「样本设计如此」）只有本机观察撑着，CI 复跑不了。
+      # 为什么是空库而不是再建一个客户库：夹具自己在里面开 `t_*` schema 造表、跑完删掉，
+      # 判据读的是它，不是这台机器上恰好有的数据。建一个像客户库的库，反而会让人
+      # 以为「CI 覆盖了客户真实数据」。库名必须是 fde_test*：`tests/pgfix.py` 只认这个前缀，
+      # 指到别的库会当场炸（夹具会 CREATE/DROP schema）。
+      - name: 建测试库（夹具用，空库）
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create database fde_test"
       - name: 单测（连真库，skip 数必须为 0）
         env:
           LANG: C.UTF-8
           PYTHONUTF8: "1"
           FDE_PG_DSN: postgresql://postgres:postgres@localhost:5432/fde_rag
+          FDE_TEST_PG_DSN: postgresql://postgres:postgres@localhost:5432/fde_test
         run: |
           set -o pipefail
           python -m unittest discover -s tests -q 2>&1 | tee /tmp/unittest.log
@@ -114,7 +128,7 @@ jobs:
             exit 1
           fi
 
-  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2404 条输出里翻。
+  # 契约闸：把"图还能走通四条路"单独拎出来，失败时不用在 2418 条输出里翻。
   # 只跑 3.13 一版：这里的断言全是接线与文案，跟解释器版本无关，跑两遍只是多花一分钟。
   # 假模型 + ?，不起 PG、不调用 DeepSeek、不花 token——所以能在每次 push 上跑。
   contract:

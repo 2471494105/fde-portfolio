@@ -94,6 +94,19 @@ class ManifestTest(unittest.TestCase):
             bad += gm.problems(g, g["path"])
         self.assertEqual(bad, [])
 
+    def test_mutates_field_is_validated(self):
+        """`mutates` 只能是 bool，且 true 进不了 R0/R1（会改工作区的不是 hermetic 测试）。"""
+        gate = {"label": "会改源码的闸", "judges": "criterion:mutation_probe", "ring": 0,
+                "deps": "none", "severity": "block", "owner": "docs/",
+                "promotion": "blocking", "budget_s": 60, "mutates": True}
+        bad = gm.problems(gate, "scripts/check_x.py")
+        self.assertTrue(any("mutates" in b for b in bad), bad)
+        gate["ring"] = 3
+        self.assertEqual(gm.problems(gate, "scripts/check_x.py"), [])
+        gate["mutates"] = "yes"
+        self.assertTrue(any("只能是 true/false" in b
+                            for b in gm.problems(gate, "scripts/check_x.py")))
+
     def test_data_plane_classified(self):
         for path in DATA_PLANE:
             self.assertIn(path, self.by_path, f"{path} 必须已有门籍，否则「下次跑会提醒」不成立")
@@ -105,6 +118,16 @@ class ManifestTest(unittest.TestCase):
         bad = [(g["path"], g["ring"]) for g in self.gates
                if g["deps"] == "db" and g["ring"] in gm.HERMETIC_RINGS]
         self.assertEqual(bad, [], "连库的闸不许进提交前/合并门（TAP eligibility）")
+
+    def test_mutating_gate_never_in_hermetic_ring(self):
+        """会改源码的闸（变异探针）不是 hermetic 测试：结构上进不了 R0/R1。"""
+        bad = [(g["path"], g["ring"]) for g in self.gates
+               if g.get("mutates") and g["ring"] in gm.HERMETIC_RINGS]
+        self.assertEqual(bad, [], "改工作区的闸不许进提交前/合并门")
+        with_mutates = {g["path"] for g in self.gates if g.get("mutates")}
+        self.assertIn("scripts/check_eval.py", with_mutates,
+                      "check_eval 的 criteria_mutants 节会改源码，必须标 mutates")
+        self.assertIn("scripts/check_criteria_mutants.py", with_mutates)
 
     def test_ring_budgets_are_bazels(self):
         # 数字必须和 Bazel 的 size→timeout 表一致；改这里就得同时改 gate_manifest 的注释依据。
@@ -270,6 +293,85 @@ class LedgerRowTest(unittest.TestCase):
                 mock.patch.object(rg, "write_ledger") as w, redirect_stdout(buf):
             rg.main([])
         w.assert_not_called()
+
+
+class ResidueTest(unittest.TestCase):
+    """跑完比一次源码快照：变异类闸被杀会把变异体留在盘上（2026-12-13 连踩两次）。"""
+
+    GATE = "跑闸收尾：跑出一道新改动的源码就判红，拿不到快照要明说「这次没核对」"
+
+    DOC_GATE = {"label": "文档规范", "judges": "doc:format", "ring": 0, "deps": "none",
+                "severity": "block", "owner": "docs/", "promotion": "blocking", "budget_s": 60,
+                "path": "scripts/check_docs.py"}
+
+    def _main(self, dirt_seq, code=0):
+        """dirt_seq：每次调 `_py_state` 依次返回的值（跑前、跑后）。"""
+        seq = list(dirt_seq)
+        buf = io.StringIO()
+        with mock.patch.object(rg.gm, "load", return_value=([self.DOC_GATE], [])), \
+                mock.patch.object(rg, "run_one", lambda s, timeout=3600: (code, "末行")), \
+                mock.patch.object(rg, "_py_state", side_effect=seq), \
+                redirect_stdout(buf):
+            rc = rg.main([])
+        return rc, buf.getvalue()
+
+    def test_residue_is_a_snapshot_diff(self):
+        before = {"a.py": (1, 10), "b.py": (2, 20)}
+        after = {"a.py": (1, 10), "b.py": (2, 21), "c.py": (3, 30)}
+        self.assertEqual(rg.residue(before, after), ["b.py", "c.py"],
+                         "改了大小、多了文件都要算；没动的不算")
+        self.assertEqual(rg.residue(before, dict(before)), [])
+        self.assertEqual(rg.residue(None, after), [], "一侧拿不到就不判——不装作核对过")
+
+    def test_new_dirty_source_turns_green_into_red(self):
+        """整批口径：闸自己绿了，但跑完源码变了 —— 不许记绿，且要点名文件。"""
+        rc, out = self._main([{}, {"fde-diagnosis-agent/app/graph/cite_rule.py": (9, 9)}])
+        self.assertEqual(rc, rg.EXIT_RED, "闸自己绿了，但仓库被改了——不许记绿")
+        self.assertIn("源码被改动", out)
+        self.assertIn("cite_rule.py", out)
+
+    def test_mutating_gate_is_charged_per_gate(self):
+        """声明了 `mutates` 的闸：前后各拍一张，改动算在它自己头上（点它的名字）。"""
+        mut = dict(self.DOC_GATE, label="变异探针", mutates=True)
+        buf = io.StringIO()
+        with mock.patch.object(rg.gm, "load", return_value=([mut], [])), \
+                mock.patch.object(rg, "run_one", lambda s, timeout=3600: (0, "过了")), \
+                mock.patch.object(rg, "_py_state",
+                                  side_effect=[{}, {}, {"fde-diagnosis-agent/app/x.py": (1, 1)},
+                                               {"fde-diagnosis-agent/app/x.py": (1, 1)}]), \
+                redirect_stdout(buf):
+            rc = rg.main([])
+        out = buf.getvalue()
+        self.assertEqual(rc, rg.EXIT_RED)
+        self.assertIn("红(残留)", out)
+        self.assertIn("变异探针", out)
+        self.assertIn("x.py", out)
+
+    def test_already_dirty_file_is_not_charged_to_this_gate(self):
+        dirty = {"fde-diagnosis-agent/eval/trials.py": (7, 7)}
+        rc, out = self._main([dirty, dict(dirty)])
+        self.assertEqual(rc, rg.EXIT_OK, "跑前就脏的文件不算这道闸的账")
+        self.assertNotIn("源码被改动", out)
+
+    def test_snapshot_unavailable_is_reported_not_silently_green(self):
+        rc, out = self._main([None, None])
+        self.assertEqual(rc, rg.EXIT_OK)
+        self.assertIn("没核对工作区", out)
+
+    def test_residue_moves_a_yellow_gate_into_red_once(self):
+        warn = dict(self.DOC_GATE, label="待观察的新闸", severity="warn",
+                    promotion="informing", mutates=True)
+        buf = io.StringIO()
+        with mock.patch.object(rg.gm, "load", return_value=([warn], [])), \
+                mock.patch.object(rg, "run_one", lambda s, timeout=3600: (1, "红了")), \
+                mock.patch.object(rg, "_py_state",
+                                  side_effect=[{}, {}, {"x.py": (1, 1)}, {"x.py": (1, 1)}]), \
+                redirect_stdout(buf):
+            rc = rg.main([])
+        out = buf.getvalue()
+        self.assertEqual(rc, rg.EXIT_RED)
+        self.assertIn("红 1 道", out)
+        self.assertIn("黄 0", out, "一道闸只进一个桶，黄桶里不许还留着它")
 
 
 if __name__ == "__main__":

@@ -35,10 +35,10 @@ if __name__ == "__main__":
 GATE = {
     "label": "判据字面量对真库（转发）",
     "judges": "delegate:check_eval#criterion_bindings",
-    "ring": 2,
+    "ring": 3,
     "deps": "db-optional",
     "severity": "block",
-    "owner": "scripts/check_eval.py",
+    "owner": "scripts/",
     "promotion": "blocking",
-    "budget_s": 300,
+    "budget_s": 900,
 }

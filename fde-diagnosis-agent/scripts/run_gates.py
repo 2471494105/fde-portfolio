@@ -15,7 +15,11 @@
   → R3 周期/发布（≤3600 s/道，默认不跑）；
 - `deps="db"` 的闸结构上进不了 R0/R1（TAP 资格：hermetic 才进提交前）；
 - `severity="warn"` 的闸红了只算黄，不拦人（dbt：warning 不是 error）；
-- 每道跑完与自己的 `budget_s` 比一比，超了记黄——预算不是看门狗，是事后的账。
+- 每道跑完与自己的 `budget_s` 比一比，超了记黄——预算不是看门狗，是事后的账；
+- 每道跑完比一次源码快照（`app/` `eval/` `scripts/` `tests/` 下 `.py` 的 mtime 与大小）：
+  **跑出一道新改动过的源码就判红**。变异类闸（`criteria_mutants` / `prove_gates`）的办法是
+  「改源码→跑→改回」，中途被杀就把变异体留在盘上，2026-12-13 连踩两次（`cite_rule.py`、
+  `trials.py`）。用快照不用 `git status`：后者在 Windows 上 0.5 s/次，比闸本身还贵。
 
 退出码：0 全过 / 1 有红 / 2 有「未观测」（例如没库时认领闸退 2——它不是绿）。
 黄不改退出码，但一定打出来。
@@ -116,6 +120,55 @@ def write_ledger(records: list[dict], dsn: str | None = None) -> int:
     return len(records)
 
 
+def _py_state() -> dict[str, tuple[int, int]] | None:
+    """源码快照：`相对路径 → (mtime_ns, 字节数)`。拿不到就返回 None（不装作核对过）。
+
+    为什么只盯源码（`app/` `eval/` 下的 `.py`），不看别的：
+    - 变异类闸（`criteria_mutants`、`prove_gates`）的办法是「改一行源码 → 跑测试 → 改回来」，
+      中途被杀就把变异体留在盘上。2026-12-13 连踩两次：`app/graph/cite_rule.py` 少了一行
+      `+ _FLOAT_EPS`、`eval/trials.py` 的 `scope_bad` 被换成 `[]`——两次都不是人写的代码，
+      两次都先让单测/闸报红，人再去查自己根本没改过的文件。
+    - 有些闸**按设计**会改非 `.py` 产物（`eval/facts_ledger.json` 每次追加一行、
+      `eval/data_health.json` 刷新时间戳）。把它们算残留，这道核对就成了狼来了。
+    - 为什么不用 `git status`：那要扫全工作区，Windows 上实测 0.4–0.5 s/次；这份快照
+      337 个文件要 0.15 s，所以更不能每道闸比两次——只在 `mutates` 闸前后各比一次，
+      另外用**整批首尾**各一次兜底（成本约 0.3 s/批）。
+      代价写在局限里：只看 mtime 与大小，改了内容又把 mtime 改回去的看不见（变异不会这么干）；
+      `scripts/` 与 `tests/` 不在快照范围里（变异判据的对象是 `app/` 与 `eval/`）。
+
+    依据：TAP 资格里「测试不得留下副作用」与 Google SWE ch.14 对 hermetic 的要求——
+    跑完的仓库必须还是跑之前那个仓库。
+    """
+    dirs = ("app", "eval")
+    state: dict[str, tuple[int, int]] = {}
+    try:
+        for top in dirs:
+            base = ROOT / top
+            if not base.is_dir():
+                continue
+            for root, subdirs, files in os.walk(base):
+                subdirs[:] = [d for d in subdirs if d != "__pycache__"]
+                for name in files:
+                    if not name.endswith(".py"):
+                        continue
+                    path = Path(root) / name
+                    try:
+                        st = path.stat()
+                    except OSError:  # 跑到一半被删/改名，不算快照失败
+                        continue
+                    state[path.relative_to(ROOT).as_posix()] = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+    return state
+
+
+def residue(before: dict | None, after: dict | None) -> list[str]:
+    """跑一道闸前后比一比，返回**新出现或被改动**的源码。任一侧拿不到就返回空表（不判）。"""
+    if before is None or after is None:
+        return []
+    return sorted(p for p, sig in after.items() if before.get(p) != sig)
+
+
 def run_one(script: str, timeout: int = 3600) -> tuple[int, str]:
     p = subprocess.run(
         [PY, "-X", "utf8", str(ROOT / script)],
@@ -173,6 +226,13 @@ def main(argv: list[str] | None = None) -> int:
     records: list[dict] = []
     batch_start = time.monotonic()
     current_ring = None
+    # 整批首尾各一张源码快照（0.15 s/张）：兜住「声明了也还原失败」和「没声明就改了源码」。
+    # 每道闸前后都拍一遍会多花十几秒——比闸本身还贵，所以只在 `mutates` 闸前后各拍一次。
+    batch_src = _py_state()
+    if batch_src is None:
+        print("  [黄] 这次没核对工作区（源码快照拿不到）——"
+              "「跑完没残留」这句话今天不成立，别把它当成核对过")
+    residue_seen: set[str] = set()
 
     for g in picked:
         ring = g["ring"]
@@ -191,8 +251,11 @@ def main(argv: list[str] | None = None) -> int:
             continue
 
         start = time.monotonic()
+        # 会改源码的闸（门籍 `mutates: true`）前后各拍一张；其它闸靠整批首尾兜底。
+        gate_src = _py_state() if g.get("mutates") else None
         code, tail = run_one(script)
         spent = time.monotonic() - start
+        left = residue(gate_src, _py_state() if gate_src is not None else None)
         over = spent > budget
         cost = f"{spent:.1f}s/{budget}s" + (" 超预算" if over else "")
 
@@ -209,13 +272,35 @@ def main(argv: list[str] | None = None) -> int:
         if over and outcome == "ok":
             outcome, tag, bucket = "over_budget", "黄(超预算)", yellow
 
+        # 残留压过退出码：0 也可能是「绿了，但仓库被改了」。这一条比红更该拦人——
+        # 红了只是判据不同意，残留是判据把仓库改坏了。
+        if left:
+            residue_seen.update(left)
+            outcome, tag, bucket = "fail", "红(残留)", red
+            tail = (f"跑完留下改动（闸没还原）：{'、'.join(left[:4])}"
+                    + (f" 等 {len(left)} 个文件" if len(left) > 4 else ""))
+
         print(f"  {tag} [{label}] {cost}  {tail[:110]}")
+        # 一道闸只进一个桶：残留会把原本记在黄桶里的闸改判红桶，标签不能两份都留。
         if bucket is not None:
+            for b in (red, yellow, unobserved):
+                if label in b and b is not bucket:
+                    b.remove(label)
             bucket.append(label)
         if args.ledger:
             records.append(ledger_row(g, outcome, int(spent * 1000), tail))
 
     total = time.monotonic() - batch_start
+    # 整批兜底：哪道闸改了源码却没有声明 `mutates`，或者一遍跑闸被 Ctrl-C 打断，
+    # 都在这里露头。已经算在某道闸头上（`residue_seen`）的不重复报。
+    batch_left = [p for p in residue(batch_src, _py_state()) if p not in residue_seen]
+    batch_red = bool(batch_left)
+    if batch_left:
+        print(f"  [红] 这批跑完源码被改动：{'、'.join(batch_left[:4])}"
+              + (f" 等 {len(batch_left)} 个文件" if len(batch_left) > 4 else "")
+              + "——是某道闸改了源码却没标 `mutates`，还是中途被打断了？"
+                "先 `git status` 看一眼，别把变异体当自己的改动提交。")
+
     print()
     print(f"合计 {len(picked)} 道：红 {len(red)} / 黄 {len(yellow)} / 未观测 {len(unobserved)}，"
           f"用时 {total:.1f} s（整批上限 {gm.BATCH_BUDGET_S} s，AWS OPS05-BP02）")
@@ -239,8 +324,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  [黄] 台账没写进去（{type(e).__name__}: {e}）——退出码不受影响，"
                   "但「哪道闸多久没红」这批是空的")
 
-    if red:
-        print(f"有红 {len(red)} 道：{'、'.join(red)}——修完再提交。")
+    if red or batch_red:
+        if red:
+            print(f"有红 {len(red)} 道：{'、'.join(red)}——修完再提交。")
+        if batch_red:
+            print("另有整批口径的源码改动（见上）——同样不许提交。")
         return EXIT_RED
     if unobserved:
         print(f"有未观测 {len(unobserved)} 道：{'、'.join(unobserved)}——不算绿，见 DOC-185。")

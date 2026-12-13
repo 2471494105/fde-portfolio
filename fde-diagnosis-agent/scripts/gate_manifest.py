@@ -107,8 +107,8 @@ def problems(gate: dict, rel: str) -> list[str]:
         return [f"{rel}: 缺字段 {'、'.join(missing)}"]
 
     bad: list[str] = []
-    # `path` 是 load() 加的内部标注，不算闸自己写的字段。
-    extra = [k for k in gate if k not in REQUIRED_KEYS and k != "path"]
+    # `path` 是 load() 加的内部标注，不算闸自己写的字段；`mutates` 是可选字段。
+    extra = [k for k in gate if k not in REQUIRED_KEYS and k not in ("path", "mutates")]
     if extra:
         bad.append(f"{rel}: 多出字段 {'、'.join(extra)}")
 
@@ -128,6 +128,17 @@ def problems(gate: dict, rel: str) -> list[str]:
     if gate["severity"] == "warn" and gate["promotion"] == "blocking":
         bad.append(f"{rel}: severity=warn 却标 blocking——warn 不拦人（dbt：warning 不是 error）")
 
+    # 可选字段 `mutates: true`：这道闸会**改源码再还原**（变异探针）。runner 据此在它前后
+    # 各拍一张源码快照。依据 TAP 资格与 Google SWE ch.14：会改工作区的测试不是 hermetic 的，
+    # 所以它结构上进不了 R0/R1——不是「暂时不进」。
+    if "mutates" in gate:
+        mutates = gate["mutates"]
+        if not isinstance(mutates, bool):
+            bad.append(f"{rel}: mutates={mutates!r} 只能是 true/false")
+        elif mutates and ring in HERMETIC_RINGS:
+            bad.append(f"{rel}: mutates=true 进不了 R{ring}"
+                       "（TAP 资格：会改工作区的不是 hermetic 测试）")
+
     owner = gate["owner"]
     if not isinstance(owner, str) or not (ROOT / owner).exists():
         bad.append(f"{rel}: owner={owner!r} 不存在——失败时指不到该动的东西")
@@ -144,13 +155,23 @@ def problems(gate: dict, rel: str) -> list[str]:
         bad.append(f"{rel}: label 空")
 
     # 受判对象：`实体:维度`。同一个键只许一道闸声明（由 check_gate_claims.py 查撞车）。
+    # 聚合闸（`check_schema` / `check_eval` / `check_sync`）判的不是一件事，是十几件：
+    # 每一节都是一把独立的尺子。所以 `judges` 允许写成**列表**，一个元素一节，
+    # 元素的维度必须与聚合闸里那一节同名——薄壳的 `delegate:<闸>#<节>` 靠这个对上话
+    # （见 `check_gate_claims.py`）。写成一条 `schema:all` 等于把十四把尺子记成一把，
+    # 撞车就永远查不出来。
     judges = gate["judges"]
-    if not isinstance(judges, str) or judges.count(":") != 1:
-        bad.append(f"{rel}: judges={judges!r} 要写成 实体:维度（如 client_table:claimed）")
+    items = [judges] if isinstance(judges, str) else judges
+    if not isinstance(items, list) or not items:
+        bad.append(f"{rel}: judges={judges!r} 要写成 实体:维度 或 实体:维度 的列表")
     else:
-        ent, dim = judges.split(":")
-        if not ent.strip() or not dim.strip():
-            bad.append(f"{rel}: judges={judges!r} 的实体或维度为空")
+        for one in items:
+            if not isinstance(one, str) or one.count(":") != 1:
+                bad.append(f"{rel}: judges 里的 {one!r} 要写成 实体:维度（如 client_table:claimed）")
+                continue
+            ent, dim = one.split(":")
+            if not ent.strip() or not dim.strip():
+                bad.append(f"{rel}: judges 里的 {one!r} 的实体或维度为空")
 
     return bad
 

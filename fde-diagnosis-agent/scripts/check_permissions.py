@@ -323,3 +323,17 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 读的是外部读数（策略文件/环境），不连库，实测 4.2 s。它判的是「agent 不得自述权限」这件事本身。
+GATE = {
+    "label": "权限读数可信",
+    "judges": "permission:readout_trusted",
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 60,
+}

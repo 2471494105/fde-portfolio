@@ -2696,3 +2696,31 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 放 R3（周期/发布）不是因为它慢（本机 4 s），是因为 `criteria_mutants` 会**改源码再还原**，
+# `ctx` / `idempotency` 要模型且默认关。这类不适合进「随手一条命令」，跑挂了会把仓库改坏。
+GATE = {
+    "label": "评测十一节",
+    "judges": [
+        "eval_case:axis_boundary",
+        "eval_case:axis_completeness",
+        "eval_case:dual_rulers",
+        "agent_state:state_fields",
+        "graph:graph_topology",
+        "report:render_contract",
+        "memory:summary",
+        "criterion:criterion_bindings",
+        "criterion:criteria_mutants",
+        "graph:ctx",
+        "work_order:idempotency",
+    ],
+    "ring": 3,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 900,
+    "mutates": True,
+}

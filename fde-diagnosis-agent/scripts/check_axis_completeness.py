@@ -40,10 +40,10 @@ if __name__ == "__main__":
 GATE = {
     "label": "轴归属完整（转发）",
     "judges": "delegate:check_eval#axis_completeness",
-    "ring": 2,
+    "ring": 3,
     "deps": "db-optional",
     "severity": "block",
-    "owner": "scripts/check_eval.py",
+    "owner": "scripts/",
     "promotion": "blocking",
-    "budget_s": 300,
+    "budget_s": 900,
 }

@@ -252,3 +252,17 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 纯文件比对（锁与声明、锁内部自洽），不装包、不联网，实测 0.2 s——改依赖就该在提交前红。
+GATE = {
+    "label": "依赖锁自洽",
+    "judges": "deps:lockfile_consistent",
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 60,
+}

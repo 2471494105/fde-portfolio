@@ -1,7 +1,8 @@
 """D2 结构与字段契约闸的聚合入口。
 
-十四节（前十二节保持原脚本名与顺序；`device_station` 与 `device_projection`
-是 2026-12-04 新加的两节，不在原十二脚本里，见各自 docstring 的立节理由）：
+十五节（前十二节保持原脚本名与顺序；`device_station` 与 `device_projection`
+是 2026-12-04 新加的两节，`time_alignment` 是 2026-12-06 新加的一节——它没有对应的
+旧脚本，所以不在「十二闸」里，见各自 docstring 的立节理由）：
      1. seed_coverage
      2. data_contract
      3. source_schema
@@ -16,19 +17,23 @@
     12. device_projection   # 新增：消费面 devices 必须等于中间层 stg 投影后的结果
     13. db_floor
     14. facts
+    15. time_alignment      # 新增：三张源端表与消费面记的是不是同一个世界的事实
+
+（2026-12-13：这张单子原来漏了 `time_alignment`，是 `check_gate_claims` 把门籍声明的
+节清单与代码对账时发现的——`main_time_alignment` 一直在跑，单子上没有它。）
 
 用法：
-    python -X utf8 scripts/check_schema.py                 # 十四节各跑一遍（默认参数）
+    python -X utf8 scripts/check_schema.py                 # 十五节各跑一遍（默认参数）
     python -X utf8 scripts/check_schema.py --only data_contract
     python -X utf8 scripts/check_schema.py --only freshness --dsn=... --no-record
 
-`--only` 之后的其余参数**原样透传**给该节——十四节的参数表本来就不同
+`--only` 之后的其余参数**原样透传**给该节——十五节的参数表本来就不同
 （`--dsn` / `--table` / `--client` / `--skip-db` / `--no-record` / `--today=`
  / `--prefix=` / `--expect=` / `--source=` / `--limit=` / `--now=`），
 统一成一张参数表等于重写判据，不是收口。
 
 退出码：
-    0  十四节全过
+    0  十五节全过
     1  有节判定失败（红是最确定的事实，压过其它状态）
     2  有节没测成（脚本崩了 / 连不上库 / 参数不认识）
     3  有节拒跑（本节明确拒绝给结论，如 S5 的「基准变了」）
@@ -4684,3 +4689,36 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 十五节里 data_contract / facts / device_projection / time_alignment 要真库，
+# 所以 deps=db-optional，
+# 进不了 R0/R1（TAP 资格：hermetic 才进提交前）。本机实测 7.4 s，但会因 device_station
+# 拒跑返回 3——runner 把 3 记「未观测」，不记绿（`DOC-187` 四.8）。
+GATE = {
+    "label": "结构契约十五节",
+    "judges": [
+        "db:seed_coverage",
+        "db:data_contract",
+        "db:source_schema",
+        "db:source_values",
+        "db:ref_integrity",
+        "db:defect_fields",
+        "db:station_contract",
+        "db:status_policy",
+        "db:freshness",
+        "db:alarm_ack",
+        "db:device_station",
+        "db:device_projection",
+        "db:db_floor",
+        "db:facts",
+        "db:time_alignment",
+    ],
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

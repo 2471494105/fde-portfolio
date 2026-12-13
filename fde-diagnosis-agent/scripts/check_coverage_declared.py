@@ -72,10 +72,12 @@ from app.ds import runlog  # noqa: E402
 from app.ds.coverage import (  # noqa: E402
     EXTERNAL_SCHEDULED_CHECK_IDS,
     EXTERNAL_SCHEDULED_REASONS,
+    GATE_RUN_PREFIX,
     ON_DEMAND_CHECK_IDS,
     SCHEDULED_CHECK_IDS,
     UNMANNED_CHECK_IDS,
     UNMANNED_REASONS,
+    is_gate_run,
 )
 
 DEFAULT_DSN = runlog.RO_DSN
@@ -164,10 +166,10 @@ def static_errors(
 def coverage_errors(seen: set[str], sched=SCHEDULED_CHECK_IDS,
                     demand=ON_DEMAND_CHECK_IDS, unman=UNMANNED_CHECK_IDS,
                     ext=None) -> list[str]:
-    """台账里出现过的 id 必须都能归到四个集合之一。"""
+    """台账里出现过的 id 必须都能归到四个集合之一（`gate_*` 按前缀认，见 coverage.py）。"""
     ext = EXTERNAL_SCHEDULED_CHECK_IDS if ext is None else ext
     known = set(sched) | set(demand) | set(unman) | set(ext)
-    orphan = sorted(set(seen) - known)
+    orphan = sorted(cid for cid in set(seen) - known if not is_gate_run(cid))
     if not orphan:
         return []
     return [f"台账里有 {len(orphan)} 个 check_id 谁都没登记：{', '.join(orphan)}"
@@ -385,8 +387,14 @@ def main(argv: list[str] | None = None) -> int:
         for e in db_errs:
             print(f"[red] {e}")
         errs.extend(db_errs)
+        gate_runs = sorted(cid for cid in seen if is_gate_run(cid))
         print(f"[ok] 台账 {len(seen)} 个 check_id 全部有归属"
               if not db_errs else "")
+        if gate_runs:
+            # 按前缀认的那一批要露一次头：认得多不等于认得对，但至少要让人看见
+            # 「这些没逐条登记，是靠 gate_ 前缀进来的」。
+            print(f"[ok] 其中 {len(gate_runs)} 个是跑闸台账（`{GATE_RUN_PREFIX}*`，按前缀认、"
+                  f"归 ON_DEMAND）：{', '.join(gate_runs[:3])}{' …' if len(gate_runs) > 3 else ''}")
     elif args.no_db:
         print(f"[skip] 第 4、5 条没查（--no-db）：静态三条"
               f"{'有问题' if errs else '通过'}")

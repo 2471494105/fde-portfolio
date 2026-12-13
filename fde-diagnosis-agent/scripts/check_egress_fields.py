@@ -269,3 +269,18 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 判据 1–3 只读 `eval/` 下的报告，判据 4 要客户库（CI 的 gates job 不装驱动，判据 4 跳过）。
+# 所以 db-optional + R1：文件那三条在合并门就该拦人。本机实测 2.7 s。
+GATE = {
+    "label": "对外字段白名单",
+    "judges": "report_field:whitelisted",
+    "ring": 1,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

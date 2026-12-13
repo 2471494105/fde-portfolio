@@ -38,3 +38,16 @@ if __name__ == "__main__":
         print("检查脚本自身崩了（这一轮结果不可当结论）：", file=sys.stderr)
         traceback.print_exc()
         raise SystemExit(2)
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "新鲜度（转发）",
+    "judges": "delegate:check_schema#freshness",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

@@ -36,10 +36,10 @@ if __name__ == "__main__":
 GATE = {
     "label": "轴的分界（转发）",
     "judges": "delegate:check_eval#axis_boundary",
-    "ring": 2,
+    "ring": 3,
     "deps": "db-optional",
     "severity": "block",
-    "owner": "scripts/check_eval.py",
+    "owner": "scripts/",
     "promotion": "blocking",
-    "budget_s": 300,
+    "budget_s": 900,
 }

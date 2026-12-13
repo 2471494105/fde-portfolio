@@ -1813,3 +1813,22 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 四节（矩阵/删除/增量/对账）全部要真库，任一连不上就退 2——按未观测记，不是绿。
+GATE = {
+    "label": "数据同步四节",
+    "judges": [
+        "sync:ds_matrix",
+        "sync:ds_delete",
+        "sync:ds_incremental",
+        "sync:ds_parity",
+    ],
+    "ring": 2,
+    "deps": "db",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

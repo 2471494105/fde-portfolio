@@ -32,12 +32,12 @@ if __name__ == "__main__":
 # 留约 300 倍余量。失效条件：这道闸以后若开始读全量日志或连远端库，
 # 60 s 就会变成假保证——那时该换环，不是把数字调大。
 GATE = {
-    "label": "两把尺子",
-    "judges": "eval_case:dual_rulers",
-    "ring": 0,
-    "deps": "none",
+    "label": "两把尺子（转发）",
+    "judges": "delegate:check_eval#dual_rulers",
+    "ring": 3,
+    "deps": "db-optional",
     "severity": "block",
-    "owner": "eval/",
+    "owner": "scripts/",
     "promotion": "blocking",
-    "budget_s": 60,
+    "budget_s": 900,
 }

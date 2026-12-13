@@ -25,3 +25,16 @@ __shell__ = True
 
 if __name__ == "__main__":
     raise SystemExit(section_ds_parity())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "两源对账（转发）",
+    "judges": "delegate:check_sync#ds_parity",
+    "ring": 2,
+    "deps": "db",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

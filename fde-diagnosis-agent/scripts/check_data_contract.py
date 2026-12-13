@@ -41,7 +41,7 @@ GATE = {
     "ring": 2,
     "deps": "db-optional",
     "severity": "block",
-    "owner": "scripts/check_schema.py",
+    "owner": "scripts/",
     "promotion": "blocking",
     "budget_s": 300,
 }

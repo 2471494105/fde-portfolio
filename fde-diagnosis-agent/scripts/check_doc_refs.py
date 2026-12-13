@@ -55,8 +55,8 @@ if __name__ == "__main__":
 # 留约 100 倍余量。失效条件：这道闸以后若开始读全量日志或连远端库，
 # 60 s 就会变成假保证——那时该换环，不是把数字调大。
 GATE = {
-    "label": "文档里的文件与行号",
-    "judges": "doc:refs",
+    "label": "文档里的文件与行号（转发）",
+    "judges": "delegate:check_docs#doc_refs",
     "ring": 0,
     "deps": "none",
     "severity": "block",

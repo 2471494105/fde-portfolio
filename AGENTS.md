@@ -1209,6 +1209,8 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
+现状（2026-12-13 P3 收口）：**50 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 16 道单闸**；受判对象 49 个；未分类 0。
+
 1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
    `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。
    它不是注释，是 `scripts/gate_manifest.py` 用 AST 读的唯一入口；**新闸不写门籍，测试直接红**。
@@ -1223,17 +1225,28 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
    不是把上限调大。
 6. **未分类的闸记在 `data/mapping/gate_unclassified.json`，只许减**：分类一批删一行；
    已分类还留在基线上，测试会红——基线不许退化成第二张手写清单。
-7. **加闸的人自己归类，不许丢进基线。** `tests/test_run_gates.py` 的 `LEGACY_36` 钉住
-   「`DOC-187` 当时就有的那 36 道」，基线必须是它的子集；新加的闸只要没写 `GATE`，
-   测试就红。想混进基线得先改那张常量表——那是一次看得见的改动，赖不掉。
-
-8. **`judges` 撞车只报不拦，但必须报出来。** `scripts/check_gate_claims.py`（R0）按 `judges` 归类，
-   同一个键被两道闸声明就退 1、runner 记黄。它只能查「声明相同」，判不出语义重判——所以分类时人要读一遍。
-   同一对象确实要两道闸（写侧/读侧），把键拆成 `x:write` / `x:read`，**不给同一键放行**（放行就是把重复合法化）。
-11. **退出码 3 = 拒跑，进「未观测」桶**：`0 全过 / 1 红 / 2 没测成 / 3 有节拒跑` 是仓库既有四码
-    （见 `check_schema.py` 头部）。runner 把 3 与 2 同桶：不算绿，也不冒充红。
-10. **跑闸留账：`--ledger` 往 `gov_check_run` 写一行**（`check_id=gate_<脚本名>`，环与预算进 `details`）。
+7. **加闸的人自己归类，不许丢进基线。** **2026-12-13 P3 收口后基线是空的（`count: 0`）**，
+   新闸没有 `GATE` 一律红，已经没有「先记进基线」这条路；`LEGACY_36` 只用于证明
+   「基线从没涨过」。
+8. **退出码 3 = 拒跑，进「未观测」桶**：`0 全过 / 1 红 / 2 没测成 / 3 有节拒跑` 是仓库既有四码
+   （见 `check_schema.py` 头部）。runner 把 3 与 2 同桶：不算绿，也不冒充红。
+9. **跑闸留账：`--ledger` 往 `gov_check_run` 写一行**（`check_id=gate_<脚本名>`，环与预算进 `details`）。
    不新开表、不加列——这张台账已有 18 个脚本在写，再开一张就是两本账。写不进去只报黄、不改退出码，但必须露头。
-9. **CI 不再逐个点名闸。** `.github/workflows/ci.yml` 的 `gate-r0` job 跑
-   `python -X utf8 scripts/run_gates.py --ring 0`；新闸写进门籍就自动进 CI。R0 里有 5 道在
-   `docs` / `gates` / `numbers` 三个 job 里仍逐个跑（多 17 秒换更好的归因），等 `gate-r0` 连绿若干轮再删重复步骤。
+10. **CI 不再逐个点名闸。** `.github/workflows/ci.yml` 的 `gate-r0` job 跑
+    `python -X utf8 scripts/run_gates.py --ring 0`；新闸写进门籍就自动进 CI。R0 里有 5 道在
+    `docs` / `gates` / `numbers` 三个 job 里仍逐个跑（多 17 秒换更好的归因），等 `gate-r0` 连绿若干轮再删重复步骤。
+11. **`judges` 撞车查得出，就报出来。** `scripts/check_gate_claims.py`（R0）同一个键被两道闸声明就退 1。
+    它只能查「声明相同」，判不出语义重判——所以分类时人要读一遍。
+    同一对象确实要两道闸（写侧/读侧），把键拆成 `x:write` / `x:read`，**不给同一键放行**（放行就是把重复合法化）。
+12. **判十几件事的聚合闸写列表，薄壳写 `delegate:`。** `judges` 可以是 `list[str]`：每个元素对应它的一节，
+    且**元素维度必须等于节名**；`check_schema` 15 条、`check_eval` 11 条、`check_sync` 4 条、`check_docs` 3 条。
+    薄壳（判据已搬进聚合闸某一节、文件只为旧路径留着）写 `delegate:<聚合闸>#<节名>`。
+    这两条让 `check_gate_claims.py` 能查第二、第三件事：**壳指的节必须真被声明**、**门籍的节清单必须与代码对得上**
+    （读模块级 `SECTIONS` 或 docstring 的 `1. xxx` 编号清单；**读不出只打提示，不假装核对过**）。
+13. **会改源码的闸标 `mutates: true`，结构上进不了 R0/R1。** 变异探针是「改源码 → 跑测试 → 还原」，
+    不是 hermetic（SWE ch.14 的 TAP 资格）。这是可选字段，但写错方向（该标没标）会被下面第 14 条兜住。
+14. **跑完核对工作区：残留不是「红了」，是「这道闸改坏了仓库」。** `run_gates.py` 在整批首尾各取一次
+    源码快照（`app/`、`eval/` 下 `.py` 的 `(mtime_ns, size)`），并对 `mutates` 的闸前后各取一次；
+    跑完签名变了就判红并点名文件（压过它自己的退出码）。已经脏的文件不算本闸的账；快照拿不到就打一行
+    `[黄] 这次没核对工作区`，**不许装作核对过**。用快照不用 `git status`：0.15 s 对 0.4–0.5 s，
+    整批跑只多 0.3 s。**判红只是让人看见，清干净还得 `git checkout --`**——还原走 `try/finally`/atexit 仍是欠账。

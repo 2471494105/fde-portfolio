@@ -135,3 +135,26 @@ EXTERNAL_SCHEDULED_REASONS = {
                    "不在 patrol.py 的 CHECKS 里，按日粒度判静默。",
 }
 EXTERNAL_SCHEDULED_CHECK_IDS = frozenset(EXTERNAL_SCHEDULED_REASONS)
+
+# 跑闸台账：`scripts/run_gates.py --ledger` 每跑一道闸写一行，`check_id` 形如
+# `gate_<脚本名>`（如 `gate_check_readme_numbers`、`gate_check_schema`）。
+#
+# 为什么**按前缀认、不逐条登记**：闸会加（P3 收口后仍有新闸，P4 还会给门籍加 `prove`），
+# 逐条登记就是把「新加闸忘了登记」这条病从门籍搬到覆盖表里再犯一次——而这个仓库
+# 刚在 DOC-187 里把同一件事从「手写清单」改成「扫目录 + 自己写门籍」。前缀是一次买断。
+#
+# 为什么归 ON_DEMAND 而不是 EXTERNAL_SCHEDULED：写账只发生在两种时候——CI 的 `gate-r0`
+# job（每次 push 跑 R0）和人手动 `--ledger`；R1/R2/R3 根本没有固定节律。归 EXTERNAL 会让
+# 静默检测把「今天没跑 R2」报成事故，而它本来就该按需跑。
+#
+# 失效条件：哪天有人让 `gate_*` 进定时巡检（比如每晚跑一次全环），这条前缀就该改归
+# EXTERNAL_SCHEDULED，并在这里写清是哪个任务、几点跑——否则「按需」两个字会变成说谎的理由。
+GATE_RUN_PREFIX = "gate_"
+GATE_RUN_REASON = ("跑闸台账，由 scripts/run_gates.py --ledger 写；只按需触发"
+                   "（CI 的 gate-r0 job 或人手动跑整环），没有任何定时巡检入口。")
+
+
+def is_gate_run(check_id: str) -> bool:
+    """这条 check_id 是不是跑闸台账写的（`gate_<脚本名>`）。"""
+    return str(check_id or "").startswith(GATE_RUN_PREFIX)
+

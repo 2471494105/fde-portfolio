@@ -114,6 +114,29 @@ class Coverage(unittest.TestCase):
         }
         self.assertEqual(g.coverage_errors(seen), [])
 
+    def test_gate_run_rows_are_known_by_prefix(self):
+        """跑闸台账（`gate_<脚本名>`）按前缀认：新加一道闸不该在覆盖表里再登记一次。"""
+        g = self.g
+        seen = {"gate_check_readme_numbers", "gate_check_schema", "gate_check_zzz_brand_new"}
+        self.assertEqual(g.coverage_errors(seen, sched=set(), demand=set(), unman=set()), [])
+        self.assertTrue(coverage.is_gate_run("gate_check_lock"))
+        self.assertFalse(coverage.is_gate_run("gate"))          # 光秃秃的前缀不是一条 id
+        self.assertFalse(coverage.is_gate_run("freshness"))     # 不带前缀的照旧要登记
+
+    def test_prefix_does_not_swallow_other_orphans(self):
+        """前缀是「认这一类」，不是「全放行」：同批里别的野 id 仍要红。"""
+        g = self.g
+        errs = g.coverage_errors({"gate_check_lock", "mystery_thing"},
+                                 sched=set(), demand=set(), unman=set())
+        self.assertEqual(len(errs), 1)
+        self.assertIn("mystery_thing", errs[0])
+        self.assertNotIn("gate_check_lock", errs[0])
+
+    def test_gate_run_reason_is_long_enough(self):
+        """前缀这一档也要写清「为什么按需」——理由不达标就退回逐条登记。"""
+        self.assertGreaterEqual(len("".join(coverage.GATE_RUN_REASON.split())),
+                               self.g.MIN_REASON_CHARS)
+
 
 class SilentClaim(unittest.TestCase):
     """第 5 条：登记「没有班次」的判据，台账里不许有**能证明班次**的历史。

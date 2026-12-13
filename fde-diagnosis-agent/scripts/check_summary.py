@@ -25,3 +25,16 @@ from scripts import check_eval as _ce  # noqa: E402
 if __name__ == "__main__":
     # 原守卫：sys.exit(main())
     raise SystemExit(_ce.run_summary(sys.argv[1:]))
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "摘要窗口（转发）",
+    "judges": "delegate:check_eval#summary",
+    "ring": 3,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 900,
+}

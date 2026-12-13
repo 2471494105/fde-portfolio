@@ -345,3 +345,18 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 判据要读 `gov_check_run.details` 才能看「能不能 join 回一行」，属真库契约；
+# 连不上时退 2（未观测），不是绿。本机实测 1.4 s。
+GATE = {
+    "label": "台账能定位到行",
+    "judges": "ledger_row:locatable",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

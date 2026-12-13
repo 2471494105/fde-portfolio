@@ -33,10 +33,10 @@ if __name__ == "__main__":
 GATE = {
     "label": "checkpoint 与上下文裁剪（转发）",
     "judges": "delegate:check_eval#ctx",
-    "ring": 2,
+    "ring": 3,
     "deps": "db-optional",
     "severity": "block",
-    "owner": "scripts/check_eval.py",
+    "owner": "scripts/",
     "promotion": "blocking",
-    "budget_s": 300,
+    "budget_s": 900,
 }

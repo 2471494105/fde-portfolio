@@ -38,3 +38,16 @@ __shell__ = True
 
 if __name__ == "__main__":
     raise SystemExit(section_ds_delete(sys.argv[1:]))
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "删除传导（转发）",
+    "judges": "delegate:check_sync#ds_delete",
+    "ring": 2,
+    "deps": "db",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

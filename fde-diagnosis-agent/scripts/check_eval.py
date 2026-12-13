@@ -1873,6 +1873,8 @@ def main_criterion_bindings(argv):
 # - 跑之前要求 git 工作区对这些文件是干净的：否则 finally 写回原字节
 #   会把用户还没提交的改动一起冲掉。
 # - 锚点必须唯一，不唯一就跳过——不猜是哪一处。
+# - `old == new` 的空变异体单独报「表写错了」：跑一遍必然绿，但那是变异体没写，
+#   不是判据漏网。与「锚点过期」同一族——**表坏了要和判据坏了分开报**。
 # - 原字节在内存和临时目录各留一份；finally 里无条件写回；
 #   结束后逐个比对 sha256，不一致就打印备份路径并非 0 退出。
 # ============================================================================
@@ -2056,8 +2058,16 @@ def main_criteria_mutants(argv):
         for rel, old, new, desc in picked:
             path = ROOT / rel
             text = originals[path].decode("utf-8")
+            if old == new:
+                # 空变异体：写回去的字节和原文一模一样，跑一遍必然「绿」——
+                # 那不是判据漏了网，是表写错了。原来它会落进 `survived`，
+                # 让人以为「这处判据没有测试守着」，去补一条本来就不存在的测试。
+                # 与「锚点过期」同一族：**表坏了要和判据坏了分开报**。
+                skipped.append((desc, "变异体与原文相同（改坏等于没改）"))
+                print(f"  空变异 {desc}：old 与 new 相同，这不是「存活」，是表写错了")
+                continue
             if text.count(old) != 1:
-                skipped.append((desc, text.count(old)))
+                skipped.append((desc, f"锚点出现 {text.count(old)} 次（应为 1）"))
                 print(f"  过期  {desc}：锚点出现 {text.count(old)} 次（表过期，这条变异体等于不存在）")
                 continue
             try:
@@ -2091,9 +2101,9 @@ def main_criteria_mutants(argv):
             print("  -", s)
         return 1
     if skipped:
-        print("\n跳过（锚点不唯一或找不到，说明源码改过，表该更新了）：")
-        for s, n in skipped:
-            print(f"  - {s}（出现 {n} 次）")
+        print("\n跳过（锚点过期或空变异，说明表该更新了——这不是「存活」）：")
+        for s, why in skipped:
+            print(f"  - {s}（{why}）")
         return 1
     print("\n全部被杀死：现在改坏这些判据，测试都会叫。")
     return 0

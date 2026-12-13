@@ -92,11 +92,42 @@ def prove_parts(prove) -> tuple[str, str, str] | None:
     return parts[1], parts[2], parts[3]
 
 
+def _assert_kinds(fn: ast.FunctionDef) -> list[str]:
+    """这个方法里出现过哪些「会失败」的调用名；空 = 没有任何断言。
+
+    只认三类写法：`assert x`、`self.assertXxx(...)` / `self.fail(...)`、
+    `with self.assertRaises(...)`。认不出的（自定义 helper、`expect()` 之类）会漏，
+    这是刻意的：**宁可漏，不可误伤**——把真证判成白条，人只会去改证，改到骗子恰好认得为止。
+    """
+    found: list[str] = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Assert):
+            found.append("assert")
+        elif isinstance(node, ast.Call):
+            f = node.func
+            name = f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
+            if name.startswith("assert") or name in ("fail", "failIf"):
+                found.append(name)
+        elif isinstance(node, ast.With):
+            for item in node.items:
+                call = item.context_expr
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+                    if call.func.attr.startswith("assert"):
+                        found.append(call.func.attr)
+    return sorted(set(found))
+
+
 def prove_problem(prove) -> str | None:
     """证指不到真实用例的原因；指得到返回 None。只读 AST，不执行测试。
 
     为什么要核对存在：`prove` 是「我这条闸能红」的唯一凭证。写一个不存在的用例，
     等于把凭证写成了一张白条——比没写更坏，因为它看起来已经证过了。
+
+    为什么要核对「里面有断言」（2026-12-13 第三轮补）：只核存在的话，
+    `def test_x(self): pass` 也能当证——它每次都会跑、永远绿、什么都不判。
+    这一步只关掉**最便宜的那个洞**（空方法/只 print），关不掉「断言了不相干的东西」。
+    更硬的做法是让闸自己把那条用例跑红（变异式），但那就成了 `mutates`，进不了 R0；
+    这个取舍写在 `check_gate_prove.py` 头部，不假装已经解决。
     """
     parts = prove_parts(prove)
     if parts is None:
@@ -111,8 +142,12 @@ def prove_problem(prove) -> str | None:
         return f"prove={prove!r} 的 tests/{mod}.py 读不出来：{exc}"
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == cls:
-            if any(isinstance(n, ast.FunctionDef) and n.name == meth for n in node.body):
-                return None
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef) and item.name == meth:
+                    if not _assert_kinds(item):
+                        return (f"prove={prove!r}：{cls}.{meth} 里没有任何断言"
+                                "——它每次都会跑、永远绿，证不了任何事")
+                    return None
             return f"prove={prove!r}：{cls} 里没有 {meth}"
     return f"prove={prove!r}：tests/{mod}.py 里没有类 {cls}"
 

@@ -97,12 +97,21 @@ class Audit(unittest.TestCase):
 
 
 class ManifestField(unittest.TestCase):
+    def _helper_without_assert(self):
+        """给「空方法当证」那条用例做靶子：它会跑、会绿、什么都不判。"""
+        return 1
+
     def test_manifest_accepts_real_prove(self):
         self.assertEqual(gm.problems(gate(prove=REAL_PROVE), "scripts/check_x.py"), [])
 
     def test_manifest_rejects_white_slip(self):
         bad = gm.problems(gate(prove="tests.test_lock.C.nope"), "scripts/check_x.py")
         self.assertTrue(any("prove" in b for b in bad), bad)
+        # 指得到、但方法里一个断言都没有：同样算白条（`def test_x(self): pass` 也「每次都会跑」）
+        empty = gm.problems(
+            gate(prove="tests.test_gate_prove.ManifestField._helper_without_assert"),
+            "scripts/check_x.py")
+        self.assertTrue(any("没有任何断言" in b for b in empty), empty)
 
 
 class RealRepo(unittest.TestCase):

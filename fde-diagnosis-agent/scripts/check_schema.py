@@ -2651,9 +2651,13 @@ def judge_device_station(dev_rows, log_rows):
                 "others": sorted(others.items(), key=lambda kv: -kv[1]),
                 "rows": sum(others.values()),
             })
+    # `checked` 在拒跑分支里有、在正常分支里原来没有——同一个函数两种形状，
+    # 调用方要 `.get()` 才敢读。这里补齐：它只是「有几台同时被台账与日志覆盖」，
+    # 补上不改变任何判定，但让「一边独占的设备不参与自检」这条口径可被断言。
     return {"devices": len(installed), "bad": bad,
             "red_rows": sum(b["rows"] for b in bad),
-            "red_ids": [b["device_id"] for b in bad]}
+            "red_ids": [b["device_id"] for b in bad],
+            "checked": len(checked)}
 
 
 def load_device_station(dsn: str):

@@ -1209,7 +1209,7 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
-现状（2026-12-13 P4 第三段-2）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`，且证的方法体里必须真有一句断言**；薄壳背后 33 节的补证顺序由**覆盖普查**定（不是「节名被提及几次」），`docs_index` 已有 7 条自己的反例。
+现状（2026-12-13 P4 第三段-2）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`，且证的方法体里必须真有一句断言**；薄壳背后 33 节的补证顺序由**覆盖普查**定（不是「节名被提及几次」，量具是 `scripts/section_coverage_census.py`，它没有 `GATE`、不是闸），已有三节带自己的反例（`docs_index` 7 / `device_station` 7 / `freshness` 6）。
 
 1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
    `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。

@@ -173,3 +173,7 @@ fde-diagnosis-agent/.blind/
 # 理由同 eval/history.jsonl：每跑一次就多一行，入库会让工作区每跑一次就脏一次。
 # 它证明「某次动作为什么被放行/被拒」，按 ts 到本机取；CI 上的自检写临时目录。
 fde-diagnosis-agent/data/audit/
+
+# 覆盖普查（scripts/section_coverage_census.py）的中间产物：每次跑都会重写，
+# 入库只会让 git status 脏。数字落档在 DOC-187 五.21/五.23，落档的是结论，不是这份 JSON。
+.section_census.json

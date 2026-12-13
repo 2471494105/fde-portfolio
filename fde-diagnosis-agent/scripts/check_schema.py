@@ -3748,9 +3748,20 @@ def main_facts(argv=None) -> int:
     seed_from = "fixture"
     mark_fixture = False
     purge_fixture = False
+    # 两个观测面各有自己的 DSN，默认值就是主库 / 沙箱——这一节的第 [7] 步要证的
+    # 正是「事实在主库、检查清的是沙箱」，把两个库合成一个就测不出那句话。
+    # 但**调用方一旦指了库，两处都得跟着走**：这一节原本一个 `--dsn` 都不认，
+    # 于是它只能对着这台机器上恰好有的 fde_rag / fde_sandbox 跑——那是「只能在本机
+    # 验」的一节，不是「验过的一节」（2026-12-13 第十轮，见 DOC-187 五.27）。
+    prod_dsn = PROD_DSN
+    sbx_dsn = SBX_DSN
     for arg in (argv if argv is not None else sys.argv[1:]):
         if arg.startswith("--json="):
             json_out = arg.split("=", 1)[1]
+        elif arg.startswith("--prod-dsn="):
+            prod_dsn = arg.split("=", 1)[1]
+        elif arg.startswith("--sbx-dsn="):
+            sbx_dsn = arg.split("=", 1)[1]
         elif arg == "--seed-prod":
             seed_prod = True
         elif arg.startswith("--seed-from="):
@@ -3761,8 +3772,8 @@ def main_facts(argv=None) -> int:
             purge_fixture = True
 
     log = []
-    with psycopg.connect(PROD_DSN, row_factory=dict_row, autocommit=True) as prod, \
-            psycopg.connect(SBX_DSN, row_factory=dict_row, autocommit=True) as sbx:
+    with psycopg.connect(prod_dsn, row_factory=dict_row, autocommit=True) as prod, \
+            psycopg.connect(sbx_dsn, row_factory=dict_row, autocommit=True) as sbx:
         ensure_schema(prod)
 
         if seed_prod:

@@ -165,6 +165,29 @@ def _resolve() -> tuple[str, str]:
     return dsn, source
 
 
+def _uri_with_db(dsn: str, dbname: str) -> str:
+    """换库名，输出 URI 形式；顺带丢掉 `options`（整库夹具不注入 search_path）。
+
+    与 `_uri_with_schema` 同一理由用 URI 而不是 `k=v`：各节把串尾当「观测面」打出来
+    （`dsn.rsplit('/', 1)[-1]`），`k=v` 里没有 `/`，打出来的会是整串，连口令一起进日志；
+    而且本仓库的 `--dsn=` 解析是 `split("=", 1)[1]`，`k=v` 串会被截错。
+    """
+    parts = conninfo.conninfo_to_dict(dsn)
+    user = parts.pop("user", "") or ""
+    password = parts.pop("password", "") or ""
+    host = parts.pop("host", "") or "localhost"
+    port = parts.pop("port", "") or "5432"
+    parts.pop("dbname", None)
+    parts.pop("options", None)
+    query = urlencode({k: v for k, v in parts.items() if v not in (None, "")})
+    auth = f"{quote(user, safe='')}"
+    if password:
+        auth += f":{quote(password, safe='')}"
+    if auth:
+        auth += "@"
+    return f"postgresql://{auth}{host}:{port}/{dbname}" + (f"?{query}" if query else "")
+
+
 @contextlib.contextmanager
 def make_schema(hint: str = "t"):
     """开一个临时 schema，退出时连同里面的表一起删掉。"""
@@ -181,6 +204,67 @@ def make_schema(hint: str = "t"):
         fixture.close()
         with psycopg.connect(base_dsn, autocommit=True) as conn:
             conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+
+
+class DatabaseFixture(Fixture):
+    """一整个临时**库**：给「写全限定名、且要跨库」的那几节用。
+
+    为什么 schema 夹具不够
+    ----------------------
+    `facts` 这一节写的是 `facts.device_fact`、`stg_devices`、`devices` 三个名字，
+    其中 `facts` 是**真 schema 名**（`data/facts.sql` 里 `CREATE SCHEMA facts`），
+    改不走 `search_path`；而且它故意跨两个库（事实在主库、当前值在沙箱），
+    第 [7] 步「沙箱被清后历史还在」只有两个库才测得出来。所以这一档必须能建库。
+
+    代价与边界
+    ----------
+    建库比建 schema 贵一个数量级（本机实测 0.43 s / 次，schema 约 0.01 s），
+    所以只在真要跨库的那一节用。`CREATE DATABASE` 不能进事务块，只能 autocommit。
+    库名同样只认 `fde_test*`（白名单与 schema 夹具共用 `_resolve`），退出即
+    `DROP DATABASE ... WITH (FORCE)`（PG13+；本机 18、CI 16 都支持）。
+    """
+
+    def __init__(self, base_dsn: str, dbname: str):
+        super().__init__(base_dsn, "public")
+        # 整库夹具不加 search_path：这一档要验的正是「全限定名写对了没有」，
+        # 顺手改 search_path 会让夹具替它兜底。
+        self.dsn = base_dsn
+        self.dbname = dbname
+        self.schema = ""
+
+
+@contextlib.contextmanager
+def make_database(hint: str = "db"):
+    """开一个临时库，退出时连同库一起删掉。"""
+    if not HINT_RE.match(hint):
+        raise ValueError(f"hint={hint!r} 不是合法标识符片段（{HINT_RE.pattern}）")
+    base_dsn, _source = _resolve()
+    dbname = f"{DB_PREFIX}_{hint}_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(base_dsn, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{dbname}"')
+    fixture = DatabaseFixture(_uri_with_db(base_dsn, dbname), dbname)
+    try:
+        yield fixture
+    finally:
+        fixture.close()
+        with psycopg.connect(base_dsn, autocommit=True) as conn:
+            conn.execute(f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
+
+
+def apply_sql(fixture: Fixture, *paths) -> int:
+    """把仓库里的 `data/*.sql` 逐条执行，返回执行条数。
+
+    逐条发而不是整串：PG 会把一次多语句查询包进隐式事务，任意一条报错就整串回滚
+    （`check_schema.ensure_schema` 的注释里记着第一次踩到的样子）。分层发，报错能指到条。
+    """
+    n = 0
+    for path in paths:
+        for stmt in Path(path).read_text(encoding="utf-8").split(";"):
+            if stmt.strip():
+                fixture.execute(stmt)
+                n += 1
+    return n
+
 
 
 def call(main, *argv) -> tuple[int, str]:

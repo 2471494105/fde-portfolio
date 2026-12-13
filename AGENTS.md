@@ -1270,6 +1270,9 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
     没库才 `SkipTest`（CI 的 `postgres` job 建它，并对 `skipped=` 判红）。
     为什么不是建库：`fde_rag` 是参考线、`fde_client` 是客户模型（在 mock-mes），第三个库只装测试自己的表，
     空库一条数据都不要——否则又回到「两份要同步的真相」。
+    **例外只有一种**：判据写的是全限定名（`facts.device_fact`）或故意跨两个库时，schema 夹具改不动它，
+    改用 `make_database()` 整库夹具（`CREATE DATABASE fde_test_*` / 退出 `DROP … WITH (FORCE)`，
+    实测 0.43 s/个，比 schema 贵两个数量级，所以只给那一节用；样板见 `tests/test_facts_section.py`）。
 
 17. **一节的取数只认一个来源：`--dsn` / `--table` 传到哪，那一节就只能读到哪。**
     出现「A 子判据按参数、B 子判据按默认值」就是接线错（`status_policy` 2026-12-13 就是这个样子：

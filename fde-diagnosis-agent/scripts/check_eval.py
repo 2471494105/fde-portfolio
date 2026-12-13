@@ -2298,11 +2298,26 @@ MOCK_HEALTH = "http://127.0.0.1:8010/health"
 REPORT_RE = re.compile(r"明细已写入\s+(report_[^\s]+\.json)")
 
 def _orders() -> list[dict]:
-    """当前库里所有工单（不筛状态：判重问的是"有没有多出一行"，不分开闭）。"""
+    """当前库里所有工单（不筛状态：判重问的是"有没有多出一行"，不分开闭）。
+
+    为什么要多读两列（2026-12-13 补）：单号是 `WO-<日期>-<当日序号>`，**同一天里
+    清空重建会拿到同一个单号**。于是「第二次跑把旧单删了又建了一张」与「第二次跑
+    一张没动」在屏幕上长得一模一样——只看 `order_id` 的判据会放过这件事，而它正是
+    这一节唯一要拦的那件事。`created_at` 与 `idempotency_key` 都是**行身份**，
+    重建必然变；两个一起比才把「同一行」与「同名的新行」分开。
+    """
     with psycopg.connect(DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
-        cur.execute("SELECT order_id, device_id, root_cause, status FROM work_orders "
-                    "ORDER BY order_id")
+        cur.execute("SELECT order_id, device_id, root_cause, status, created_at, "
+                    "idempotency_key FROM work_orders ORDER BY order_id")
         return list(cur.fetchall())
+
+def _order_key(o: dict) -> str:
+    """一行工单的身份：单号 + 建立时间 + 幂等键。
+
+    为什么不是单号（见 `_orders()` 的文档）：单号按日重新编号，重建也是同一个单号。
+    时间与幂等键任一变化即「不是原来那一行」。
+    """
+    return f"{o.get('order_id')}@{o.get('created_at')}#{o.get('idempotency_key')}"
 
 def _mock_up() -> tuple[bool, str]:
     import urllib.request
@@ -2346,21 +2361,36 @@ def _run_once(case: str, keep_orders: bool, tag: str) -> tuple[int, str]:
 def _load_idempotency(report: str) -> dict:
     return json.loads((ROOT / "eval" / report).read_text(encoding="utf-8"))
 
+def _deduped_ref(ref: str) -> bool:
+    """claim 的 ref 是不是「建单被去重」那一条。
+
+    真报告的写法是 `work_order{action=create}#deduped`（带上参数括号），
+    而这里原来是 `startswith("work_order#deduped")`——**一个对真报告永不成立的判据**，
+    于是 ④ 一直只靠正文里的字兜底（2026-12-13 写证时才发现，当天两份报告里
+    这一条 ref 都是带括号的）。现在按「`work_order` 开头 + 以 `#deduped` 收尾」认，
+    两种写法都成立，`#status` 之类不会被误认。
+    """
+    return bool(re.match(r"^work_order(?:[#\{][^#]*)?#deduped", str(ref)))
+
 def _deduped_seen(doc: dict, case: str) -> bool:
     """第二份报告里有没有"这次建单被去重"这句话。
 
-    三处都认：claim 的 ref（结构字段 work_order#deduped）、正文里的英文 deduped、
-    正文里的中文说法（去重 / 幂等 / 未新建）。为什么要认中文：2026-12-02 实跑时
-    这一轮的正文写的是「被幂等去重：…系统未新建第二张」，而 claims 里没有
-    work_order#deduped 那一条——只认英文就判红，红的是措辞不是事实。
+    三处都认：claim 的 ref（`work_order{action=create}#deduped` 与老的 `work_order#deduped`
+    两种写法，见 `_deduped_ref`）、正文里的英文 deduped、正文里的中文说法
+    （去重 / 幂等 / 未新建）。为什么要认中文：2026-12-02 实跑时这一轮的正文写的是
+    「被幂等去重：…系统未新建第二张」，而 claims 里没有那一条——只认英文就判红，
+    红的是措辞不是事实。
     这也是这类"文本证据"最脆的地方：它证明的是模型说对了话，
-    真正证明判重的是库里的行数（②），两者一起用。
+    真正证明判重的是库里的行数（②），两者一起用。**别把它当主判据**：
+    W1 是一条「建单 → 再建一次应去重」的多轮用例，它自己第二轮就会说 deduped，
+    所以 ④ 在「第二次跑真去重」和「第二次跑其实清库重建」两种情况下都绿——
+    区分这两件事的是 ②（行身份）。
     """
     for r in doc.get("results", []):
         if r.get("id") != case:
             continue
         for c in r.get("claims") or []:
-            if str(c.get("ref", "")).startswith("work_order#deduped"):
+            if _deduped_ref(c.get("ref", "")):
                 return True
         head = str(r.get("final_head", ""))
         return any(w in head.lower() for w in ("deduped", "去重", "幂等", "未新建"))
@@ -2384,7 +2414,24 @@ def _has_key() -> bool:
                 return True
     return False
 
+def _mask_dsn(dsn: str) -> str:
+    """把连接串里的口令段换成 `***`。
+
+    为什么要它：这条消息会在「库连不上」时打出来，而闸的输出会进 CI 日志——日志是公开的。
+    `pgdsn.py` 那一轮（2026-12-12）刚把 48 处写死的超级用户口令从源码里清掉，
+    在运行时又把整条 DSN 打回屏幕上等于没清。失效条件：口令里若含 `@`，这条正则切不准，
+    会多遮一段——遮多了只会更难读，不会漏。
+    """
+    return re.sub(r"(://[^:/@]+:)[^@]*(@)", r"\1***\2", dsn)
+
 def main_idempotency(argv: list[str]) -> int:
+    # 这一节的重依赖（psycopg / dict_row）是懒导入的：`_boot_idempotency()` 原来是
+    # 分发表里 `run_idempotency` 的活。薄壳 `scripts/check_idempotency.py` 直接调本函数
+    # （它要保住旧路径的打印契约，不经过分发表），于是那条入口一次都没 boot 过——
+    # `_orders()` 抛 `NameError: name 'psycopg' is not defined`，被下面的 except 接住，
+    # 屏幕打出来的是「库连不上（…）：NameError」。旧路径恒退 2，红得像库坏了。
+    # 修法照 `main_ctx` 的写法：节自己 boot，分发表重复 boot 是幂等的。
+    _boot_idempotency()
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", default="W1", help="默认 W1：它自己两轮里就有一次重复建单")
     ap.add_argument("--dry", action="store_true", help="只查前置，不跑")
@@ -2398,7 +2445,7 @@ def main_idempotency(argv: list[str]) -> int:
     try:
         before = _orders()
     except Exception as e:                     # noqa: BLE001
-        print(f"!! 库连不上（{DSN}）：{type(e).__name__}: {e}")
+        print(f"!! 库连不上（{_mask_dsn(DSN)}）：{type(e).__name__}: {e}")
         return 2
     print(f"跑前库里 {len(before)} 张：" + (", ".join(o["order_id"] for o in before) or "（空）"))
     if not _has_key():
@@ -2426,8 +2473,8 @@ def main_idempotency(argv: list[str]) -> int:
     print(f"  跑完库里 {len(after)} 张：" + (", ".join(o["order_id"] for o in after) or "（空）"))
 
     doc1, doc2 = _load_idempotency(rep1), _load_idempotency(rep2)
-    ids1 = sorted(o["order_id"] for o in mid)
-    ids2 = sorted(o["order_id"] for o in after)
+    ids1 = sorted(_order_key(o) for o in mid)
+    ids2 = sorted(_order_key(o) for o in after)
     h1 = doc1.get("meta", {}).get("code_hash", "")
     h2 = doc2.get("meta", {}).get("code_hash", "")
 
@@ -2450,7 +2497,7 @@ def main_idempotency(argv: list[str]) -> int:
             print("  !! " + b)
         print(f"\n两次报告：{rep1} / {rep2}（留在 eval/ 里，是反例，别删）")
         return 1
-    print(f"  OK 1 张 → 1 张，order_id 集合不变（{ids2[0]}），两次 code_hash {h1}，第二次报 deduped")
+    print(f"  OK 1 张 → 1 张，同一行没换人（{ids2[0]}），两次 code_hash {h1}，第二次报 deduped")
     print(f"  两次报告：{rep1} / {rep2}")
     print("  这条证据回答的是「连着跑两轮会不会多一张单」，不回答「并发两路同时建单」")
     return 0

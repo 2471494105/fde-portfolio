@@ -2228,6 +2228,12 @@ def main_status_policy(argv: list) -> int:
     record_run = True
     dsn = DSN
     table = "work_orders"
+    # B 与 H 的默认观测面本来就不同（B 查本家库的 `work_orders` 词表，H 查客户库的
+    # `public.biz_work_order` 工单行）——这是两个问题，不是两本账。但**一旦调用方给了
+    # `--dsn` / `--table`，两处都必须跟着走**：原来 H 走的是默认值，于是「换了库」的命令
+    # 里 B 看你指的库、H 还看客户库，而屏幕上看起来整节都验过了（2026-12-13 第八轮发现，
+    # 见 DOC-187 五.25 ⑤；门籍规范见 `AGENTS.md` 第 17 条）。
+    wo_dsn, wo_table = CLIENT_DSN_status_policy, "public.biz_work_order"
     for a in argv:
         if a.startswith("--json="):
             json_out = a.split("=", 1)[1]
@@ -2237,8 +2243,10 @@ def main_status_policy(argv: list) -> int:
             record_run = False
         elif a.startswith("--dsn="):
             dsn = a.split("=", 1)[1]
+            wo_dsn = dsn
         elif a.startswith("--table="):
             table = a.split("=", 1)[1]
+            wo_table = table
 
     t0 = time.perf_counter()
 
@@ -2246,7 +2254,7 @@ def main_status_policy(argv: list) -> int:
     rows = None
     if not skip_db:
         try:
-            rows = load_wo_rows()
+            rows = load_wo_rows(wo_dsn, wo_table)
         except Exception as e:
             print(f"  (H 的工单行取不到：{type(e).__name__}：{e})", file=sys.stderr)
             rows = None
@@ -2296,7 +2304,9 @@ def main_status_policy(argv: list) -> int:
                 "fail" if fails else "ok",
                 red,
                 duration_ms,
-                dataset=f"{table} @ {dsn.rsplit('/', 1)[-1]}",
+                # 两个观测面都要落进台账：只写一个，事后看不出「换了库但 H 没换」。
+                dataset=(f"{table} @ {dsn.rsplit('/', 1)[-1]}"
+                         f"；H 工单行 {wo_table} @ {wo_dsn.rsplit('/', 1)[-1]}"),
                 details=details,
             )
             print(f"运行台账 → run_id={run_id}（{'fail' if fails else 'ok'}，红 {red} 条判据，{duration_ms} ms）")

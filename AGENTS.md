@@ -1272,7 +1272,13 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
     空库一条数据都不要——否则又回到「两份要同步的真相」。
 
 17. **一节的取数只认一个来源：`--dsn` / `--table` 传到哪，那一节就只能读到哪。**
-    出现「A 子判据按参数、B 子判据按默认值」就是接线错（`status_policy` 现在就是：
-    `--dsn` 进了 `check_db_states`，取工单行那条 `load_wo_rows()` 还连着客户库）。
+    出现「A 子判据按参数、B 子判据按默认值」就是接线错（`status_policy` 2026-12-13 就是这个样子：
+    `--dsn` 进了 `check_db_states`，取工单行那条 `load_wo_rows()` 还连着客户库——已修，见 DOC-187 五.26）。
     这种错不会让闸变红，只会让「他换了库以为验过了」——所以要在改那一节时一起修，
     不许等夹具指不进去才发现。
+    **默认值不同不算错，参数来了不跟着走才是错**：B（词表，本家库 `work_orders`）与 H（工单行，客户库
+    `public.biz_work_order`）本来问两个问题；错的是调用方点了库，而其中一处还站在原地。
+    证法两种，都要有：`load_wo_rows` 认参数（真库读出一行）+ **把 `load_wo_rows` 换成假函数截住调用**
+    （锁「传没传」，比锁行为更靠前）——见 `tests/test_status_policy_scope.py`。
+    两个变异体各只顶红一条：把 `load_wo_rows(wo_dsn, wo_table)` 改回 `load_wo_rows()` 红在截调用那条，
+    把 `check_db_states(policy, dsn, table)` 改成 `check_db_states(policy)` 红在端到端那条。

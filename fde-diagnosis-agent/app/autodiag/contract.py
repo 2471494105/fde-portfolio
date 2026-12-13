@@ -84,6 +84,17 @@ class DiagOutcome:
     #
     # 放最后并带默认值：位置构造（`DiagOutcome(status, headline)`）不受影响。
     tool_calls: list = field(default_factory=list)
+    # 「是不是结论」这一问，是谁回答的。取值是封闭的四个（`judge.KIND_*` 常量）：
+    #   route       图已经定为追问（intent=clarify），不靠字面
+    #   no_evidence 诊断为意图、但一次工具都没调、正文又在问人 → 不算诊断
+    #   text        只靠关键词猜（词表命中）
+    #   no_intent   调用方没给 intent，词表也没命中，靠默认放行
+    # 空串表示这一问没发生（被护栏拦下 / 没字 / 超时），不是"判过且通过"。
+    #
+    # 为什么要留这个字段：改之前所有出口都只有一个词（status），读的人分不清
+    # 「图说这是追问」和「猜这是追问」。前者是契约，后者是启发式，混在一起
+    # 就没法数「还有多少条结论其实靠猜」。这个数只落表、不改判据。
+    kind_source: str = ""
 
     @property
     def usable(self) -> bool:

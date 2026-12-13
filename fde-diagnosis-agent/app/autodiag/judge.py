@@ -41,7 +41,7 @@ CLARIFY_MARKERS = (
 # 追问信号在 60 字以内，120 给两倍余量（有的回答会先复述一句用户的话）。
 #
 # 失效条件：结论先写长段铺垫、追问信号落到 120 字之后——那时会漏判成 OK，
-# 代价是一条礼貌的反问被当成结论记 amber，不是静默失效（amber 也要人看）。
+# 若本轮没走 clarify，漏判会让纯追问被标为 usable，单事件巡检会错误返回成功。
 CLARIFY_SCAN_CHARS = 120
 
 # 真结论的特征词。和上面同时出现时**算结论**——「缺少标定记录，建议先复标」
@@ -52,6 +52,29 @@ CLARIFY_SCAN_CHARS = 120
 # （「请提供发生时间，我好排查」）。收了它们，「请提供时间我好排查」就会被
 # 判成结论——这正是加这个函数要堵的那句话。
 CONCLUSION_MARKERS = ("根因", "原因", "建议", "应该", "因为")
+
+# 「是不是结论」这一问由谁回答（`DiagOutcome.kind_source` 的取值，封闭四个）。
+# 分成四个而不是一个布尔，是因为它们代价完全不同：route 是图给的语义，
+# text 是词表猜的，no_intent 是既没语义也没命中、靠默认放行。
+# 混成一个「是/否」，就没法回答「这一代还有多少结论其实靠猜」。
+KIND_ROUTE = "route"
+KIND_NO_EVIDENCE = "no_evidence"
+KIND_TEXT = "text"
+KIND_NO_INTENT = "no_intent"
+
+# 「才能判断 / 才能诊断 ……」之后的词是**要判断的对象**，不是已经给出的判断。
+# 「请提供设备编号，我才能判断原因」因此不能因为出现「原因」就当结论——
+# 2026-12-13 用 `to_outcome` 实测复现：这句带「原因」，被 `CONCLUSION_MARKERS`
+# 压掉了追问词，判成 usable=True（错）。
+# 做法是把每个「才能…」到句末的片段剪掉再查结论词，不改词表本身。
+# 失效条件：同一句里既索取又断言（「请提供标定记录，才能确认根因；初步判断光源衰减」）——
+# 「初步判断」不在词表里，会落成反问。这两句本来就分不清，宁可降级成 amber。
+_ABILITY_CUT = ("才能",)
+
+
+# 零工具时用它判「正文像不像在问人」。收到「吗/呢」是因为这两字几乎只出现在问句；
+# 只在**一次工具都没调**时看它们，正常结论里出现问号不会被这条碰到。
+_ASK_FORM = ("？", "?", "吗", "呢", "请提供", "请告知", "请补充", "请告诉我", "还缺")
 
 
 # 超长标题可以在哪些字上断。只收**句内**停顿，不收句号——句号上面已经切过了。
@@ -123,7 +146,13 @@ def looks_like_clarification(headline: str) -> bool:
         return False
     if not any(m in s for m in CLARIFY_MARKERS):
         return False
-    return not any(m in s for m in CONCLUSION_MARKERS)
+    # 结论词只在「才能…」之前算断言：之后的词是要判断的对象（见 `_ABILITY_CUT`）。
+    cut = len(s)
+    for k in _ABILITY_CUT:
+        i = s.find(k)
+        if i >= 0:
+            cut = min(cut, i)
+    return not any(m in s[:cut] for m in CONCLUSION_MARKERS)
 
 
 def _result_failed(result) -> bool:
@@ -223,18 +252,41 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
     # 判的是**前一段**而不是 headline：headline 在冒号处就切断了
     # （I7 实测 headline 是「需要两个信息才能开始：」，而"设备编号"在冒号之后）。
     # 只看 headline 等于让标点决定"是不是追问"。
-    if looks_like_clarification(final_text[:CLARIFY_SCAN_CHARS]):
+    #
+    # 三条判据按代价从低到高排，前一条成立就不再往下猜：
+    # 1) 图说这轮是追问（ask_user → END 是唯一出口）——契约，不猜；
+    # 2) 诊断意图 + 零工具调用 + 正文在问人——结构事实，不猜；
+    # 3) 关键词词表——猜，结果要标成 `text` 好数。
+    intent = str(state.get("intent") or "").strip()
+    scan = final_text[:CLARIFY_SCAN_CHARS]
+
+    def _clarify(kind: str) -> DiagOutcome:
         return DiagOutcome(
             status=DiagStatus.INSUFFICIENT,
             headline=f"agent 反问未下结论：{head}",
             final_text=final_text, cite=cite, trace_id=trace_id,
             elapsed_s=elapsed,
-            error="insufficient_input: 模型要求补充信息，未给判断",
-            tool_calls=calls,
+            error="insufficient_input: 需要补充信息，未给判断",
+            tool_calls=calls, kind_source=kind,
         )
+
+    if intent == "clarify":
+        return _clarify(KIND_ROUTE)
+    # 2) 一次工具都没调，却在问人，这不是诊断。
+    #    依据：基线 `report_20261212_2324_5e4874a.json` 的 16 条 diagnose 题
+    #    全部发起过工具调用（calls 非空 16/16）；所以这条在现行题集上零代价。
+    #    失效条件：将来出现「零工具但结论成立」的题（例如把数据整段贴进 prompt），
+    #    那时正文里带问号的真结论会被降级——降级方向是 amber，不是假绿。
+    if not calls and any(m in scan for m in _ASK_FORM):
+        return _clarify(KIND_NO_EVIDENCE)
+    # 3) 词表兜底：模型在图内（intent=diagnose）自行反问时，这是唯一的信号。
+    if looks_like_clarification(scan):
+        return _clarify(KIND_TEXT)
 
     return DiagOutcome(
         status=DiagStatus.OK, headline=head, final_text=final_text,
         cite=cite, trace_id=trace_id, elapsed_s=elapsed, blocked=[],
         tool_calls=calls,
+        # 有 intent 说明图判过这一轮是诊断；没有就是调用方没给，靠默认放行——两者要分开。
+        kind_source=KIND_ROUTE if intent else KIND_NO_INTENT,
     )

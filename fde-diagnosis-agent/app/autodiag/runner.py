@@ -655,6 +655,10 @@ def _run_patrol_locked(dsn: str | None, *, dry_run: bool, diagnose, now: datetim
                 "intent": p["expect_intent"],
                 "status": o.status.value,
                 "usable": o.usable,
+                # 「是不是结论」由谁回答（route/no_evidence/text/no_intent）。
+                # 与 status 分开记：status 说结论能不能用，kind_source 说这个判断是
+                # 图给的还是词表猜的。合成一个词，就没法数「多少条其实靠猜」。
+                "kind_source": o.kind_source,
                 "headline": o.headline[:HEADLINE_MAX],
                 "elapsed_s": round(o.elapsed_s, 1),
                 "error": o.error,

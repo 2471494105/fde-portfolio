@@ -83,6 +83,10 @@ def build_detail(result: DiagResult) -> dict[str, Any]:
         "issue_short": "诊断",
         "autodiag": {
             "status": o.status.value,
+            # 「是不是结论」这一问是谁回答的（route/no_evidence/text/no_intent，空=没发生）。
+            # 落库是为了让值班的人能看出「这条 insufficient 是图说的，还是词表猜的」——
+            # 猜出来的才需要人去修 prompt，图说的只需要人补输入。
+            "kind_source": o.kind_source,
             "headline": o.headline,
             "final_text": o.final_text,
             "cite": o.cite,

@@ -279,6 +279,35 @@ class GraphContractTest(unittest.TestCase):
 
     # ---- 路径 5：追问（信息不够就先问，不要跑满 12 步）----
 
+    def test_clarification_does_not_leak_into_next_diagnosis(self):
+        from langgraph.checkpoint.memory import InMemorySaver
+        from app.autodiag.contract import DiagStatus
+        from app.autodiag.judge import to_outcome
+
+        with mock.patch("app.graph.build.get_saver", return_value=InMemorySaver()):
+            graph = build_graph(use_checkpoint=True)
+        cfg = {"configurable": {"thread_id": "clarify-then-diagnose"}}
+        intent = dict(intent="diagnose", device_ids=["CX-104"], phenomenon="夜班误判率升高")
+        unsure = FakeLLM(json.dumps(dict(intent, confidence=0.01)))
+        with mock.patch.object(nodes, "get_client", return_value=unsure):
+            first = graph.invoke({"user_msg": "CX-104 夜班误判率升高"}, cfg)
+        self.assertEqual(first["intent"], "clarify")
+        self.assertEqual(first["model_intent"], "diagnose")
+        self.assertIs(to_outcome(first, 1).status, DiagStatus.INSUFFICIENT)
+
+        final = json.dumps({"conclusion": "误判集中在一号工位，建议先复核该工位。", "claims": []})
+        sure = FakeLLM(json.dumps(dict(intent, confidence=0.99)), plans=[
+            {"calls": [{"name": "inspect_device",
+                        "args": {"device_id": "CX-104", "aspects": "defect"}}]},
+            {"content": final},
+        ])
+        with self.stub.install(), mock.patch.object(nodes, "get_client", return_value=sure):
+            second = graph.invoke({"user_msg": "查原因"}, cfg)
+        self.assertEqual(second["turn"], first["turn"] + 1)
+        self.assertEqual(second["intent"], "diagnose")
+        self.assertIn("误判集中", second["final_text"])
+        self.assertIs(to_outcome(second, 1).status, DiagStatus.OK)
+
     def test_clarify_ends_with_question(self):
         understand = json.dumps({"intent": "clarify", "confidence": 0.8})
         st = self._invoke("这个问题怎么看", FakeLLM(understand))

@@ -237,6 +237,64 @@ class SinkTest(unittest.TestCase):
 class ClarifyMarkersTest(unittest.TestCase):
     """2026-12-11 真跑抓到的形态：非空、没被拦、没超时，但内容是反问。"""
 
+    def test_clarify_route_beats_wording_but_not_block_or_empty(self):
+        state = {"intent": "clarify", "model_intent": "diagnose"}
+        for text in ("请提供设备编号，我才能判断原因。", "能告诉我是哪台设备吗？"):
+            with self.subTest(text=text):
+                o = to_outcome(dict(state, final_text=text), 1)
+                self.assertIs(o.status, DiagStatus.INSUFFICIENT)
+                self.assertEqual(o.final_text, text)
+        self.assertIs(to_outcome(state, 1).status, DiagStatus.ERROR)
+        self.assertIs(to_outcome(dict(state, final_text="追问", blocked=["x"]), 1).status,
+                      DiagStatus.BLOCKED)
+
+    def test_ability_clause_keeps_reason_from_becoming_conclusion(self):
+        """复现 2026-12-13 的错判：这两句都带着结论词，但它们是追问。
+
+        「请提供设备编号，我才能判断原因」里的「原因」位于「才能判断」之后——
+        那是**要判断的对象**，不是已经给出的判断。照字面查词会判成 usable，
+        下游据此给告警定级、定退出码，等于把一句反问记成一次成功诊断。
+        另一句「能告诉我是哪台设备吗？」词表里一个词都没有。
+        """
+        for text in ("请提供设备编号，我才能判断原因。", "能告诉我是哪台设备吗？"):
+            with self.subTest(text=text):
+                o = to_outcome({"intent": "diagnose", "final_text": text}, 1)
+                self.assertIs(o.status, DiagStatus.INSUFFICIENT)
+                self.assertEqual(o.kind_source, "no_evidence")
+
+    def test_zero_tool_diagnosis_asking_back_is_not_a_diagnosis(self):
+        """判据是结构事实（零工具 + 问人），不是又加了几个词。
+
+        边界要一起钉住，否则这条会变成「带问号的结论一律降级」：
+        - 零工具但给的是真建议、不带问句 → 仍是 OK；
+        - 有工具调用时，解释里出现问号（「为什么会升高？因为…」）→ 仍是 OK。
+        """
+        ok_state = {"intent": "diagnose", "final_text": "建议先复标，缺少标定记录。"}
+        self.assertIs(to_outcome(ok_state, 1).status, DiagStatus.OK)
+
+        called = {"intent": "diagnose",
+                  "final_text": "为什么会升高？因为光源亮度从 95% 降到 78%。",
+                  "evidence": [{"tool": "inspect_device", "args": {}, "result": "{}"}]}
+        self.assertIs(to_outcome(called, 1).status, DiagStatus.OK)
+
+    def test_kind_source_says_who_decided(self):
+        """四个来源要分开记：图给的语义、结构事实、词表猜、没给 intent 的默认放行。
+
+        混成一个「是不是追问」的布尔，就没法回答「这一代还有多少结论靠猜」；
+        这个数只落表、不改判据。
+        """
+        self.assertEqual(to_outcome({"intent": "clarify", "final_text": "请给设备号"}, 1).kind_source, "route")
+        # 已经调过工具、仍被判成反问的那种：这时只剩词表在起作用，才是"猜"。
+        called_back = {"final_text": "还缺一个设备编号",
+                       "evidence": [{"tool": "inspect_device", "args": {}, "result": "{}"}]}
+        self.assertEqual(to_outcome(called_back, 1).kind_source, "text")
+        # 零工具时结构事实先成立（no_evidence），不再算到词表头上——
+        # 这样 `text` 这个桶里剩下的才是真·只能靠猜的条数。
+        self.assertEqual(to_outcome({"final_text": "还缺一个设备编号"}, 1).kind_source, "no_evidence")
+        self.assertEqual(
+            to_outcome({"intent": "diagnose", "final_text": "光源衰减是主因"}, 1).kind_source, "route")
+        self.assertEqual(to_outcome({"final_text": "光源衰减是主因"}, 1).kind_source, "no_intent")
+
     def test_asking_back_is_clarification(self):
         self.assertTrue(looks_like_clarification("还缺一个设备编号"))
         self.assertTrue(looks_like_clarification("请提供发生时间，我好排查"))
@@ -457,6 +515,27 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(conn.committed, 1)
         self.assertIsNotNone(rep.result)
         self.assertLessEqual(len(sink.build_title(rep.result)), TITLE_MAX)
+
+    def test_ask_user_needs_human_and_writes_amber(self):
+        from app.graph.nodes import ask_user
+
+        state = dict(intent="clarify", device_ids=["CX-101"], slots={"phenomenon": "夜班误判率升高"})
+        state.update(ask_user(state))
+        event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
+        conn = FakeConn(rows=[event, {"alive": 1}, None, {"alert_id": 9}])
+        self._patch_conn(conn)
+        self._patch_sample(("CX-101", "test"))
+        rep = runner.run_once("postgresql://x", lock_path=self.lock, dry_run=False,
+                              diagnose=lambda msg: state)
+        self.assertEqual(rep.exit_code, ExitCode.NEEDS_HUMAN)
+        self.assertFalse(rep.result.outcome.usable)
+        params = next(p for sql, p in conn.calls if "INSERT INTO gov_alert" in sql)
+        self.assertEqual(params[3], "amber")
+        detail = json.loads(params[5])["autodiag"]
+        self.assertEqual(detail["status"], "insufficient")
+        # 这条是图给的语义（ask_user 出口），不是词表猜的：台账上要能看出区别。
+        self.assertEqual(detail["kind_source"], "route")
+        self.assertEqual(detail["final_text"], state["final_text"])
 
     def test_failure_status_exits_one(self):
         event = {"dedup_key": "c1:red", "check_id": "c1", "title": "红", "detail": {}}
@@ -1136,6 +1215,42 @@ class ToolCallsTest(unittest.TestCase):
                          "判据字段不该进台账")
         # model 的红不许带 env 的提示：那会把人往工单系统上引，而该修的是提示词。
         self.assertNotIn("写调用报错", rep.result.target_title)
+
+    def test_run_patrol_carries_kind_source_into_the_ledger(self):
+        """判定由谁回答的，要跟着条目进台账（不是只在内存里活一轮）。
+
+        「status=insufficient」在值班台上只说明结论不能用；它是**图说的**
+        还是**词表猜的**决定下一步该修什么——前者补输入，后者改提示词。
+        合成一个词就分不出来了，所以这条钉两头：条目上有，汇总里读得到。
+        """
+        from unittest import mock
+
+        one = {"id": "C3", "type": "硬件", "input": "CX-105 夜间误判率高",
+               "source": "eval_case", "kind": "eval_case",
+               "expect_intent": patrol.INTENT_DIAGNOSE}
+        state = {"intent": "diagnose", "final_text": "请提供设备编号，我才能判断原因。"}
+
+        class _Conn:
+            def commit(self): pass
+            def rollback(self): pass
+            def close(self): pass
+
+        with mock.patch.object(runner, "_conn", lambda dsn: _Conn()), \
+                mock.patch.object(patrol, "load", lambda path: [one]), \
+                mock.patch.object(patrol, "selectable", lambda pool: [one]), \
+                mock.patch.object(patrol, "take", lambda usable, limit, now: [one]), \
+                mock.patch.object(sink, "write", lambda *a, **k: (None, False)):
+            rep = runner._run_patrol_locked(
+                None, dry_run=True, diagnose=lambda msg: state,
+                now=datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc),
+                env_probe=lambda dsn: EnvReport(ok=True, failed=[], detail={}),
+                limit=1, prompts_path=None,
+            )
+
+        item = rep.extra["patrol_items"][0]
+        self.assertEqual(item["status"], "insufficient")
+        self.assertEqual(item["kind_source"], "no_evidence")
+        self.assertEqual(rep.result.outcome.kind_source, "")  # 轮级出口不涉及这一问
 
     def test_cite_reason_reaches_the_summary_and_the_item(self):
         """引用口径不过时，原因要**读得到**（D-93）。

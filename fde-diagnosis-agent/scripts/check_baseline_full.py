@@ -137,4 +137,5 @@ GATE = {
     "owner": "eval/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_baseline_full.基线判据.test_子集不许当基线",
 }

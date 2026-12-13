@@ -265,4 +265,5 @@ GATE = {
     "owner": "scripts/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_lock.VersionRangeTest.test_above_upper_bound_is_red",
 }

@@ -561,4 +561,5 @@ GATE = {
     "owner": "docs/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_doc_refs.AuditTest.test_out_of_range_is_red",
 }

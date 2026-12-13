@@ -250,4 +250,5 @@ GATE = {
     "owner": "eval/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_grader_gates.VerdictFixtureTest.test_expectation_drift_is_caught",
 }

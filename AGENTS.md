@@ -1209,7 +1209,7 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
-现状（2026-12-13 P3 收口）：**50 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 16 道单闸**；受判对象 49 个；未分类 0。
+现状（2026-12-13 P4 第一段）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**R0/R1 的 13 道会拦人的闸全部带 `prove`（反例）**。
 
 1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
    `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。
@@ -1250,3 +1250,13 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
     跑完签名变了就判红并点名文件（压过它自己的退出码）。已经脏的文件不算本闸的账；快照拿不到就打一行
     `[黄] 这次没核对工作区`，**不许装作核对过**。用快照不用 `git status`：0.15 s 对 0.4–0.5 s，
     整批跑只多 0.3 s。**判红只是让人看见，清干净还得 `git checkout --`**——还原走 `try/finally`/atexit 仍是欠账。
+15. **会拦人的闸必须带 `prove`：一条能把它顶红的用例。** 可选字段，形如
+    `tests.<模块>.<类>.<方法>`；`gate_manifest.problems()` 核四段格式并用 AST 找到那个类与方法，
+    **指不到就是白条，判红**（白条比没写更坏——它看起来已经证过了）。
+    谁必须有：`ring ∈ {0,1}` + `severity=block` + 不是薄壳。薄壳不自己判事，证由聚合闸承担。
+    三查在 `scripts/check_gate_prove.py`（R0 / `warn` / `informing`）：缺证只 `[warn]`（机制先跑通）、白条判红、
+    **一证多用判红**（一条证只证一道闸，共用等于两条都只证了一半）。
+    **硬拦在单测**：`tests/test_gate_prove.py` 的 `test_real_repo_block_gates_all_have_proof`——
+    新加闸忘写证，`unittest` 当场红，不用等这道闸升 `block`。
+    它**不证**什么，写在脚本头里：只证「那条用例存在且会被跑」，不证「它断言了红」（已知假绿入口，不假装解决）；
+    只认一种形状；一证多用只查字面相等。

@@ -75,6 +75,47 @@ HERMETIC_RINGS = (0, 1)
 BASELINE_PATH = ROOT / "data" / "mapping" / "gate_unclassified.json"
 GATE_GLOBS = ("scripts/check_*.py", "eval/check_*.py")
 
+# 门籍里不属于「闸自己声明」的内部标注与可选字段。
+# `prove`：这条闸的**反例**（一条真能把它顶红的用例），形如
+# `tests.test_lock.VersionRangeTest.test_above_upper_bound_is_red`。
+# 它不是注释：`check_gate_prove.py` 会 AST 解析到那个类那个方法，指不到就判红。
+OPTIONAL_KEYS = ("path", "mutates", "prove")
+
+
+def prove_parts(prove) -> tuple[str, str, str] | None:
+    """`tests.<模块>.<类>.<方法>` → (模块, 类, 方法)；格式不对返回 None。"""
+    if not isinstance(prove, str):
+        return None
+    parts = prove.split(".")
+    if len(parts) != 4 or parts[0] != "tests" or not all(p.strip() for p in parts):
+        return None
+    return parts[1], parts[2], parts[3]
+
+
+def prove_problem(prove) -> str | None:
+    """证指不到真实用例的原因；指得到返回 None。只读 AST，不执行测试。
+
+    为什么要核对存在：`prove` 是「我这条闸能红」的唯一凭证。写一个不存在的用例，
+    等于把凭证写成了一张白条——比没写更坏，因为它看起来已经证过了。
+    """
+    parts = prove_parts(prove)
+    if parts is None:
+        return f"prove={prove!r} 要写成 tests.<模块>.<类>.<方法>（四段，第一段是 tests）"
+    mod, cls, meth = parts
+    path = ROOT / "tests" / f"{mod}.py"
+    if not path.exists():
+        return f"prove={prove!r} 指的 tests/{mod}.py 不存在"
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except SyntaxError as exc:              # 该文件本身坏了，不是这条门籍的错，但也要说出来
+        return f"prove={prove!r} 的 tests/{mod}.py 读不出来：{exc}"
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == cls:
+            if any(isinstance(n, ast.FunctionDef) and n.name == meth for n in node.body):
+                return None
+            return f"prove={prove!r}：{cls} 里没有 {meth}"
+    return f"prove={prove!r}：tests/{mod}.py 里没有类 {cls}"
+
 
 def gate_paths() -> list[str]:
     """磁盘上所有闸（相对仓库根的 posix 路径），已排序。"""
@@ -107,8 +148,8 @@ def problems(gate: dict, rel: str) -> list[str]:
         return [f"{rel}: 缺字段 {'、'.join(missing)}"]
 
     bad: list[str] = []
-    # `path` 是 load() 加的内部标注，不算闸自己写的字段；`mutates` 是可选字段。
-    extra = [k for k in gate if k not in REQUIRED_KEYS and k not in ("path", "mutates")]
+    # `path` 是 load() 加的内部标注；`mutates` / `prove` 是可选字段。
+    extra = [k for k in gate if k not in REQUIRED_KEYS and k not in OPTIONAL_KEYS]
     if extra:
         bad.append(f"{rel}: 多出字段 {'、'.join(extra)}")
 
@@ -153,6 +194,15 @@ def problems(gate: dict, rel: str) -> list[str]:
     label = gate["label"]
     if not isinstance(label, str) or not label.strip():
         bad.append(f"{rel}: label 空")
+
+    # 可选字段 `prove`：这条闸的反例（一条真能把它顶红的用例）。只核「指得到」，
+    # 不核「是不是真在证它」——后者机器核不了，见 check_gate_prove.py 头部。
+    # 谁必须有 prove（R0/R1 里 severity=block 且不是薄壳）由 check_gate_prove.py 判，
+    # 不写在这里：门籍这一层只回答「写下的东西是不是真的」。
+    if "prove" in gate:
+        why = prove_problem(gate["prove"])
+        if why:
+            bad.append(f"{rel}: {why}")
 
     # 受判对象：`实体:维度`。同一个键只许一道闸声明（由 check_gate_claims.py 查撞车）。
     # 聚合闸（`check_schema` / `check_eval` / `check_sync`）判的不是一件事，是十几件：

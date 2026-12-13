@@ -283,4 +283,5 @@ GATE = {
     "owner": "scripts/",
     "promotion": "blocking",
     "budget_s": 300,
+    "prove": "tests.test_egress_fields.ScanReportTest.test_unregistered_top_key",
 }

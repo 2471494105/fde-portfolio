@@ -332,4 +332,5 @@ GATE = {
     "owner": "eval/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_grader_gates.ClaimFixtureTest.test_missing_branch_is_caught",
 }

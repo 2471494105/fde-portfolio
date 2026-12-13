@@ -322,4 +322,5 @@ GATE = {
     "owner": ".",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_repo_hygiene.HygieneTest.test_tracked_env_file_is_red",
 }

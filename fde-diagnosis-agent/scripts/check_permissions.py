@@ -336,4 +336,5 @@ GATE = {
     "owner": "scripts/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_permissions_gate.读数不可信.test_缺observed_at是unknown",
 }

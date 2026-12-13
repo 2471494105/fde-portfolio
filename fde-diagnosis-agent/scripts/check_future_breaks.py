@@ -259,4 +259,5 @@ GATE = {
     "owner": "data/mapping/gate_states.json",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_future_breaks.ClientsTest.test_second_db_client_is_red",
 }

@@ -414,4 +414,5 @@ GATE = {
     "owner": "README.md",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_gate_rules.CiStaleCountTest.test_stale_number_is_caught",
 }

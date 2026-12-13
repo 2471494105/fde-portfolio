@@ -117,4 +117,5 @@ GATE = {
     "owner": "eval/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_golden_gate.GoldenCounterexample.test_坏ref会被判红",
 }

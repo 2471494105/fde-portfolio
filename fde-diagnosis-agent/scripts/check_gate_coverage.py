@@ -692,4 +692,5 @@ GATE = {
     "owner": "data/mapping/",
     "promotion": "blocking",
     "budget_s": 300,
+    "prove": "tests.test_gate_coverage.ParityTest.test_unregistered_diff_is_red",
 }

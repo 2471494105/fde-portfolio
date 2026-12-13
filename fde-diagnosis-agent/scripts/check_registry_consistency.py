@@ -129,4 +129,5 @@ GATE = {
     "owner": "data/mapping/source_schema/",
     "promotion": "blocking",
     "budget_s": 60,
+    "prove": "tests.test_registry_consistency.MappingRules.test_fixable_cannot_also_be_registered",
 }

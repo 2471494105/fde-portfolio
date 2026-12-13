@@ -1209,7 +1209,7 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 
 规矩：
 
-现状（2026-12-13 P4 第一段）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**R0/R1 的 13 道会拦人的闸全部带 `prove`（反例）**。
+现状（2026-12-13 P4 第一段）：**51 道闸 = 30 道薄壳（转发）+ 4 道聚合闸（`check_schema` 15 节 / `check_eval` 11 节 / `check_sync` 4 节 / `check_docs` 3 节）+ 17 道单闸**；受判对象 50 个；未分类 0；**19 道会拦人的闸（含 R2/R3）全部带 `prove`（反例）**。
 
 1. **每道闸在文件末尾写 `GATE`（八字段）**：`label / judges / ring / deps / severity / owner / promotion / budget_s`。
    `judges` 是受判对象（`实体:维度`，如 `client_table:claimed`），同一个键只许一道闸声明。
@@ -1253,10 +1253,11 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
 15. **会拦人的闸必须带 `prove`：一条能把它顶红的用例。** 可选字段，形如
     `tests.<模块>.<类>.<方法>`；`gate_manifest.problems()` 核四段格式并用 AST 找到那个类与方法，
     **指不到就是白条，判红**（白条比没写更坏——它看起来已经证过了）。
-    谁必须有：`ring ∈ {0,1}` + `severity=block` + 不是薄壳。薄壳不自己判事，证由聚合闸承担。
+    谁必须有：`severity=block` + 不是薄壳。**环不参与门槛**——证是 `tests/` 里的 hermetic 单测，
+    闸自己要不要库/mock/模型，跟「证跑不跑得起来」是两件事；第一版只写 R0/R1，漏掉的正是数据侧那 6 道。
     三查在 `scripts/check_gate_prove.py`（R0 / `warn` / `informing`）：缺证只 `[warn]`（机制先跑通）、白条判红、
     **一证多用判红**（一条证只证一道闸，共用等于两条都只证了一半）。
     **硬拦在单测**：`tests/test_gate_prove.py` 的 `test_real_repo_block_gates_all_have_proof`——
-    新加闸忘写证，`unittest` 当场红，不用等这道闸升 `block`。
+    新加闸忘写证，`unittest` 当场红，不用等这道闸升 `block`（门槛已含 R2/R3）。
     它**不证**什么，写在脚本头里：只证「那条用例存在且会被跑」，不证「它断言了红」（已知假绿入口，不假装解决）；
     只认一种形状；一证多用只查字面相等。

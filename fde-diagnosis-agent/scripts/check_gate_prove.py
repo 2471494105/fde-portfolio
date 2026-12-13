@@ -16,8 +16,11 @@
 
 三条规矩（`main()` 里的 ①②③）
 ------------------------------
-1. **谁必须有**：`ring ∈ {0,1}`、`severity=block`、且不是薄壳（`judges` 全为 `delegate:`）。
+1. **谁必须有**：`severity=block`、且不是薄壳（`judges` 全为 `delegate:`）。
    薄壳不自己判事，证由它转发的那个聚合闸承担——这正是薄壳存在的理由，不该在这里重复要一遍。
+   **环不参与门槛**（2026-12-13 同日改）：第一版只要求 R0/R1，是把两件事混成了一件——
+   「闸自己跑不跑得起来」（要库、要 mock、要模型）与「证跑不跑得起来」。证是 `tests/` 里的 hermetic 单测，
+   一道要真库的闸，它的反例照样能在 R0 跑。所以 R2/R3 的 block 闸也要证，缺的正是数据侧那几道。
 2. **写了就必须指得到**：`gate_manifest.prove_problem()` 用 AST 解析到那个类那个方法。
    指不到 = 白条，判红（比没写更坏：它看起来已经证过了）。
 3. **一条证只证一道闸**：同一个 `prove` 被两道闸共用 → 判红。
@@ -36,7 +39,7 @@
 50 道闸一次要齐证不现实，先把机制跑通（本项目对 `check_gate_claims` 也是这么做的：
 Kubernetes《Platforms Guide》「CI jobs get added to release-informing first and when these
 get to a point where they work really well, then they get promoted to release-blocking」）。
-`tests/test_gate_prove.py` 里那条「真实仓库里 R0/R1 的 block 闸一条都不许缺证」是硬拦：
+`tests/test_gate_prove.py` 里那条「真实仓库里所有会拦人的闸一条都不许缺证」是硬拦：
 缺了它，这道闸自己就红——机制的严格性先由单测兜住，等真跑稳了再升 `block`。
 
 失效条件
@@ -75,10 +78,11 @@ def is_shell(gate: dict) -> bool:
 
 
 def needs_proof(gate: dict) -> bool:
-    """会拦人的闸（R0/R1 + block），减去薄壳。"""
-    return (gate.get("severity") == "block"
-            and gate.get("ring") in gm.HERMETIC_RINGS
-            and not is_shell(gate))
+    """会拦人的闸（任何环 + block），减去薄壳。
+
+    环不参与门槛：证是 `tests/` 里的 hermetic 单测，闸自己要不要库与「证跑不跑得起来」是两件事。
+    """
+    return gate.get("severity") == "block" and not is_shell(gate)
 
 
 def audit(gates: list[dict]) -> tuple[list[str], list[str], list[str]]:

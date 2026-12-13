@@ -5,7 +5,7 @@
 2. 白条判红——`prove` 指不到真实用例，比没写更坏（它看起来已经证过了）；
 3. 一证多用判红——一条证只证一道闸，共用等于两条都只证了一半。
 
-外加一条硬拦：**真实仓库里 R0/R1 的 block 闸一条都不许缺证。**
+外加强拦：**真实仓库里所有会拦人的闸一条都不许缺证**（不限环）。
 这条比闸本身严格，是有意的：新加闸忘了写证，`unittest` 当场红，不用等这道闸升 block。
 """
 
@@ -46,9 +46,13 @@ class NeedsProof(unittest.TestCase):
     def test_warn_gates_do_not(self):
         self.assertFalse(gp.needs_proof(gate(severity="warn", promotion="informing")))
 
-    def test_slow_rings_do_not(self):
-        self.assertFalse(gp.needs_proof(gate(ring=2)))
-        self.assertFalse(gp.needs_proof(gate(ring=3)))
+    def test_slow_rings_also_need_it(self):
+        """环不参与门槛：证是 hermetic 单测，闸要不要库与「证跑不跑得起来」是两件事。
+
+        第一版只要求 R0/R1，漏掉的正是数据侧那 6 道——它们「有出口、没证据」。
+        """
+        self.assertTrue(gp.needs_proof(gate(ring=2)))
+        self.assertTrue(gp.needs_proof(gate(ring=3)))
 
     def test_shells_do_not(self):
         """薄壳不判事，证由它转发的聚合闸承担。"""
@@ -103,7 +107,7 @@ class ManifestField(unittest.TestCase):
 
 class RealRepo(unittest.TestCase):
     def test_real_repo_block_gates_all_have_proof(self):
-        """硬拦：R0/R1 里所有会拦人的闸都必须带证。新闸不加证，这里红。"""
+        """硬拦：所有会拦人的闸（含 R2/R3）都必须带证。新闸不加证，这里红。"""
         gates, unclassified = gm.load()
         self.assertEqual(unclassified, [])
         missing, fake, shared = gp.audit(gates)

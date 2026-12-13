@@ -436,4 +436,5 @@ GATE = {
     "owner": "data/mapping/",
     "promotion": "blocking",
     "budget_s": 300,
+    "prove": "tests.test_coverage_declared.Coverage.test_orphan_in_ledger_is_red",
 }

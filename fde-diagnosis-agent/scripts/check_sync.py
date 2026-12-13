@@ -1831,4 +1831,5 @@ GATE = {
     "owner": "scripts/",
     "promotion": "blocking",
     "budget_s": 300,
+    "prove": "tests.test_check_sync_entry.EntryAggregation.test_any_red_wins",
 }

@@ -265,4 +265,5 @@ GATE = {
     "owner": "data/mapping/unregistered_tables.json",
     "promotion": "blocking",
     "budget_s": 300,
+    "prove": "tests.test_client_registry.Coverage.test_unclaimed_table_is_red",
 }

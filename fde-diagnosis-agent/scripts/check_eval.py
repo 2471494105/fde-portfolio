@@ -2723,4 +2723,5 @@ GATE = {
     "promotion": "blocking",
     "budget_s": 900,
     "mutates": True,
+    "prove": "tests.test_check_eval_entry.EntryAggregation.test_any_red_wins",
 }

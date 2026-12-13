@@ -359,4 +359,5 @@ GATE = {
     "owner": "scripts/",
     "promotion": "blocking",
     "budget_s": 300,
+    "prove": "tests.test_ids_contract.AuditTest.test_must_have_without_locate_is_red",
 }

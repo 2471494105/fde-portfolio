@@ -1273,6 +1273,14 @@ S3 的门只管「走这个入口的动作」——直接在 shell 里 `Remove-I
     **例外只有一种**：判据写的是全限定名（`facts.device_fact`）或故意跨两个库时，schema 夹具改不动它，
     改用 `make_database()` 整库夹具（`CREATE DATABASE fde_test_*` / 退出 `DROP … WITH (FORCE)`，
     实测 0.43 s/个，比 schema 贵两个数量级，所以只给那一节用；样板见 `tests/test_facts_section.py`）。
+    **进门前先问一句「它会清库吗」**：`ds_delete` / `ds_incremental` 一进门就 TRUNCATE
+    主表、水位、隔离区、状态表——过去它们只连着本机 `fde_sandbox`，于是「这一节会不会红」
+    只有人肉看屏幕一条路。这种节**必须**认 `--dsn=`，夹具才敢跑。
+    **夹具自己不许留在事务里**：`data/schema.sql` 带 `BEGIN; … COMMIT;`，`apply_sql()` 会把这两句
+    跳掉并在跑完核 `transaction_status`——留着打开的事务，症状不是报错，是被测那一节**挂死**
+    在锁上（2026-12-13 卡了两分钟才看出来）。同理，判「表里有哪些列」的查询不许写死
+    `table_schema='public'`，用 `current_schema()`：写死之后夹具里查不到列，判据会变成
+    「业务列 0 个、未纳入 0 个」这种**什么都没比的绿**。
 
 17. **一节的取数只认一个来源：`--dsn` / `--table` 传到哪，那一节就只能读到哪。**
     出现「A 子判据按参数、B 子判据按默认值」就是接线错（`status_policy` 2026-12-13 就是这个样子：

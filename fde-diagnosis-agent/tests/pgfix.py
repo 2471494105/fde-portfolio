@@ -57,7 +57,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import psycopg                                    # noqa: E402
-from psycopg import conninfo                      # noqa: E402
+from psycopg import conninfo, pq                # noqa: E402
 from urllib.parse import quote, urlencode         # noqa: E402
 
 from pgdsn import admin                           # noqa: E402
@@ -251,18 +251,49 @@ def make_database(hint: str = "db"):
             conn.execute(f'DROP DATABASE IF EXISTS "{dbname}" WITH (FORCE)')
 
 
+def _shows_transaction_control(stmt: str) -> bool:
+    """这条语句是不是纯事务控制（BEGIN / COMMIT / ROLLBACK / END）。
+
+    不能只看 `stmt.strip()`：`data/schema.sql` 的第一条分片长这样——
+
+        -- 视觉检测设备故障诊断 Agent · 主库 schema
+        -- 目标库：fde_rag（…）
+        BEGIN
+
+    注释行在前面，`strip().upper()` 得到的是 `-- 视觉…BEGIN`，不等于 `BEGIN`，
+    于是它被当成普通语句执行了。现在是先把 `--` 注释行整行去掉再比。
+    """
+    body = [ln.strip() for ln in stmt.splitlines()]
+    body = [ln for ln in body if ln and not ln.startswith("--")]
+    return " ".join(body).upper() in {"BEGIN", "BEGIN TRANSACTION", "COMMIT", "ROLLBACK", "END"}
+
+
 def apply_sql(fixture: Fixture, *paths) -> int:
     """把仓库里的 `data/*.sql` 逐条执行，返回执行条数。
 
     逐条发而不是整串：PG 会把一次多语句查询包进隐式事务，任意一条报错就整串回滚
     （`check_schema.ensure_schema` 的注释里记着第一次踩到的样子）。分层发，报错能指到条。
+
+    事务控制语句跳过：`data/schema.sql` 自己带 `BEGIN; … COMMIT;`（它是要被 psql
+    整文件导入的），而这里的连接是 autocommit——真去执行那个 BEGIN，中途任何一条报错
+    都会把后面所有语句拖进 aborted 事务，报出来的错跟真正的原因隔了三层。
+
+    跑完必须回到 idle：留着打开的事务，等于把「被测的那一节」挡在锁外面——症状不是报错，
+    是**挂住**（第一次就是这么卡了两分钟：夹具自己的连接挂在 idle in transaction，
+    `del_main` 的 TRUNCATE 一直在等它的 transactionid）。所以这里顺手核一遍，
+    不 idle 就当场炸，别让它变成下一个人查半天的挂死。
     """
     n = 0
     for path in paths:
         for stmt in Path(path).read_text(encoding="utf-8").split(";"):
-            if stmt.strip():
+            if stmt.strip() and not _shows_transaction_control(stmt):
                 fixture.execute(stmt)
                 n += 1
+    status = fixture.conn.info.transaction_status
+    if status is not pq.TransactionStatus.IDLE:
+        raise RuntimeError(
+            f"apply_sql 跑完连接不是 idle（{status!r}）：最后一个文件留着事务，"
+            f"被测的那一节会挂在这把锁上而不是报错。文件：{paths}")
     return n
 
 

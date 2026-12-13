@@ -153,11 +153,18 @@ HASH_EXCLUDE = {"_src", "_loaded_at", "_ingested_at", "created_at", "updated_at"
 
 
 def del_table_columns(conn, table="stg_devices"):
-    """表里现有列名（按定义顺序）。"""
+    """表里现有列名（按定义顺序）。
+
+    schema 取 `current_schema()`（= search_path 里的第一个），不写死 `'public'`：
+    写死之后，同一节被指到别的 schema 上跑（测试夹具就是这么跑的）就查不到任何列，
+    `hash_columns_check` 拿到空清单会报「表内业务列 0 个、未纳入 0 个」——
+    **指纹漏列的判据当场变成装饰，而且没有任何症状**。默认 search_path 下
+    `current_schema()` 就是 `public`，行为不变。
+    """
     with conn.cursor(row_factory=tuple_row) as cur:
         cur.execute(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = %s "
+            "WHERE table_schema = current_schema() AND table_name = %s "
             "ORDER BY ordinal_position", (table,))
         return [r[0] for r in cur.fetchall()]
 
@@ -427,16 +434,21 @@ def step_problems(log, audit_rows, hash_missing, protected_source, base_n):
 def del_main(argv=None) -> int:
     json_out = ""
     min_ratio = None
+    # 不在调用点写死 `DEL_DSN`：这一节会 TRUNCATE 三张表，测试必须能把它指到自己的
+    # 临时 schema 上（`tests/test_ds_delete_section.py`）。不传就还是老行为。
+    dsn = DEL_DSN
     for arg in (argv if argv is not None else sys.argv[1:]):
         if arg.startswith("--json="):
             json_out = arg.split("=", 1)[1]
+        if arg.startswith("--dsn="):
+            dsn = arg.split("=", 1)[1]
         if arg.startswith("--min-ratio="):
             # 探针开关：调低阈值再跑一次，[7] 会真的把设备删掉，
             # 用来证明那道护栏不是摆设（日常不要用）
             min_ratio = float(arg.split("=", 1)[1])
 
     log = []
-    with psycopg.connect(DEL_DSN, row_factory=dict_row, autocommit=True) as conn:
+    with psycopg.connect(dsn, row_factory=dict_row, autocommit=True) as conn:
         ensure_schema(conn)
         ensure_order_fixtures(conn)
         del_reset(conn)
@@ -573,7 +585,7 @@ def del_main(argv=None) -> int:
     if json_out:
         payload = {
             "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "db": DEL_DSN.rsplit("/", 1)[-1],
+            "db": dsn.rsplit("/", 1)[-1],
             # 指纹口径随产物走：读报告的人能看出「这次判内容变，是拿哪几列比的」
             "content_hash_cols": hash_cols,
             "steps": [{"name": lab, "aborted": res["aborted"], "added": res.get("added", 0),
@@ -818,11 +830,16 @@ TIME_AXIS_PROBE = {
 
 
 def inc_table_columns(conn, table):
-    """真实列名。PostgreSQL 里未加引号的标识符一律小写，所以这里不用再归一。"""
+    """真实列名。PostgreSQL 里未加引号的标识符一律小写，所以这里不用再归一。
+
+    schema 用 `current_schema()`，理由同 `del_table_columns`：写死 `'public'` 之后，
+    这一节被指到别的 schema 上跑就查不到列，时间轴登记核对会变成「登记的字段在表里
+    不存在（实际列：空）」——不是判据红，是判据问了个空问题。
+    """
     with conn.cursor() as cur:
         cur.execute(
             """SELECT column_name FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = %s""",
+               WHERE table_schema = current_schema() AND table_name = %s""",
             (table,),
         )
         return [r["column_name"] for r in cur.fetchall()]
@@ -939,11 +956,93 @@ def load(conn, rows, fail_after_insert=False, overlap=None):
     return len(fresh), new_mark, len(bad)
 
 
+def inc_problems(log, base_n, extra_a_n, extra_b_n, same_ts_n, late_n,
+                 q_probe_ok, axis_ok, ax_probe_ok, total, uniq):
+    """十三步各自在证明什么，逐条判；返回问题清单（空 = 全过）。
+
+    为什么要有这一层（2026-12-13 补）：这一节的出口原来只看四件事——
+    重复 id、隔离区探针、时间轴登记、时间轴探针。可它自己打印的十三个数
+    （[2] 该 0 条、[5] 该补 1 条、[8] 该漏 1 条、[9] 该补回 1 条……）**没有一条参与判定**：
+    把 overlap 窗口改成 0，[9] 补不回那条，屏幕上照样是绿的。
+    这和 `step_problems` 当初要解决的是同一件事——判定写死、打印另算。
+
+    期望值一律由夹具长度推出来（batch 有几条、未来时间有几条），不写字面量；
+    加一条夹具不会假红。
+
+    口径两条：
+    ① 「漏」记在 `added` 上：该漏的行 added 必须是 0（它压根没被装进来）；
+    ② 水位只比时间戳不倒退，不比主键——主键只为「同一秒多条」排序，它变小不算倒退。
+    """
+    tags = [name.split("]")[0] + "]" for name, *_ in log]
+    need = [f"[{i}]" for i in range(1, 14)]
+    gone = [t for t in need if t not in tags]
+    if gone:
+        return [f"步骤缺了 {'/'.join(gone)}：这几步在证明什么，没跑就等于没验"]
+    by = {tags[i]: log[i] for i in range(len(log))}
+
+    def added(tag):
+        return by[tag][1]
+
+    def quar(tag):
+        return by[tag][2]
+
+    def rows(tag):
+        return by[tag][3]
+
+    out = []
+    # [1] 把「输入条数 = 装进主表 + 进了隔离区」当不变量：比写死 9 条更稳，
+    #     也顺手证明隔离区那条未来时间的行确实没被算进主表。
+    if added("[1]") + quar("[1]") != base_n:
+        out.append(f"[1] 首次装载 {added('[1]')} 条 + 隔离 {quar('[1]')} 条 ≠ 输入 {base_n} 条"
+                   "（有行既没进主表也没进隔离区：静默丢了）")
+    if added("[2]") != 0 or rows("[2]") != rows("[1]"):
+        out.append(f"[2] 原样重跑又装了 {added('[2]')} 条（幂等防线失效：客户重传整批就会翻倍）")
+    if added("[3]") != extra_a_n:
+        out.append(f"[3] 追加 {extra_a_n} 条应装 {extra_a_n} 条，实际 {added('[3]')}")
+    if rows("[4]") != rows("[3]"):
+        out.append(f"[4] 装载中途崩溃后主表从 {rows('[3]')} 变成 {rows('[4]')}："
+                   "插入与水位不在同一事务（崩了就留半批）")
+    if added("[5]") != extra_b_n:
+        out.append(f"[5] 崩溃后重跑该补 {extra_b_n} 条，实际 {added('[5]')}"
+                   "（回滚没回干净，或水位推过头把该补的判成已灌过）")
+    if added("[6]") != same_ts_n:
+        out.append(f"[6] 同时间戳 + 更大主键该补 {same_ts_n} 条，实际 {added('[6]')}"
+                   "（水位没做成 (时间戳, 主键) 复合：同一秒的多条会被整体漏掉）")
+    if added("[7]") != 0 or rows("[7]") != rows("[6]"):
+        out.append(f"[7] 整批重传又装了 {added('[7]')} 条（主键过滤失效：重复灌）")
+    if added("[8]") != 0:
+        out.append(f"[8] 不带窗口时那条更小主键的补录单被装进来了 {added('[8]')} 条："
+                   "这步本来要证明「残留边界真的会漏」，现在它没漏，说明水位判得比预期宽"
+                   "（读起来像好事，其实是边界没被真正测出来）")
+    if added("[9]") != late_n:
+        out.append(f"[9] 开重叠窗口该补回 {late_n} 条，实际 {added('[9]')}"
+                   f"（窗口没生效：这一节的核心承诺——补录单能补回来——不成立）")
+    mark9, mark10 = by["[9]"][4], by["[10]"][4]
+    if mark9 and mark10 and mark10[0] < mark9[0]:
+        out.append(f"[10] 水位倒退了（{fmt_mark(mark9)} → {fmt_mark(mark10)}）："
+                   "重叠区全是旧行时 max 更早，照抄会让下一轮把这段全部重读一遍")
+    if added("[10]") != 0:
+        out.append(f"[10] 重叠区全是旧行却又装了 {added('[10]')} 条（按主键去重失效）")
+    if not q_probe_ok:
+        out.append("[11] 隔离区上涨探针不成立：data_health 那条「涨了就红」没有活的输入")
+    if not axis_ok:
+        out.append("[12] 时间轴三字段的登记与表结构对不上（缺列或口径互相矛盾）")
+    if not ax_probe_ok:
+        out.append("[13] 时间轴探针不成立：业务时间早于水位的行被灌进来了，代码读错了钟")
+    if total != uniq:
+        out.append(f"主表 {total} 行、不同 id {uniq} 个：有重复（幂等失效）")
+    return out
+
+
 def inc_main(argv=None) -> int:
     json_out = ""
+    # 同 del_main：这一节会 TRUNCATE 主表、水位、隔离区三张表，测试必须能换库。
+    dsn = INC_DSN
     for arg in (argv if argv is not None else sys.argv[1:]):
         if arg.startswith("--json="):
             json_out = arg.split("=", 1)[1]
+        if arg.startswith("--dsn="):
+            dsn = arg.split("=", 1)[1]
     extra_a = [
         {"id": 9010, "ts": "2026-11-05 08:00:00", "device_id": "CX-101", "station": "2号工位", "defect_type": "划伤", "confidence": 0.87, "batch": "B20261105", "verdict": "NG", "is_actually_ok": False},
         {"id": 9011, "ts": "2026-11-05 09:00:00", "device_id": "CX-103", "station": "2号工位", "defect_type": "异物", "confidence": 0.66, "batch": "B20261105", "verdict": "NG", "is_actually_ok": False},
@@ -962,7 +1061,7 @@ def inc_main(argv=None) -> int:
     ]
 
     log = []
-    with psycopg.connect(INC_DSN, row_factory=dict_row) as conn:
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
         inc_reset(conn)
 
         n, m, f = load(conn, INC_BASE)
@@ -1057,15 +1156,26 @@ def inc_main(argv=None) -> int:
     # 这一轮的判定只写一份：落盘用它、退出码也用它。
     # 原来 status 只在给了 --json 时才存在，`return 0` 恒成立——这条闸单独跑
     # 永远退 0，「跑完没红」被当成「验过了」。判据本身没问题，是出口跟它脱钩了。
-    verdict_ok = (r["total"] == r["uniq"] and probe_ok
-                  and axis["ok"] and ax_probe["ok"])
+    # 2026-12-13 起十三个数也进判定（inc_problems）：只判四件事时，[9] 补不回来照样绿。
+    problems = inc_problems(log, len(INC_BASE), len(extra_a), len(extra_b),
+                            len(same_ts), len(late_small),
+                            probe_ok, axis["ok"], ax_probe["ok"], r["total"], r["uniq"])
+    verdict_ok = not problems
+    if problems:
+        print()
+        print(f"[FAIL] {len(problems)} 项：")
+        for x in problems:
+            print(f"  - {x}")
+    else:
+        print("[PASS] 十三步的不变量全过（幂等 / 同事务 / 复合水位 / 边界的漏与补 / 水位不倒退 / "
+              "隔离区与时间轴两个探针）")
 
     # 结构化落盘（G6）。known_gap 一起写：报告里不能只有「增量跑通了」，
     # 还得带上「它在什么情况下会漏」——否则这份证据比没有更容易被误读。
     if json_out:
         payload = {
             "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "db": INC_DSN.rsplit("/", 1)[-1],
+            "db": dsn.rsplit("/", 1)[-1],
             "steps": [
                 {"name": name, "added": n, "quarantine": f, "total": total,
                  "mark": fmt_mark(mark)}
@@ -1105,14 +1215,14 @@ def inc_main(argv=None) -> int:
             },
             "known_gap": "不给 overlap 时，同时间戳 + 更小主键后到仍会漏（[8] 验证）；"
                          "给 overlap=1 天可补齐（[9] 验证）；重叠区全是旧行时水位不倒退（[10] 验证）",
+            # 哪几条不变量没过，随产物走：读报告的人不用翻屏幕就知道红在哪
+            "problems": problems,
             "status": "ok" if verdict_ok else "fail",
         }
         Path(json_out).write_text(
             json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
         )
         print(f"JSON 已写入 {json_out}")
-    if not verdict_ok:
-        print("\n[FAIL] 本轮判 fail（重复 id / 隔离区探针 / 时间轴任一项没成立）")
     return 0 if verdict_ok else 1
 
 

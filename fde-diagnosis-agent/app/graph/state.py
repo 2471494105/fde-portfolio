@@ -85,6 +85,17 @@ class State(TypedDict, total=False):
 
     # understand 的输出
     intent: str            # diagnose / lookup / knowledge / action / clarify
+    # 本轮**终点**自己声明的语义，不是意图理解的结果（2026-12-14）。
+    #
+    # 为什么另开一个字段：`ask_user → END` 是六条终止路径里唯一不经过 finalize 的，
+    # 它的返回值没有 intent。而 understand 那一轮的 intent 可能是 diagnose
+    # （"用户想诊断，但缺设备号才转去追问"），于是下游拿不到"这轮是追问"这个事实，
+    # 只能对正文猜词——模板追问「要排查原因：回一句查原因」就这么被判成了结论。
+    #
+    # 取值目前只有 "clarify"；空串表示"本轮没走到会声明终点的出口"。
+    # 由 intake 每轮清零：不清的话上一轮的追问标记会跟到下一轮，
+    # 让一条真结论被误降级。
+    terminal: str
     device_ids: list       # 模型从原话里抽到的设备号，可能 0 个或多个
     # 现象没有顶层字段：它只活在 slots["phenomenon"]。这里曾存过一份同值副本，
     # understand 每轮写两处——写漏一处，clarify 与 plan 就会看到两个版本。
@@ -256,6 +267,9 @@ RESET_EACH_TURN = {
     # understand 每轮重新判定路由来源。不清的话第 1 轮被规则命中的用例，
     # 第 2 轮明明走的是模型，报告上还写着 rule:xxx——误伤率统计会凭空多出一条。
     "route_by": "",
+    # 终点语义每轮清零（2026-12-14）。不清的话：第 1 轮追问写了 clarify，
+    # 第 2 轮明明正常下结论，却会被 to_outcome 按"这轮是追问"降级成 insufficient。
+    "terminal": "",
     # 同 route_by：每轮重判。不清会把上一轮模型判的结果带到下一轮，
     # 而这一轮如果被规则覆盖，模型其实也给了新判断，旧值就成了噪音。
     "model_intent": "",

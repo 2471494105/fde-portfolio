@@ -187,6 +187,16 @@ GRADER_FILES = (
     # 失效条件：若将来把"绝对条数上限"另立字段并挪进判据层，这行不变；
     # 若把这段算式拆回 run_eval，必须同步从这删并补登记新的落点。
     "app/graph/cite_rule.py",
+    # 出口判定（2026-12-14 补登记）。`eval/run_eval.judge` 现在把 state 交给
+    # `app.autodiag.judge.to_outcome` 算出口状态，用例可用 `expect_status` 判红。
+    # 按本节分界线（参与 judge() 的决策吗），这两份都参与：
+    #   - `judge.py`  决定五态与 kind_source，改它同一份轨迹可能从 insufficient 变 ok；
+    #   - `contract.py` 定义 DiagStatus 这套状态集合本身（还决定 usable/severity）。
+    # 代价：这两个文件也被 autodiag 巡检链使用，那一侧的改动会一并动 grader_hash——
+    # 宁可误报「尺子变了」，也不要漏报。失效条件：若出口状态轴不再参与任何 verdict，
+    # 从这删两行，并把 eval 里那处 to_outcome 接线一起摘掉。
+    "app/autodiag/judge.py",
+    "app/autodiag/contract.py",
 )
 
 # 夹具（判据的"考卷"）：2026-12-01 从 GRADER_FILES 里搬出来，单独一根诊断轴。

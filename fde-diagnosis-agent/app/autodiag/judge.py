@@ -254,7 +254,8 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
     # 只看 headline 等于让标点决定"是不是追问"。
     #
     # 三条判据按代价从低到高排，前一条成立就不再往下猜：
-    # 1) 图说这轮是追问（ask_user → END 是唯一出口）——契约，不猜；
+    # 1) 这轮终点自己声明是追问——契约，不猜。`ask_user` 出口写 `terminal=clarify`；
+    #    `intent=="clarify"` 保留为兜底，因为旧 state（改动前落盘的会话）没有 terminal。
     # 2) 诊断意图 + 零工具调用 + 正文在问人——结构事实，不猜；
     # 3) 关键词词表——猜，结果要标成 `text` 好数。
     intent = str(state.get("intent") or "").strip()
@@ -270,7 +271,7 @@ def to_outcome(state: dict, elapsed: float) -> DiagOutcome:
             tool_calls=calls, kind_source=kind,
         )
 
-    if intent == "clarify":
+    if intent == "clarify" or str(state.get("terminal") or "").strip() == "clarify":
         return _clarify(KIND_ROUTE)
     # 2) 一次工具都没调，却在问人，这不是诊断。
     #    依据：基线 `report_20261212_2324_5e4874a.json` 的 16 条 diagnose 题

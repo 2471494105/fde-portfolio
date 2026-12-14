@@ -670,6 +670,11 @@ TRAJECTORIES = [
         "expect_intent": "clarify",
         "expect_ask": True,
         "steps_range": (0, 0),
+        # 出口状态轴（2026-12-14）：27 条里第一条把**生产出口**写进期望的用例。
+        # 依据：`ask_user → END` 是唯一不过 finalize 的终止路径，以前它不算"判据"，
+        # 于是"追问被记成诊断成功"只能在真实巡检里靠人发现。现在由 `to_outcome` 判，
+        # 并且必须落到 insufficient——含糊的追问不算结论。
+        "expect_status": "insufficient",
     },
     {
         "id": "I8",

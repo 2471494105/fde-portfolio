@@ -414,6 +414,11 @@ SCAN_DIRS_axis_completeness = ("app", "eval", "mock_qms")
 OFF_AXIS = {
     "app/__init__.py":
         "空文件，包标记，没有一行可执行内容。",
+    "app/autodiag/__init__.py":
+        "只做按需转发（PEP 562，2026-12-14）：把 run_once/RunReport/MAX_PER_RUN 与"
+        "四个契约名映射到 contract/runner。它决定的是「包外能不能拿到这些名字」，"
+        "改错只会让 import 立刻报错（闸与 CI 当场红），不改任何一条 verdict 的数字。"
+        "真正参与判定的 judge.py / contract.py 已登记在 GRADER_FILES。",
     "app/graph/__init__.py":
         "空文件，包标记。",
     "app/ds/base.py":

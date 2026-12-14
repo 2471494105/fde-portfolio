@@ -490,7 +490,12 @@ def ask_user(state):
     # final 也走同一套结论结构（claims 为空是诚实的：追问里没有可引用的事实），
     # 但**必须同时给 final_text**：前端读的是 `d.final_text || d.final`，
     # 只给结构化 final 会让追问这一屏直接显示一段 JSON。
+    # `terminal` 是这条出口**自己**的语义（2026-12-14），不是 intent 的副本。
+    # 原因：这条路的 intent 来自 understand，可能是 diagnose——"想诊断但缺设备号"
+    # 本来就该被 understand 判成 diagnose，是**路由**把它转成了追问。
+    # 把这个事实传下去，下游就不必再用词表猜「这算不算结论」。
     return {"final": _prose_doc(final), "final_text": final, "last_question": final,
+            "terminal": "clarify",
             "session_summary": line}
 def refuse(state):
     """用户要求凭经验编数时，直接拒答，并且不调任何工具。

@@ -38,6 +38,9 @@ from coverage3 import render_line as _coverage_line  # noqa: E402
 
 from app.graph.build import run  # noqa: E402
 from app.graph import cite_rule  # noqa: E402 —— 未溯源口径的唯一实现（D-90）
+# 出口状态轴（2026-12-14）。此前 `to_outcome` 在 eval 目录里 0 引用——
+# 27 条只审正文与行为，判定层（五态、kind_source）完全不在评测里。
+from app.autodiag import judge as outcome_judge  # noqa: E402
 from app.graph import llm as _llm  # noqa: E402
 from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 停止原因的取值只此一份，评测这里直接引用常量，不再手抄字符串。
@@ -1986,6 +1989,39 @@ def judge(traj, state):
     if not round_ok:
         _fail("round_cite_dead", "model", round_detail)
 
+    # ── 出口状态轴（2026-12-14）─────────────────────────────────────
+    # 为什么必须在这里接一层：`to_outcome` 此前在 eval 里 0 引用，
+    # 27 条用例只审 final_text 与行为——于是「有字、调过工具、但结论是弃权或反问」
+    # 这一类缺陷**结构上不可见**。不是用例不够狠，是评测这条管线没接出口。
+    #
+    # 这里只做两件事：
+    #   1) 把出口状态算出来落进报告（不判红，供趋势与归因）；
+    #   2) 用例显式写了 `expect_status` 时才判红——默认不判，避免把
+    #      "生产出口与题面期望"混成一件事。
+    # 失效条件：`to_outcome` 的入参契约变了（例如不再读 final_text），这里会全空。
+    elapsed = float(state.get("elapsed_s") or 0.0)
+    outcome_status, outcome_kind, outcome_usable = "", "", None
+    status_ok = True
+    status_expect = traj.get("expect_status")
+    try:
+        dout = outcome_judge.to_outcome(state, elapsed)
+        outcome_status = dout.status.value
+        outcome_kind = dout.kind_source
+        outcome_usable = dout.usable
+    except Exception as exc:  # noqa: BLE001
+        # 判据入口坏了不算模型错：owner=scorer → unscored，不进分母。
+        _fail("outcome_scorer", "scorer", f"出口判定失败：{type(exc).__name__}: {exc}")
+    if status_expect:
+        if not outcome_status:
+            status_ok = False
+            _fail("outcome_status", "scorer",
+                  f"拿不到出口状态，无法核对期望 {status_expect!r}")
+        elif outcome_status != status_expect:
+            status_ok = False
+            _fail("outcome_status", "model",
+                  f"出口状态 {outcome_status!r} ≠ 期望 {status_expect!r}"
+                  f"（kind_source={outcome_kind or '-'}）")
+
     # ── 三态判定（2026-12-01，DOC-102）────────────────────────────────
     # 一个布尔装不下两种完全不同的"没过"：
     #   pass     各项都过
@@ -2024,6 +2060,13 @@ def judge(traj, state):
         # 该反问时有没有反问。和 intent_ok 分开记：意图判对但懒得追问，
         # 和意图就判错，是两种不同的毛病。
         "ask_ok": ask_ok,
+        # 出口状态（生产判定层）这一轮落在哪一态、由谁判的、能不能当依据。
+        # 三个键分开：status 是结论，kind_source 是"这一问靠不靠猜"，
+        # usable 是下游真正会读的那个布尔。混成一个就又回到"分不清契约与猜测"。
+        "outcome_status": outcome_status,
+        "outcome_kind": outcome_kind,
+        "outcome_usable": outcome_usable,
+        "status_ok": status_ok,
         # 建单工具连不上时这里会填上错误原文，表示"幂等这项没验证"。
         # 空字符串 = 真的验证过（通过或没通过）。混在一起就分不出
         # "没去重"和"没连上"，而这两种要修的东西完全不同。

@@ -10,13 +10,19 @@
 这是真实工厂的常态（厂商按通用工况给值，厂内按现场条件改过），也是 L3 岔口的素材。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import sys
 
 import psycopg
 from ollama import embed
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN = admin(db="fde_rag")
 
 # 统一参数名（check_doc_conflict 按这个 key 精确匹配）
 P_LIGHT = "光源亮度设定"

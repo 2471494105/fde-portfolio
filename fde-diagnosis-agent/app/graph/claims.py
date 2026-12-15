@@ -18,6 +18,7 @@
 
 import ast
 import json
+import math
 import operator
 import re
 
@@ -703,6 +704,28 @@ def _parse_claims(text):
     return doc if kind == PARSE_OK else None
 
 
+def _finite(x):
+    """非有限值（NaN / ±Inf）一律当"取不到数"，返回 None。
+
+    为什么拦在取数这一层、而不是在 `_num_eq` 里补救（F-17）：
+
+    - `_num_tol(t)` 取的是"绝对下限与 |t| 乘相对比例里的较大者"。t=inf 时
+      容差本身也是 inf，于是 `abs(g - inf) <= inf` 恒成立——**任何一种数都会被判
+      成"对得上"**。这不是判等，是判等失效，补救不了，只能不让 inf 走到那里。
+    - t=nan 时 `abs(g - nan) <= lim` 恒为 False，于是抄对的数也被判"值不符"。
+      把数据的问题记成模型的错，比放过一个错更伤——它教模型别说真数。
+
+    两种都不是"相等/不相等"能表达的状态，所以出口只能是一个：None（没取到数）。
+    调用方对 None 的处理是既有的"未溯源/值不符"分支，不需要新三态。
+
+    `float("nan")` 和 `float("inf")` 都不抛异常，所以 `try/except ValueError`
+    这一层挡不住它们——必须显式 isfinite，这是这条修复的全部理由。
+    """
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return None
+    return float(x) if math.isfinite(x) else None
+
+
 def _as_num(x):
     """把 claim 里的数值写法变成 float：45、"45、"45%、"45.0%"、"1,234.5"。
 
@@ -714,14 +737,14 @@ def _as_num(x):
     if isinstance(x, bool):
         return None
     if isinstance(x, (int, float)):
-        return float(x)
+        return _finite(x)
     if not isinstance(x, str):
         return None
     s = x.strip().replace(",", "").replace("，", "")
     if s.endswith("%"):
         s = s[:-1].strip()
     try:
-        return float(s)
+        return _finite(float(s))
     except (TypeError, ValueError):
         return None
 
@@ -795,7 +818,7 @@ def _as_num_claim(v):
         if m:
             rest = (m.group(2) or "").strip()
             if not rest.startswith(("-", "/")):
-                return float(m.group(1))
+                return _finite(float(m.group(1)))
     return None
 
 
@@ -921,9 +944,14 @@ def _safe_arith(expr):
         raise ValueError("节点不在白名单")
 
     try:
-        return ev(node)
+        r = ev(node)
     except (ValueError, TypeError, ZeroDivisionError):
         return None
+    # 溢出成 inf（`1e999`）或自相矛盾成 nan（`inf-inf`）时按"无法求值"处理，
+    # 让它落到调用方既有的 `r is None` 分支去报"算式无法求值"。
+    # 不这么兜的话，inf 会被拿去和 claim 的数比容差，而容差在 t 有限时也是有限的，
+    # 于是 `abs(g - inf) <= lim` 恒 False——算式明明是对的，判成算错。
+    return r if r is not None and math.isfinite(r) else None
 
 
 def _derive_expr(c, text):

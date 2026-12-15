@@ -8,6 +8,12 @@ R4 未知参数 exit 2、--no-record 不写台账、正常跑写 1 行
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import subprocess
 import sys
@@ -17,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 SCRIPT = ROOT / "scripts" / "check_ref_integrity.py"
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 
 
 def run(args: list[str]) -> tuple[int, str]:

@@ -51,7 +51,7 @@
      "kind": "observer",
      "observer": {
       "expect": "red",
-      "consumer": "app/ds/issues.py#defect_fields",
+      "consumer": "app/ds/issues.py#defect_fields（客户问题单出口）",
       "why": "5 行脏值（rec_id 4/5/6/8/10）是 007_biz_seed.sql 逐字照抄 defect_records.csv 的，为 T6 同一事实走库与走 CSV 逐行对账而留。issues.py sort_no=20 把它报给质量工程师，所以这里红了才是产出。"
      }
     },
@@ -91,7 +91,7 @@
      "kind": "observer",
      "observer": {
       "expect": "red",
-      "consumer": "app/ds/issues.py#alarm_ack",
+      "consumer": "app/ds/issues.py#alarm_ack（客户问题单出口）",
       "why": "120 行里 40 行未闭环，是 007_biz_seed.sql 的 CASE WHEN i % 3 = 0 THEN NULL 逐行算出来的，不是脏也不是注入残留。issues.py sort_no=25 把它报给值班人。"
      }
     },
@@ -142,7 +142,7 @@
      "observer": {
       "expect": "red",
       "consumer": null,
-      "why": "三张源端业务表与消费面（11-18 至 12-01）零行重叠：工单 1 月、缺陷 4 月、告警 6 月，是分五批造样本留下的时间错位。它第一次把「这些表不属于同一个世界」变成可见事实，红就是它的产出。现有 9 个问题类目没有承接它的，consumer 记 null 是待办。"
+      "why": "三张源端业务表与消费面（11-18 至 12-01）零行重叠：工单 1 月、缺陷 4 月、告警 6 月，是分五批造样本留下的时间错位。它第一次把「这些表不属于同一个世界」变成可见事实，红就是它的产出。consumer 记 null 且不再有 due：2026-12-12 按 `eval/observer_expect.json` 的 registered 块降级为登记型（不判，复查 2027-03-31）——本仓库没有动作能让它变绿，它是已知事实，不是待办。"
      }
     }
    }

@@ -30,6 +30,12 @@
     python -X utf8 scripts/sync_facts_from_stg.py --apply    # 写库
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import json
 import os
@@ -45,7 +51,7 @@ from app.ds.facts import plan_facts, plan_issues, rows_to_facts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DSN = os.environ.get(
-    "FDE_RAG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
+    "FDE_RAG_DSN", admin(db="fde_rag")
 )
 TENANT = os.environ.get("FDE_FACT_TENANT", "client_a")
 SRC_TAG = "md_device"

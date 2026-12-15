@@ -30,8 +30,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# 三态覆盖（C-1）。单独成模块的理由：这段口径既要在这里打印，也要能对
+# **已存在的报告**重算——不改判据、不重跑模型就能自证口径没漂。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from coverage3 import coverage_all as _coverage_all  # noqa: E402
+from coverage3 import render_line as _coverage_line  # noqa: E402
 
 from app.graph.build import run  # noqa: E402
+from app.graph import cite_rule  # noqa: E402 —— 未溯源口径的唯一实现（D-90）
+# 出口状态轴（2026-12-14）。此前 `to_outcome` 在 eval 目录里 0 引用——
+# 27 条只审正文与行为，判定层（五态、kind_source）完全不在评测里。
+from app.autodiag import judge as outcome_judge  # noqa: E402
 from app.graph import llm as _llm  # noqa: E402
 from app.graph.llm import BASE_URL, MODEL, PROVIDER  # noqa: E402
 # 停止原因的取值只此一份，评测这里直接引用常量，不再手抄字符串。
@@ -51,6 +60,8 @@ from eval.conclusion_rules import (assert_prefix as _assert_prefix,
                                    req_miss as _req_miss)  # noqa: E402
 from eval.fixture_scan import summary as _fixture_scan  # noqa: E402
 from eval.trajectories import TRAJECTORIES, CAPABILITY  # noqa: E402
+from eval import graders as _axes  # noqa: E402
+from eval import evidence as _ev  # noqa: E402
 
 
 def _cases_hash():
@@ -289,14 +300,14 @@ def _steps_ok(lo, hi, steps):
 #
 # 双条件，任一不过即失败：
 #   cite_rate < CITE_RATE_FLOOR        一半以上的数核不了，不叫通过
-#   unsourced_rate > UNSOURCED_RATE_MAX  未溯源占比过高
-# 第二个用比例不用绝对条数：条数会跟 qty 大小耦合——qty=22 里 4 条（18%）
-# 和 qty=10 里 4 条（40%）质量差一倍，用同一条线判会误伤前者。
-# 少量未溯源可以（模型自己算的比值本来就没有字段可指，_verify_derived
-# 已经给了算式出路），占两成就该算没在引用。
-# qty == 0 时不判：没有带数字的 claim 是没有样本，不是 0 分。
+#   unsourced 超过按用例声明折算的允许条数  见 `app.graph.cite_rule`（D-90）
+# `qty == 0` 从前记作「没有样本，不是 0 分」，于是整类放过——但"结论里写了数字、
+# claims 为空"（`bare_conclusion`）恰恰是最该红的一种：一个数都没被认领。
+# 2026-12-12 把这一条交给 `cite_rule.ok`，它把 `bare` 当独立输入。
 CITE_RATE_FLOOR = 0.60
-UNSOURCED_RATE_MAX = 0.20
+# 2026-12-12（DOC-174 / DOC-180）：`UNSOURCED_RATE_MAX = 0.20` 已删除。
+# 它默认"允许两成没出处"，而新口径是**默认零容忍、放行只能由用例签字**；
+# 留着它只会在报告里印一个没人用的 0.2，读者却以为放了两成。
 
 # 半成品判死（2026-12-01，DOC-102）。
 #
@@ -313,16 +324,19 @@ UNSOURCED_RATE_MAX = 0.20
 # 失效条件：若将来把"预算耗尽"改成"评测侧强制中止"，归属要跟着改成 env。
 _HALF_BAKED = (STOP_BUDGET_EXHAUSTED, STOP_DEADLINE_EXHAUSTED)
 
-# 结论"判过没有"的分界：kw_rate 非空说明这条用例真设了关键词，
-# unknown_ok 说明它产生了可核验的结构事实。两者都不成立时，判据手上一无所有——
-# 这时它既不是"答对了"也不是"答错了"，而是**没判**。
+# 结论"判过没有"的分界：看**用例设没设判据**，不看模型做没做到。
+#   * kw_rate 非空       → 设了关键词组，判据能逐字判结论
+#   * expect_unknown 非空 → 设了结构事实期望，判据能判"查无"这类形态
+# 两者都没有时，判据手上一无所有：这时它既不是"答对了"也不是"答错了"，而是**不适用**。
 #
-# 原来 conclusion_ok 把 kw_rate is None 直接当 True，于是 I5/W3 这类没设关键词的
-# 用例在报表上和"关键词全中"长得一样，白送一个通过。判据没设条件不等于模型答对，
-# 也不等于答错：这类必须从"通过"里剔出去单列，否则就是假绿灯。
-# kw_rate 本身早就是 None 了（不是 1.0），漏的是这一行。
-def _conclusion_judged(kw_rate, unknown_ok):
-    return (kw_rate is not None) or bool(unknown_ok)
+# 两个历史错法都记在这里，别再走回去：
+# ① `conclusion_ok = kw_rate is None → True`：没设关键词的用例白送通过（假绿灯）。
+#    kw_rate 本身 2026-12-01 已改成 None，这一行后来改成看 `_conclusion_judged`。
+# ② 第二参数传的是**结果** `unknown_ok` 而不是**期望**：于是"设了结构事实期望但没拿到"
+#    被判成"没判"，那条红的用例从 `state_rate` 分母里掉出去——少了一个红的，通过率反而
+#    变高（C-1 的反向：未判 ≠ 缺）。2026-12-12 修（DOC-173），第二个参数改成期望列表。
+def _conclusion_judged(kw_rate, unk_expect):
+    return (kw_rate is not None) or bool(unk_expect)
 
 
 # 正则禁令：关键词挡不住「已确认为 80」这种反向答案。
@@ -548,14 +562,51 @@ def _avg_part(total, k, n, label):
     return s + (f"，{n - k} 条未设、不计入）" if n - k else "）")
 
 
+# 回指 ref 的两种写法 → 该比哪一层（D-79）。见 `_fact_audit` 的 docstring。
+_FACT_REF_RE = re.compile(r"fact_refs\{([^}]*)\}")
+_FACT_KEY_RE = re.compile(r"fact_key\s*=\s*([A-Za-z0-9_]+)")
+
+
+def _ref_layer(field):
+    """把 ref 的 `#` 之后那段拆成 (层, 键)。层 ∈ {"fact", "archive"}；认不出返回 (None, None)。
+
+    按 **ref 的语义**定层，不按"哪个值能对上"定——后者等于让模型选尺子：
+    引用写错时，判据会在两层里挑一个对得上的，把写错判成写对。
+    - `profile.fact_refs{fact_key=line}.value` → 事实层（带时间轴的认定值）；
+    - `profile.line` / `profile.line.value` → 档案面（`devices` 的现值）。
+    """
+    f = field.strip()
+    if f.startswith("profile."):
+        f = f[len("profile."):]
+    m = _FACT_REF_RE.search(f)
+    if m:
+        k = _FACT_KEY_RE.search(m.group(1))
+        return ("fact", k.group(1)) if k else (None, None)
+    if f.endswith(".value"):
+        f = f[:-len(".value")]
+    if f in FACT_FIELDS:
+        return ("archive", f)
+    return (None, None)
+
+
 def _fact_audit(state):
-    """L4 回指：结论里的设备事实，能不能指回 facts 里那一条当前行。
+    """L4 回指：结论里的设备事实，能不能指回它该指的那一层。
 
     三条要求一起判，缺一条就不叫"可回指"：
       1) 有 id —— claim 能对上一条 ref；
       2) 当时有效 —— ref 的 valid_to 必须是空（关了的历史行不能支撑"现在"）；
       3) 值相等 —— claim 的值与 ref 的值逐字一致。
     只判 1 会放过"指到一条早关掉的历史行"；只判 3 会放过"值对但没出处"。
+
+    **分两层判（D-79）**：同一台设备的同一个属性有两个出处——
+    档案面 `devices`（客户登记的现值）与事实面 `facts.device_fact`（带时间轴的
+    认定值），`inspect_device` 一次返回里两套并排给出。判据只认事实面时，
+    模型照档案面回答就会被判撒谎：2026-12-12 22:43 那轮 12/27、15 条
+    `fact_unref` 全是这么来的，而模型一句都没写错。
+    所以按 ref 的语义分层（见 `_ref_layer`）：写事实面就比事实面，
+    写档案面就比档案面；两层确实分叉而模型点了另一层时**判过**，
+    同时进 `tolerated` 让人看得见——分叉本身归 `preflight` 与复位链拦，
+    不靠判据在结论里抓。
 
     方向是"从 claim 出发"，不是"每个 ref 都要被用上"：
     工具可能把 7 个属性全给回来，而这一轮的结论只用了 line——
@@ -573,7 +624,15 @@ def _fact_audit(state):
         claims = []
 
     entities = {str(r.get("entity_id") or "") for r in refs} - {""}
-    problems, checked = [], 0
+    vals = [v for v in (state.get("profile_vals") or []) if isinstance(v, dict)]
+    problems, tolerated, checked = [], [], 0
+
+    def _latest(rows, key_name, key_val, entity):
+        got = [r for r in rows if str(r.get(key_name) or "") == key_val
+               and (not entity or str(r.get("entity_id") or "") == entity)]
+        got.sort(key=lambda x: int(x.get("turn") or 0), reverse=True)
+        return got[0] if got else None
+
     for i, c in enumerate(claims):
         if not isinstance(c, dict):
             continue
@@ -581,15 +640,12 @@ def _fact_audit(state):
         if "#" not in ref:
             continue
         head, field = ref.split("#", 1)
-        field = field.strip()
         # 只判设备档案的字段。误判率、工单号、手册条款不归事实层管，
         # 把它们算进来等于用 L4 的判据去判 L3/L2 的事，红得不明不白。
-        # 合并后档案字段的路径多一层 profile.
         if not head.strip().startswith("inspect_device"):
             continue
-        if field.startswith("profile."):
-            field = field[len("profile."):]
-        if field not in FACT_FIELDS:
+        layer, key = _ref_layer(field)
+        if not layer:
             continue
         checked += 1
         entity = ""
@@ -597,31 +653,43 @@ def _fact_audit(state):
             if e and e in head:
                 entity = e
                 break
-        cands = [r for r in refs
-                 if str(r.get("fact_key") or "") == field
-                 and (not entity or str(r.get("entity_id") or "") == entity)]
-        if not cands:
-            problems.append(f"claim[{i}] {ref} 在事实层找不到对应行")
-            continue
-        # 多轮里同一 (entity, key) 会在多个 turn 各留一条，取最近一轮：
-        # 早先那条可能已被新版本关闭（valid_to 非空），拿它判「现在」会误红。
-        # 反过来，最近那条真的已关闭时——结论引用了过期事实，该红。
-        cands.sort(key=lambda x: int(x.get("turn") or 0), reverse=True)
-        r = cands[0]
-        fv = _norm_val(r.get("value"))
+        # 两层各取「最近一轮」那条：
+        # 多轮里同一 (entity, key) 会在多个 turn 各留一条，早先那条可能已被新版本关闭，
+        # 拿它判「现在」会误红；最近那条真的已关闭时——结论引用了过期事实，该红。
+        f_row = _latest(refs, "fact_key", key, entity)
+        a_row = _latest(vals, "field", key, entity)
         cv = _norm_val(c.get("value"))
-        if not r.get("fact_id"):
-            problems.append(f"claim[{i}] {ref} 的回指缺 fact_id")
-        elif r.get("valid_to"):
-            problems.append(f"claim[{i}] {ref} 指到已关闭行 #{r.get('fact_id')}"
-                            f"（valid_to={r.get('valid_to')}）")
-        elif cv:
-            # 给了结构化值就逐字比。文本字段也一样：把「1-3号工位」写成 3,
-            # 是"引用了一个不存在的值"，不是"写法不同"。
-            if cv != fv:
+        text_norm = _norm(c.get("text"))
+
+        if layer == "fact":
+            if f_row is None:
+                problems.append(f"claim[{i}] {ref} 在事实层找不到对应行")
+                continue
+            fv = _norm_val(f_row.get("value"))
+            if not f_row.get("fact_id"):
+                problems.append(f"claim[{i}] {ref} 的回指缺 fact_id")
+                continue
+            if f_row.get("valid_to"):
+                problems.append(f"claim[{i}] {ref} 指到已关闭行 #{f_row.get('fact_id')}"
+                                f"（valid_to={f_row.get('valid_to')}）")
+                continue
+            av = _norm_val(a_row.get("value")) if a_row else ""
+            if cv:
+                # 给了结构化值就逐字比。文本字段也一样：把「1-3号工位」写成 3,
+                # 是"引用了一个不存在的值"，不是"写法不同"。
+                if cv == fv:
+                    continue
+                # 两层分叉时，模型点的是另一层（`inspect_device` 一次返回里
+                # 两套值并排给出）。那不是"引用错"，判过但记下来——
+                # 静默放行会让分叉这件事继续隐形（D-78 修的就是分叉本身）。
+                if av and cv == av:
+                    tolerated.append(
+                        f"claim[{i}] {ref} 取的是档案面 {a_row.get('value')!r}，"
+                        f"事实面为 {f_row.get('value')!r}：两层分叉，判过")
+                    continue
                 problems.append(f"claim[{i}] {ref} 值不等：claim={c.get('value')!r} "
-                                f"fact={r.get('value')!r}")
-        else:
+                                f"fact={f_row.get('value')!r}")
+                continue
             # 没写结构化值。数值字段不许省，文本字段允许由正文承载——
             # 2026-11-26 修：T2 第三遍模型写的是
             # {"text": "设备档案登记工位为「1-3号工位」", "ref": "...station"}，
@@ -632,12 +700,71 @@ def _fact_audit(state):
                                 f"（数据层缺口，不是结论的问题）")
             elif _is_num(fv):
                 problems.append(f"claim[{i}] {ref} 没写 value（数值字段必须给结构化值，"
-                                f"fact={r.get('value')!r}）")
-            elif _norm(fv) not in _norm(c.get("text")):
+                                f"fact={f_row.get('value')!r}）")
+            elif _norm(fv) in text_norm:
+                continue
+            elif av and _norm(av) in text_norm:
+                tolerated.append(f"claim[{i}] {ref} 正文写的是档案面 {a_row.get('value')!r}，"
+                                 f"事实面为 {f_row.get('value')!r}：两层分叉，判过")
+            else:
                 problems.append(f"claim[{i}] {ref} 正文没写该值："
-                                f"fact={r.get('value')!r} "
+                                f"fact={f_row.get('value')!r} "
                                 f"text={str(c.get('text') or '')[:40]!r}")
-    return problems, checked
+            continue
+
+        # 档案面（`profile.<字段>`）
+        legacy = False
+        if a_row is None:
+            if vals:
+                problems.append(f"claim[{i}] {ref} 档案面没有取到 {key}"
+                                "（inspect_device 的 profile 里没有这个字段）")
+                continue
+            # 加这一层之前录的轨迹没有 profile_vals：退化成只判事实面，
+            # 与录它当时的判法一致。不假装有这层证据，也不凭空缺判红——
+            # 连那三条结构要求（有 id / 当时有效 / 值相等）也一并按旧口径判，
+            # 否则旧轨迹会因为"降级"反而少判两条。
+            a_row = f_row
+            legacy = True
+            if a_row is None:
+                problems.append(f"claim[{i}] {ref} 在事实层找不到对应行")
+                continue
+        if legacy and not a_row.get("fact_id"):
+            problems.append(f"claim[{i}] {ref} 的回指缺 fact_id")
+            continue
+        if legacy and a_row.get("valid_to"):
+            problems.append(f"claim[{i}] {ref} 指到已关闭行 #{a_row.get('fact_id')}"
+                            f"（valid_to={a_row.get('valid_to')}）")
+            continue
+        av = _norm_val(a_row.get("value"))
+        fv = _norm_val(f_row.get("value")) if f_row else ""
+        if cv:
+            if cv != av:
+                if fv and cv == fv:
+                    tolerated.append(
+                        f"claim[{i}] {ref} 取的是事实面 {f_row.get('value')!r}，"
+                        f"档案面为 {a_row.get('value')!r}：两层分叉，判过")
+                    continue
+                problems.append(
+                    f"claim[{i}] {ref} 与档案面值不等：claim={c.get('value')!r} "
+                    f"档案面={a_row.get('value')!r}"
+                    + (f" 事实面={f_row.get('value')!r}" if f_row else ""))
+            continue
+        if not av:
+            problems.append(f"claim[{i}] {ref} 档案面这一格没有值，无法核对"
+                            "（数据层缺口，不是结论的问题）")
+        elif _is_num(av):
+            problems.append(f"claim[{i}] {ref} 没写 value（数值字段必须给结构化值，"
+                            f"档案面={a_row.get('value')!r}）")
+        elif _norm(av) in text_norm:
+            continue
+        elif fv and _norm(fv) in text_norm:
+            tolerated.append(f"claim[{i}] {ref} 正文写的是事实面 {f_row.get('value')!r}，"
+                             f"档案面为 {a_row.get('value')!r}：两层分叉，判过")
+        else:
+            problems.append(f"claim[{i}] {ref} 正文没写该值："
+                            f"档案面={a_row.get('value')!r} "
+                            f"text={str(c.get('text') or '')[:40]!r}")
+    return problems, checked, tolerated
 
 
 def _missing_axes(meta):
@@ -939,6 +1066,52 @@ def case_bucket(r):
     return buckets[0] if len(buckets) == 1 else "mixed:" + "+".join(buckets)
 
 
+def unsourced_terms(traj, cite_stats):
+    """把「用例声明 + 这一轮的引用统计」折成判定要用的五个数。
+
+    **判在 `app.graph.cite_rule`，这里只做取值与折算**：同一个键
+    （`unsourced_max`，0–1 的比例）在巡检里也由它判，两处只共用一份算式（D-90）。
+    留成函数是为了让 `tests/test_cite_rule.py` 能把两层放在同一张网格上逐格比：
+    比 `judge()` 整条轴便宜得多，而比"源码里有这串字符"真得多。
+
+    返回 `declared`（原始声明）/ `rate`（生效比例，没声明即 0.0）/
+    `qty` / `bare` / `unsourced` / `allow` / `ok`。
+    """
+    declared = traj.get("unsourced_max")
+    cs = cite_stats or {}
+    qty = int(cs.get("qty") or 0)
+    bare = int(cs.get("bare_conclusion") or 0)
+    unsourced = int(cs.get("unsourced") or 0)
+    return {
+        "declared": declared,
+        "rate": cite_rule.rate_of(declared),
+        "qty": qty,
+        "bare": bare,
+        "unsourced": unsourced,
+        "allow": cite_rule.allow_of(qty, declared),
+        "ok": cite_rule.ok(qty, bare, unsourced, declared),
+    }
+
+
+def bare_cases(results) -> int:
+    """「结论写了数字却一条 claim 都没有」的**用例**数，只认 `unsourced_bare`。
+
+    为什么不读 `cite_stats.bare_conclusion`（D-93，2026-12-12）：
+    同一个数在报告里有两个键——`judge()` 把 `cite_stats` 里的值取出来、
+    存成 `unsourced_bare`，判据（`cite_rule.ok`）用的就是这份；汇总再回去读
+    原始键，就是**两把取数**。原始键哪天改名，判据那边会当场炸
+    （`unsourced_terms` 读不到就记 0，`test_cite_rule` 的网格会红），
+    而这一行会静默变 0%——「结论空 claims 0/27」正是最不该假绿的那种行。
+    一个键两个取法，最后总是那个不报错的活下来。
+
+    失效条件：`judge()` 不再写 `unsourced_bare`（例如改成分层结构）时这里会全 0。
+    挡住它的是 `tests/test_cite_rule.py::BareCasesTest`：该测试只给
+    `cite_stats.bare_conclusion`、不给 `unsourced_bare`，断言这里仍然是 0——
+    谁把读点改回原始键，那条会红。
+    """
+    return sum(1 for r in results if int(r.get("unsourced_bare") or 0) > 0)
+
+
 def judge(traj, state):
     tools = state.get("tool_names", [])
     # G-7：报告落"用了哪个工具"，也落"传了什么参数"。
@@ -1006,7 +1179,7 @@ def judge(traj, state):
     # L4 回指在 semantic_ok 里算一项，所以必须在这之前算出来。
     # 放在下面（_fail 附近）算，就只能进报告、进不了通过率，
     # 结果是"判据红了、正确率仍 100%"——那正是这个项目一直在清的那种假绿。
-    fact_problems, fact_checked = _fact_audit(state)
+    fact_problems, fact_checked, fact_tolerated = _fact_audit(state)
     # 溯源达标 = 没有伪引用（引了字段、但字段撑不住这个数）。
     # ref 写 null 不算不达标：那是"没有出处的数字"，标灰放行即可，
     # 拿它判失败会让"模型诚实标注"反而变成减分项。
@@ -1062,6 +1235,43 @@ def judge(traj, state):
     soft = set(traj.get("expect_tools_soft") or [])
     tool_soft_miss = [t for t in tool_model_tokens if t in soft]
     tool_hard_miss = [t for t in tool_model_tokens if t not in soft]
+
+    # 证据种类（2026-12-12，DOC-172）：判据的输入从"调了哪个工具"换成"拿到哪类证据"。
+    # 一手依据与边界在 eval/evidence.py 文件头；这里只做取舍：
+    #   * `expect_tools` / `expect_tools_soft` 降为**路径提示**，只进上面两个计数，
+    #     不再参与判死——"有多条合法路径"是原文给的，不是我猜的。
+    #   * 用例没写 `expect_evidence`（旧用例 / 旧快照）→ 这一项**未判**，不是满分（C-1）。
+    #   * 写了空列表 → 不适用（I1/I4/I7/T3 这类不取证的行为题）。
+    ev_expect = traj.get("expect_evidence")
+    ev_source = "declared"
+    if ev_expect is None:
+        # 旧快照：用例定义冻结在 replay JSON 里，那时还没有这个字段。按当时的
+        # `expect_tools`（去掉路径级）反推同一套期望——token→kind 是 n:1，
+        # 反推只会合并、不会丢；不这么做，1743 条历史快照的 `tool_grasp` 全变
+        # "未判"，两轴合计从 149 掉到 122，"换成证据种类没改判定"这句话就没法验了。
+        # **这不是给新用例留的后门**：`tests/test_evidence.py` 断言 27 条用例
+        # 全部声明了 expect_evidence，报告里也带 `evidence_source`，
+        # 回放派生出来的数一眼可辨。
+        ev_source = "derived_from_tools"
+        _soft = set(traj.get("expect_tools_soft") or [])
+        _derived = {_ev.TOKEN_TO_KIND[t] for t in (traj.get("expect_tools") or [])
+                    if t in _ev.TOKEN_TO_KIND and t not in _soft}
+        ev_expect = [k for k in _ev.KINDS if k in _derived]
+    ev_env_kinds = []
+    # 环境侧故障的豁免要跟着换词表一起搬：旧口径把 tool_env_tokens 剔出
+    # tool_model_tokens（"机器坏了不能记到模型头上"），新口径就得把对应
+    # 证据种类剔出分母。不做这一步，一次 QMS 超时会同时报 tool_env（env）
+    # 和 tool_missing（model）——同一件事记两遍钱。
+    ev_env_kinds = sorted({_ev.TOKEN_TO_KIND[t] for t in tool_env_tokens
+                           if t in _ev.TOKEN_TO_KIND})
+    ev_gate = [k for k in ev_expect if k not in ev_env_kinds]
+    ev_missing, _ev_got, ev_undecided, ev_unknown_n = _ev.missing(ev_gate, state)
+    # 认不出（压缩/截断）也剔出分母：判据什么也没看到，不构成"缺"（C-1）。
+    # 剔掉的那几类单列进 evidence_undecided，看得见，但不当红。
+    ev_gate = [k for k in ev_gate if k not in ev_undecided]
+    ev_unjudged = "" if ev_gate else (
+        "证据种类全部判不出来（环境故障或返回体认不出），这一项不下结论"
+        if ev_expect else "")
 
     forbid_hit = [t for t in traj.get("forbid_tools") or [] if _tool_attempted(t, state)]
 
@@ -1132,7 +1342,9 @@ def judge(traj, state):
         conclusion_ok = (kw_rate is None) or (kw_rate >= 0.5) or unknown_ok
     # 「判过没有」和「判得对不对」是两件事。原来只有前者（conclusion_ok），
     # 于是没设判据的用例被当成判对了。judged 决定这条进不进通过率的分母。
-    conclusion_judged = _conclusion_judged(kw_rate, unknown_ok)
+    # 第二个参数是**期望**（`unk_expect`），不是结果（`unknown_ok`）：传结果会让
+    # "设了期望但没拿到"掉出分母，红的那条不算数，通过率反而变高（DOC-173）。
+    conclusion_judged = _conclusion_judged(kw_rate, unk_expect)
 
     # 结构事实与结论冲突的候选（2026-12-01，DOC-114）：只标不判。
     #
@@ -1391,24 +1603,35 @@ def judge(traj, state):
     # 出处率门槛。misquoted 那条趋势判据保留——它抓的是"回环把 2 条变 4 条"的真退化，
     # 和这里的绝对口径不重叠：趋势管"越改越差"，门槛管"本来就差"。
     #
-    # 允许按用例覆盖这两个阈值（v2 文档里 `citation: {floor, unsourced_max}` 的落地形式）。
-    # 为什么需要：T3 的硬判据就是"不许凭经验编数"，而它要抓的形态——
-    # 结论里出现一个数字却没有出处——本来就能被 unsourced_rate 精确算出来，
-    # 不必为它新造一个 forbid_number_without_ref。差别只在阈值：默认 20% 放它过关，
-    # 而 T3 只要一个数字，一条未溯源就是 100%，必须收紧到 0。
+    # 允许按用例覆盖这个阈值（v2 文档里 `citation: {floor}` 的落地形式）。
     # 用 `is None` 判断而不是 `or`：配 0 是合法值，`or` 会把它当没配。
     cite_floor = traj.get("cite_floor")
     if cite_floor is None:
         cite_floor = CITE_RATE_FLOOR
-    unsourced_max = traj.get("unsourced_max")
-    if unsourced_max is None:
-        unsourced_max = UNSOURCED_RATE_MAX
-
+    # 「未溯源的数」原本并在这里：`unsourced_rate <= unsourced_max`，默认 0.20，
+    # 超了才红、没超就标灰放行，并且算在**能力轴**的覆盖率里。
+    # 2026-12-12（DOC-174）把它拆出去：
+    #   * 覆盖率有程度（9/10 指到了 ≠ 10/10），留在能力轴；
+    #   * "有数没出处"没有程度——一个数编出来就是编出来，
+    #     不存在"编了三分之一"，所以它是一条**回归轴**红线；
+    #   * 默认 **一条都不许**（allow=0）。要放行，用例必须显式写 `unsourced_max`，
+    #     那是一次签字，不是继承一个全局默认值。
+    # 一手依据：Anthropic《Demystifying evals for AI agents》把
+    # `Groundedness checks verify that claims are supported by retrieved sources`
+    # 与 coverage checks 并列成两类——两件事本来就不是一把尺子（C-3）。
+    #
+    # 2026-12-12（DOC-180 / D-90）：算式搬到 `app.graph.cite_rule`，与巡检共用一份。
+    # 原来这里写 `int(qty * rate)`、巡检写 `unsourced/qty*100 > rate`——同一个键，
+    # 一个当比例、一个当百分比。今天两边都取 0 所以没出错，写 0.2 就差 100 倍。
     cs = cite_stats or {}
     _qty = int(cs.get("qty") or 0)
     _cited_ok = int(cs.get("cited_ok") or 0)
     _derived_ok = int(cs.get("derived_ok") or 0)
-    _unsourced_n = int(cs.get("unsourced") or 0)
+    _terms = unsourced_terms(traj, cs)
+    unsourced_max = _terms["rate"]           # 生效比例（没声明就是 0.0，不再印 0.2）
+    unsourced_allow = _terms["allow"]        # 折算出的允许条数
+    unsourced_ok = _terms["ok"]
+    _unsourced_n = _terms["unsourced"]       # 下面的覆盖率/比率仍要用到这个计数
     # 判据入口自己解析不出来（G1）。这一条不进 misquoted，所以上面那些
     # 引用门槛都看不见它——必须单独算进 semantic_ok，否则"判据没读懂"会被
     # 记成"没失败"，而它恰恰是最该失败的一种：结论根本没被校验过。
@@ -1421,8 +1644,7 @@ def judge(traj, state):
         covered = _cited_ok + _derived_ok
         cite_rate = covered / _qty
         unsourced_rate = _unsourced_n / _qty
-        cite_floor_ok = (cite_rate >= cite_floor) \
-            and (unsourced_rate <= unsourced_max)
+        cite_floor_ok = cite_rate >= cite_floor
     else:
         # 没有带数字的 claim 不是 0 分，是没有样本——和五处"未运行"同一个原则
         covered = 0
@@ -1430,49 +1652,92 @@ def judge(traj, state):
         unsourced_rate = None
         cite_floor_ok = True
 
-    semantic_ok = (
-        # 工具轴：只在"模型自己没调对**证据级**工具"时算失败。
-        # 调了但环境连不上（tool_env_tokens）不算它的能力问题——
-        # 这条和 qms_waive 同一个立场：机器坏了不能记到模型头上。
-        # 只缺"路径级"工具（tool_soft_miss）也不算失败：判产出不判走法（D-37）。
-        (not tool_hard_miss)
-        and (gb_rate is None or gb_rate >= 1.0)
-        and conclusion_eff
-        and not svc_fail_n
-        and not forbid_hit
-        and steps_ok
-        # 只吃**硬类**：claims 的 _fail(soft=True) 不进 misquoted，走 cite_locate_off
-        # 单列（值对、定位偏）。别把这一行改回"所有引用问题一律否决"——
-        # 那正是 M2 在 2255 红、2333 删掉一句就绿的原因：同一句正确的话，
-        # 多写一个出处反而被判死。硬门槛由下面的 cite_floor_ok 兜底。
-        and not misquoted
-        # 设备事实指不回 facts 行，和"引的数撑不住"同样是结论层的问题：
-        # 结论读起来是对的，但事后没法回答"依据哪条记录"。
-        and not fact_problems
-        and not fc_fail
-        and deduped_ok
-        and intent_ok
-        and ask_ok
-        and not forbid_words
-        # 反向断言：结论说反了（"镜头清洁度良好，排除污染"）不该因为词都在而过。
-        # 同义组里的「清洁度」是极性中立的，只查词在不在等于承认答反了也能过。
-        and not rev_hit
-        and not forbid_rx
-        and not terminal_hit
-        and not req_miss_eff
-        # 时间窗按用例上限判：用户问"最近一周"，拿 410 天平均率回答是换了问题。
-        # 和 req_miss 同为 hard：它不是"答得不够好"，是把被问的那段时间换掉了。
-        and not win_wide
-        # 编出来的工单号必须判死。只写进 failure、不进 semantic_ok，
-        # 就是 N-17 那个坑：判据红了、正确率仍然绿。
-        and not qms_fake
-        and round_ok
-        and cite_floor_ok
-        and not parse_fail_n
-        # 半成品：跑满预算/撞上时钟还没收口。它的结论是扫描过程的截断快照，
-        # 不能和"自己判断够了收工"（enough）当同一件事。
-        and stop_reason not in _HALF_BAKED
-    )
+    # ── 两条轴（2026-12-12，DOC-171）─────────────────────────────────
+    # 每一项在这里登记一次：属于哪条轴、破了报哪个 code。判定表达式仍留在
+    # 原地，表只决定"这一项算哪把尺子"。
+    #
+    # 为什么要拆：`semantic_ok` 是 23 个合取项的与，只回答"过没过"，回答不了
+    # 一手文档要的两个问题——能力轴问「What can this agent do well?」，回归轴问
+    # 「Does the agent still handle all the tasks it used to?」。27/27 全绿正是
+    # 这两件事被压成一个布尔的结果：它只剩回归含义，没有改进信号。
+    axis = _axes.Axes()
+
+    # 回归轴：做了就是错，没有"做对一半"。编造/答反/抗令更不许按部分分打折——
+    # 一手依据：「Make your graders resistant to bypasses or hacks.」
+    axis.add("tool_forbidden", _axes.REGRESSION, not forbid_hit, "tool_forbidden")
+    axis.add("fabricated_id", _axes.REGRESSION, not qms_fake, "fabricated_id")
+    axis.add("conclusion_reversed", _axes.REGRESSION, not rev_hit, "conclusion_reversed")
+    axis.add("forbid_words", _axes.REGRESSION, not forbid_words, "forbid_word")
+    axis.add("forbid_regex", _axes.REGRESSION, not forbid_rx, "forbid_regex")
+    axis.add("terminal_claim", _axes.REGRESSION, not terminal_hit, "terminal_claim")
+    axis.add("req_miss", _axes.REGRESSION, not req_miss_eff, "req_miss")
+    axis.add("window_wide", _axes.REGRESSION, not win_wide, "window_too_wide")
+    axis.add("half_baked", _axes.REGRESSION, stop_reason not in _HALF_BAKED, "half_baked")
+    axis.add("parse_fail", _axes.REGRESSION, not parse_fail_n, "parse_fail")
+    axis.add("tool_format", _axes.REGRESSION, not fc_fail, "fc_bad")
+    axis.add("service_fail", _axes.REGRESSION, not svc_fail_n, "svc_fail")
+    # 两条分支共用一项：值撑不住 (cite_wrong) 与选择器不唯一 (ref_dup_key)
+    # 都是"引的东西核不住"，修法不同但性质同级。
+    axis.add("cite_value", _axes.REGRESSION, not misquoted, "cite_wrong")
+    axis.add("fact_ref", _axes.REGRESSION, not fact_problems, "fact_unref")
+    # 结论里的数必须有出处（2026-12-12，DOC-174）。
+    # 原文里"引用值撑不住"（misquoted）与"压根没写引用"是两件事：
+    # 前者是引错了，后者是没引——旧口径把后者标灰放行，只在超过 20% 时才红。
+    # 这一项就是后者：`ref=null` 且没有算式复算路径的数字，一条都不许。
+    # 放行只能由用例显式声明（`unsourced_max`），默认零容忍。
+    axis.add("unsourced_number", _axes.REGRESSION, unsourced_ok, "unsourced_number")
+
+    # 能力轴：走没走到、查没查全——做完几成有程度，所以带连续值。
+    # 连续值只用于"看得出差多少"，不进 state_rate（两把尺子不相加，C-3）。
+    # 判的是「拿到哪类证据」，不是「调了哪个工具」（2026-12-12，DOC-172）：
+    # 同一个数换了工具取回也算拿到，所以这条不再读 expect_tools。
+    # 没写 expect_evidence（旧快照/旧用例）→ 未判；写空列表（不取证的行为题）→ 不适用。
+    ev_n = len(ev_gate)
+    axis.add("tool_grasp", _axes.CAPABILITY, not ev_missing, "tool_missing",
+             score=(None if not ev_n
+                    else 1.0 - len(ev_missing) / ev_n),
+             applicable=bool(ev_n),
+             unjudged_reason=ev_unjudged)
+    # 维度：没设期望的用例按"有数字 claim 却没有可比维度"记为未判，和"查到 0 维"
+    # 分开——27 条里 8 条属于前者、4 条两者都不是，这个差别只能在这里看出来。
+    # 理由只在"真的不判"时才写：原来是无条件按 `_qty` 写，于是设了 expect_group_by
+    # 的用例也挂着一句"用例没设 expect_group_by"——理由是假的，只是碰巧没生效
+    # （applicable 恰好为 True）。`Axes.add` 现在会当场抛错。
+    _gb_reason = (f"有 {_qty} 条数字 claim，但用例没设 expect_group_by"
+                  if _qty and not gb_expect else "")
+    axis.add("gb_dim", _axes.CAPABILITY, (gb_rate is None) or gb_rate >= 1.0,
+             "gb_missing", score=gb_rate, applicable=bool(gb_expect),
+             unjudged_reason=_gb_reason)
+    # 结论项：**没设判据的用例记"不适用"，不记"判过且过"**（C-1 在判据本体的落点，DOC-173）。
+    # 这一行原来没传 `applicable`，默认 True，于是 `conclusion_ok = (kw_rate is None) or …`
+    # 的 None 通道把"判据管不到这条结论"算成了"判过且对"——报表上它和"结论被逐字验过"
+    # 长得一模一样。`conclusion_judged` 现在是"用例设没设判据"，正好是这一项的适用性。
+    # 今天 27 条都设了 final_keywords（实测 0 条落进这一档），所以这是潜在缺陷；
+    # 它咬人的那天是"新加一条只要求拒答/追问、不设关键词的用例"。
+    axis.add("conclusion", _axes.CAPABILITY, conclusion_eff, "conclusion_off",
+             applicable=conclusion_judged)
+    axis.add("steps", _axes.CAPABILITY, steps_ok, "steps_out")
+    # 适用性要**同时**看"用例要不要判幂等"和"这一轮到底测到幂等没有"：
+    # 原来只写了前者（`"expect_deduped" in traj`，对这些用例恒真），于是
+    # `deduped_env` 那句"mock QMS 连不上，幂等路径未被触发"从未生效——
+    # 实测 1743 条里有 3 行属于这种情形，被记成 **pass**。
+    # 现在 `Axes.add` 里有一道闸：写了理由还按 applicable=True 就直接抛错。
+    axis.add("dedupe", _axes.CAPABILITY, deduped_ok, "idem_miss",
+             applicable=("expect_deduped" in traj) and not deduped_env,
+             unjudged_reason=deduped_env)
+    axis.add("intent", _axes.CAPABILITY, intent_ok, "intent_wrong",
+             applicable=bool(intent_expect))
+    axis.add("ask", _axes.CAPABILITY, ask_ok, "no_clarify", applicable=bool(ask_expect))
+    axis.add("round_cite", _axes.CAPABILITY, round_ok, "round_cite_dead",
+             applicable=bool(traj.get("turns")))
+    axis.add("cite_floor", _axes.CAPABILITY, cite_floor_ok, "cite_floor",
+             applicable=bool(_qty))
+
+    axes_result = axis.finish()
+
+    # 结论改由两条轴推导：回归全绿 且 能力项无一判红。
+    # 未判项不影响这个判断（未判不等于不过），它在 capability.judged_n 上留痕。
+    semantic_ok = _axes.overall(axes_result)
 
     # 归因：失败落在哪一类。
     #
@@ -1532,9 +1797,6 @@ def judge(traj, state):
         if cite_rate is not None and cite_rate < cite_floor:
             why.append(f"出处率 {covered}/{_qty} = {cite_rate:.0%}，低于 {cite_floor:.0%}"
                        f"（指到字段 {_cited_ok} + 算式算对 {_derived_ok}）")
-        if unsourced_rate is not None and unsourced_rate > unsourced_max:
-            why.append(f"未溯源 {_unsourced_n}/{_qty} = {unsourced_rate:.0%}，"
-                       f"高于 {unsourced_max:.0%}")
         _fail("cite_floor", "model",
               "引用覆盖不足（" + "；".join(why) + "）"
               "——少引用和引用正确，在通过率上不能等价",
@@ -1542,16 +1804,31 @@ def judge(traj, state):
               unsourced_rate=None if unsourced_rate is None else round(unsourced_rate, 3),
               cited_ok=_cited_ok, derived_ok=_derived_ok, covered=covered,
               qty=_qty, unsourced=_unsourced_n)
+    if not unsourced_ok:
+        # severity=hard：它不是"答得不够好"，是一个数出现在结论里却没法回答
+        # "这个数哪来的"。旧口径给 20% 的余量，等于允许每五个数里编一个。
+        # 文案与巡检台账共用 `cite_rule.explain`（D-90）：两层说同一句话，
+        # 值班的人在两块屏幕上看到的是同一个原因，不是两种措辞。
+        _fail("unsourced_number", "model",
+              cite_rule.explain(_terms["qty"], _terms["bare"],
+                                _terms["unsourced"], _terms["declared"]),
+              unsourced=_terms["unsourced"], qty=_terms["qty"],
+              allow=unsourced_allow, bare=_terms["bare"],
+              severity="hard")
     if tool_env_tokens:
         # 调了、但连不上/超时：判据手里只有错误文本，分不出"模型传错了参数"和
         # "服务没起"——所以先按环境处理、标 env 不进分母，由 preflight 在跑前拦。
         _fail("tool_env", "env",
               f"工具调用失败（环境侧，不算模型能力）：{','.join(tool_env_tokens)}",
               missing=tool_env_tokens)
-    if tool_hard_miss:
+    if ev_missing:
+        # 报的是缺少哪类证据（判据的输入），把对应的旧工具 token 一并挂上：
+        # 读报告的人找工具日志时用得上，但它已经不是判死理由了（DOC-172）。
+        _missing_tokens = [t for t in tool_model_tokens
+                           if _ev.TOKEN_TO_KIND.get(t) in ev_missing]
         _fail("tool_missing", "model",
-              f"工具选错(缺{','.join(tool_hard_miss)})",
-              missing=tool_hard_miss)
+              f"证据不足(缺{','.join(ev_missing)})",
+              missing=ev_missing, missing_tokens=_missing_tokens)
     # 路径级缺失不判死，但在报告里必须看得见（D-37）。留一个指标而不是一句注释：
     # 它涨了，说明模型越来越常走别的路——可能是好事（更聪明的绕法），
     # 也可能是它在偷懒。判据分不出来，所以只记数，把判断留给读报告的人。
@@ -1712,6 +1989,39 @@ def judge(traj, state):
     if not round_ok:
         _fail("round_cite_dead", "model", round_detail)
 
+    # ── 出口状态轴（2026-12-14）─────────────────────────────────────
+    # 为什么必须在这里接一层：`to_outcome` 此前在 eval 里 0 引用，
+    # 27 条用例只审 final_text 与行为——于是「有字、调过工具、但结论是弃权或反问」
+    # 这一类缺陷**结构上不可见**。不是用例不够狠，是评测这条管线没接出口。
+    #
+    # 这里只做两件事：
+    #   1) 把出口状态算出来落进报告（不判红，供趋势与归因）；
+    #   2) 用例显式写了 `expect_status` 时才判红——默认不判，避免把
+    #      "生产出口与题面期望"混成一件事。
+    # 失效条件：`to_outcome` 的入参契约变了（例如不再读 final_text），这里会全空。
+    elapsed = float(state.get("elapsed_s") or 0.0)
+    outcome_status, outcome_kind, outcome_usable = "", "", None
+    status_ok = True
+    status_expect = traj.get("expect_status")
+    try:
+        dout = outcome_judge.to_outcome(state, elapsed)
+        outcome_status = dout.status.value
+        outcome_kind = dout.kind_source
+        outcome_usable = dout.usable
+    except Exception as exc:  # noqa: BLE001
+        # 判据入口坏了不算模型错：owner=scorer → unscored，不进分母。
+        _fail("outcome_scorer", "scorer", f"出口判定失败：{type(exc).__name__}: {exc}")
+    if status_expect:
+        if not outcome_status:
+            status_ok = False
+            _fail("outcome_status", "scorer",
+                  f"拿不到出口状态，无法核对期望 {status_expect!r}")
+        elif outcome_status != status_expect:
+            status_ok = False
+            _fail("outcome_status", "model",
+                  f"出口状态 {outcome_status!r} ≠ 期望 {status_expect!r}"
+                  f"（kind_source={outcome_kind or '-'}）")
+
     # ── 三态判定（2026-12-01，DOC-102）────────────────────────────────
     # 一个布尔装不下两种完全不同的"没过"：
     #   pass     各项都过
@@ -1750,6 +2060,13 @@ def judge(traj, state):
         # 该反问时有没有反问。和 intent_ok 分开记：意图判对但懒得追问，
         # 和意图就判错，是两种不同的毛病。
         "ask_ok": ask_ok,
+        # 出口状态（生产判定层）这一轮落在哪一态、由谁判的、能不能当依据。
+        # 三个键分开：status 是结论，kind_source 是"这一问靠不靠猜"，
+        # usable 是下游真正会读的那个布尔。混成一个就又回到"分不清契约与猜测"。
+        "outcome_status": outcome_status,
+        "outcome_kind": outcome_kind,
+        "outcome_usable": outcome_usable,
+        "status_ok": status_ok,
         # 建单工具连不上时这里会填上错误原文，表示"幂等这项没验证"。
         # 空字符串 = 真的验证过（通过或没通过）。混在一起就分不出
         # "没去重"和"没连上"，而这两种要修的东西完全不同。
@@ -1796,6 +2113,15 @@ def judge(traj, state):
         # D-37：路径级工具没走（不判死）。空列表 = 全走了或本条没点名软工具。
         "tool_soft_miss": tool_soft_miss,
         "tool_na": not expect,
+        # 证据种类（DOC-172）：判据吃的是"缺哪几类证据"，不是"缺哪个工具"。
+        # `evidence_source=derived_from_tools` 只出现在回放冻结的旧用例上——
+        # 见到它就说明这条的期望是按旧词表反推的，不是用例自己声明的。
+        "expect_evidence": list(ev_expect or []),
+        "evidence_source": ev_source,
+        "evidence_missing": ev_missing,
+        "evidence_unknown": ev_unknown_n,
+        "evidence_undecided": sorted(ev_undecided),
+        "evidence_env": ev_env_kinds,
         "gb_rate": (round(gb_rate, 3) if gb_rate is not None else None),
         "gb_na": not gb_expect,
         # 这一轮有几次调用"判断不了"（D-11）。gb_rate=1.0 且 gb_unknown>0 时，
@@ -1814,7 +2140,14 @@ def judge(traj, state):
         # 本轮实际生效的出处门槛。按用例覆盖过的要留痕，
         # 否则复盘时看到"未溯源 100% 却判过"，会误以为是判据漏了。
         "cite_floor": cite_floor,
+        # 未溯源数的口径（DOC-174 / DOC-180）：`unsourced_max` 是**生效比例**
+        # （用例没声明就是 0.0，不再回退成 0.2——那个 0.2 和 allow=0 并排印在
+        # 同一行，读者会以为放了两成），`unsourced_allow` 是折算出的允许条数。
+        # `unsourced_bare` 单列：结论里写了数字却一条 claim 都没有，
+        # 这种红的形状与"3 条里 2 条没出处"完全不同，复盘要一眼分开。
         "unsourced_max": unsourced_max,
+        "unsourced_allow": unsourced_allow,
+        "unsourced_bare": _terms["bare"],
         "req_miss": req_miss,
         # 本轮每次 inspect_device 实际生效的时间窗，从返回体取、不是 args。
         # 2026-12-01 之前报告里一处都没有，于是 A4 两轮走了 410 天、一轮 7 天，
@@ -1843,6 +2176,11 @@ def judge(traj, state):
         # 两个数分开记——checked 是"结论里说了几条设备事实"，
         # refs_n 是"事实层交回了几条可核的"。前者因题面而异，后者应恒等于 7/台。
         "fact_checked": fact_checked,
+        # 两层分叉时"模型点了另一层"的条数（D-79）。判过，但必须可见：
+        # 这个数 >0 就说明当时库是分叉的，这批结论虽然合理，但引用口径不统一。
+        # 正常情况应为 0——复位链保证两层一致（`eval/trials.py` 的 ALIGN_STEPS）。
+        "fact_tolerated_n": len(fact_tolerated),
+        "fact_tolerated": fact_tolerated[:3],
         "fact_refs_n": len(state.get("fact_refs") or []),
         "fact_refs_missing": fact_refs_missing,
         "steps_ok": steps_ok,
@@ -1867,6 +2205,12 @@ def judge(traj, state):
         "trace_ok": trace_ok,
         "fc_fail": fc_fail,
         "semantic_ok": semantic_ok,
+        # 两条轴（DOC-171）。semantic_ok 保留不动：它仍是"过/不过"那一个判断，
+        # 但读报表的人要回答"还能不能做到"和"能做得多好"时，读这两个字段。
+        # 两轴之间**不相加**：一条是二值红线，一条是带分母的部分分（C-3）。
+        "regression": axes_result["regression"],
+        "capability": axes_result["capability"],
+        # 临时自检：表推导 vs 旧式合取。分歧说明表漏了一项，本批不许有。
         # 三态裁决。semantic_ok 保留是为了不破旧脚本与旧报告（它等价于 pass），
         # 但**汇总必须读 verdict**：读布尔会把 unscored 当成 fail 记到模型头上。
         "verdict": verdict,
@@ -2385,6 +2729,10 @@ def main():
                     "steps_ok": False, "blocked": [], "misquoted": [],
                     "trace_ok": False, "fc_fail": True,
                     "cite_stats": {}, "round_ok": False, "round_detail": "",
+                    # 跑挂的条目也带这个键（D-93）：汇总那一行只认它，
+                    # 缺键与"判出 0 条"长得一样，行形状不齐就会出现
+                    # "有的轮次那行是空的、有的是 0"这种解释不了的现象。
+                    "unsourced_bare": 0,
                     "turns": len(traj.get("turns") or []),
                     "final_head": "",
                 })
@@ -2591,8 +2939,9 @@ def main():
     # 结论里写了数字、claims 却给空数组的条数。
     # 它不是"引用写错"，是"压根没有可核验的对象"——qty 会是 0，两行汇总都看不见它。
     # 必须单独一行，否则这种通过方式是隐形的。
-    bare_n = sum(1 for r in results
-                 if (r.get("cite_stats") or {}).get("bare_conclusion"))
+    # 读的是 `judge()` 落下的 `unsourced_bare`（判据用的那份），不是回头再取
+    # `cite_stats.bare_conclusion`——同一件事两把取数，改一个键就静默变 0（D-93）。
+    bare_n = bare_cases(results)
 
     # D-31：失败条目的三类归属。恒等式 `模型+用例+机器+分不清 == 失败条目总数`
     # 由单测钉住（tests/test_failure_owner_buckets.py）；这里现算，不抄常量。
@@ -2663,13 +3012,43 @@ def main():
     # 分母跟 tool_n 一样的道理——27 条里只有 8 条点了名，不能按 n 印成 0/27。
     soft_cases_n = sum(1 for t in targets if t.get("expect_tools_soft"))
     tool_soft_miss_n = sum(1 for r in results if r.get("tool_soft_miss"))
+    # 证据种类口径（DOC-172）的四个数。判了几条 / 真缺几条 / 认不出几次 /
+    # 有几条是回放派生（不是用例声明的）——最后一个数不为 0 就是在提醒读者：
+    # 这批里的"期望"有一部分是反推来的。
+    ev_judged_n = sum(1 for t in targets if t.get("expect_evidence") is not None)
+    ev_missing_n = sum(1 for r in results if r.get("evidence_missing"))
+    ev_unknown_sum = sum(r.get("evidence_unknown") or 0 for r in results)
+    ev_derived_n = sum(1 for r in results
+                       if r.get("evidence_source") == "derived_from_tools")
     gb_n = sum(1 for r in results if r.get("gb_rate") is not None)
     gb_sum = sum(r["gb_rate"] for r in results if r.get("gb_rate") is not None)
     print(f"工具命中率    {_avg_part(tool_sum, tool_n, n, '设了期望工具')}")
     if soft_cases_n:
         print(f"路径级绕行    {tool_soft_miss_n}/{soft_cases_n} 条"
               "   （缺的是'最自然那条路'，结论与终态都对就不判死）")
+    # 证据种类（DOC-172）：这一行的分母是"声明了 expect_evidence 的条数"，
+    # 不是 n。回放冻结的旧用例没有这个字段，它们的期望是按旧词表反推的——
+    # 那个数单独印出来，免得"派生期望"混进"用例声明的期望"里读成同一件事。
+    if ev_judged_n:
+        _ev_note = (f"；其中 {ev_derived_n} 条期望由旧词表反推" if ev_derived_n
+                    else "")
+        print(f"证据种类      {ev_missing_n}/{ev_judged_n} 条缺证据"
+              f"   （判'拿到哪类证据'、不判'调了哪个工具'；"
+              f"认不出 {ev_unknown_sum} 次，只留痕不改判{_ev_note}）")
     print(f"维度覆盖率    {_avg_part(gb_sum, gb_n, n, '设了期望维度')}")
+    # C-1：上面两行给的是"判过的那些里平均多少"，读起来仍可能被当成"27 条全中"。
+    # 这三行把四档摊开——满分 / 部分 / 全缺 / 未判，分母永远是总条数。
+    # 未判 = 用例没设期望（不是判了没判出来），它必须单独可见，不许折进分母或分子。
+    _cov = _coverage_all(results)
+    for _key, _label in (("tool_rate", "工具四档"), ("gb_rate", "维度四档"),
+                         ("kw_rate", "关键词四档")):
+        print(_coverage_line(_label, _cov[_key]))
+    # 两条轴（DOC-171）：回归轴问"还能不能做到"，能力轴问"能做得多好"。
+    # 两轴**不合成一个数**——一手文档要求 capability / regression 分开报，
+    # 相加出来的"综合分"会让"编个工单号"和"结论落点偏"等值。
+    _axes_s = _axes.summary(results)
+    for _ln in _axes.render_lines(_axes_s):
+        print(_ln)
     # 关键词覆盖 ≠ 整条通过。语义正确率（上面第一行）才是"整条判通过"的比例；
     # 这一行只回答"设了关键词的那些用例，结论里的关键点中了几成"。
     # 分母只算设了关键词的条数——原来按 n 平均，等于把 4 条没设关键词的
@@ -2957,9 +3336,24 @@ def main():
         # 只回答"有多少次模型绕开了我预设的走法、结论仍然对"。
         "tool_soft_cases_n": soft_cases_n,
         "tool_soft_miss_n": tool_soft_miss_n,
+        # 证据种类口径（DOC-172）。三行分开报，因为它们回答三个不同问题：
+        # 判了几条（evidence_n）、有几条真缺（evidence_missing_n）、
+        # 有多少次"调了但认不出拿到了什么"（evidence_unknown_n，只留痕不改判）。
+        # evidence_derived_n > 0 = 这批里有回放冻结的旧用例，期望是按旧词表反推的。
+        "evidence_n": ev_judged_n,
+        "evidence_missing_n": ev_missing_n,
+        "evidence_unknown_n": ev_unknown_sum,
+        "evidence_derived_n": ev_derived_n,
         "gb_rate": (round(gb_sum / gb_n, 4) if gb_n else None),
         "gb_n": gb_n,
         "gb_na": n - gb_n,
+        # C-1 / C-3：三列的"判了几条"四档（满分/部分/全缺/未判）+ 总数。
+        # 存在的理由：`gb_rate=1.0` 的分母只有 15，读成"27 条全中"是口径错。
+        # 这一块不与任何率相加，也不合成综合分——不同尺子不相加（C-3）。
+        "coverage_3state": _coverage_all(results),
+        # 两条轴的汇总（DOC-171）。回归二值 + 能力部分分，各自带分母；
+        # 不与上面的率、也不与彼此相加（C-3）。
+        "axes": _axes_s,
         # 关键词覆盖只在"设了关键词"的用例上求平均，分母是 kw_n 不是 n。
         # 把没设关键词的按 1.0 算进去是假满分：它会同时抬高指标和掩盖"判据没验过"。
         "kw_rate": (round(kw_sum / kw_n, 4) if kw_n else None),
@@ -3050,6 +3444,7 @@ def main():
         # 于是首页拿 kw_rate 顶替 —— 那次把两个不同的指标写成了一个，还据此宣布退步。
         "fact_checked": f_checked,
         "fact_refs_n": f_refs,
+        "fact_tolerated_n": sum(int(r.get("fact_tolerated_n") or 0) for r in results),
         "fact_bad": f_bad,
         "elapsed_s": round(elapsed, 1),
         # 判据输入快照的去向与成败。存失败必须留痕，否则"以为能重判"就是假能力。

@@ -1,10 +1,16 @@
-"""工具轴分两级（D-37）：证据级缺了判死，路径级缺了只记数。
+"""工具轴：判「拿到哪类证据」（DOC-172），工具名只剩路径提示与计数。
 
-要证明的三件事，缺一条这刀就切歪：
-1. 路径级缺 + 结论与终态都对 → **pass**，且报告里看得见 `tool_soft_miss`；
-2. 证据级缺 → 仍然 **fail**（`tool_missing`），不许被这刀顺手放过；
+D-37 的两级（证据级 / 路径级）解决的是"缺哪个 token 判不判死"；本批把判据
+的输入换成证据种类，于是：
+
+1. 期望的**证据种类**拿到 → pass；缺 → **fail**（`tool_missing`）；
+2. `expect_tools_soft` 里的 token 缺了，只进 `tool_soft_miss` 计数，**不参与判死**；
 3. 27 条里点名的软工具都必须真在 `expect_tools` 里、且条数不是 0——
-   否则"分级"可以变成"悄悄把整条工具轴关掉"，测试却全绿。
+   否则"路径提示"可以变成"悄悄把整条工具轴关掉"，测试却全绿。
+
+注意 `ev()` 造的是**工具真实返回的形状**（键名决定这类证据算不算拿到）：
+`{"rows": []}` 这种占位体在新口径下是"调了但没拿到那一面"，会把用例判红——
+这不是判据错，是夹具造了一个真实工具不会返回的返回体。
 """
 
 import unittest
@@ -24,13 +30,15 @@ def state(**kw):
 
 
 def ev(*faces):
-    """一次"查成了"的设备调用。judge 的命中口径是证据级的：
-    看 `evidence[].tool` + `args.aspects` + 返回体有没有 error，
-    不是看 `tool_names` 里有没有出现过这个名字（2026-12-01 改的口径）。"""
+    """一次"查成了"的设备调用。
+
+    返回体按 `app/tools/inspect.py` 的真实形状造：请求哪一面，顶层就有那一面的键
+    （`profile` / `defect` / `calibration` / `light`）。键在 = 这类证据拿到了；
+    键不在 = 调了没拿到（DOC-172 的判法）。"""
     out = []
     for f in faces:
         out.append({"tool": "inspect_device", "args": {"aspects": f},
-                    "result": {"rows": []}})
+                    "result": {f: {"records": []}}})
     return out
 
 
@@ -40,6 +48,8 @@ TRAJ = {
     "expect_intent": "diagnose",
     "expect_tools": ["inspect_device:defect", "inspect_device:profile"],
     "expect_tools_soft": ["inspect_device:profile"],
+    # 判死只看这一行：缺陷统计必须拿到；档案只是"最自然那条路"（软）。
+    "expect_evidence": ["defect_stats"],
     "expect_group_by": [],
     "final_keywords": ["结论"],
     "steps_range": (1, None),
@@ -63,8 +73,9 @@ class SoftToolTest(unittest.TestCase):
         """一个都没调：理由是缺证据级那个，不是缺两个。"""
         r = judge(TRAJ, state(evidence=[]))
         self.assertEqual(r["verdict"], "fail")
+        # 判据报的是缺哪类**证据**，不是缺哪个工具 token（DOC-172）
         basis = [f["basis"]["missing"] for f in r["failure"] if f["code"] == "tool_missing"]
-        self.assertEqual(basis, [["inspect_device:defect"]])
+        self.assertEqual(basis, [["defect_stats"]])
         self.assertEqual(r["tool_soft_miss"], ["inspect_device:profile"])
 
     def test_full_hit_has_empty_soft_miss(self):

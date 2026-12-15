@@ -57,10 +57,7 @@
           "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.batch[0].rate"
         },
         {
-          "text": "其余批次误判率在 0%~16.67% 之间",
-          "value": 0,
-          "value_max": 16.67,
-          "unit": "%",
+          "text": "其余批次误判率均低于批次 B20261105，逐批次数见 inspect_device 批次分组",
           "ref": null
         },
         {
@@ -88,10 +85,7 @@
           "ref": "inspect_device{group_by=station,batch,defect_type,day}#defect.by_group.station[2].rate"
         },
         {
-          "text": "按天看 11-08 至 11-14 各天误判率在 0%~31.25% 之间，无阶跃拐点",
-          "value": 0,
-          "value_max": 31.25,
-          "unit": "%",
+          "text": "按天看 11-08 至 11-14 无阶跃拐点，逐日值见 inspect_device 日分组",
           "ref": null
         },
         {
@@ -205,7 +199,7 @@
         "以上为根因判断与处置建议，处置结果需现场回报确认；如需派工请明确告知，我再建单"
       ]
     },
-    "final_text": "误判集中在单一物料批次 B20261105 与「污渍」缺陷类型上，三个工位均有分布、按天无突变拐点，标定与光源两侧数据均不支持硬件故障，判断为批次物料外观漂移叠加判定阈值口径不清导致的算法侧过杀，需先确认阈值口径再调参\n- 最近 7 天（2026-11-07 至 2026-11-14）总误判率 21.28%[inspect_device]\n- 窗口内共 94 条判定，其中误判 20 条[inspect_device]\n- 批次 B20261105 误判率 48.65%（18/37），为各批次最高[inspect_device{group_by=station,batch,defect_type,day}]\n- 其余批次误判率在 0%~16.67% 之间[无出处]\n- 缺陷类型「污渍」误判率 40.91%，为四类中最高[inspect_device{group_by=station,batch,defect_type,day}]\n- 2号工位误判率 31.03%[inspect_device{group_by=station,batch,defect_type,day}]\n- 3号工位误判率 18.42%[inspect_device{group_by=station,batch,defect_type,day}]\n- 1号工位误判率 14.81%[inspect_device{group_by=station,batch,defect_type,day}]\n- 按天看 11-08 至 11-14 各天误判率在 0%~31.25% 之间，无阶跃拐点[无出处]\n- 最近一次标定 2026-11-01，距数据截止 13 天[inspect_device]\n- 最近一次标定漂移 0.338px，结果「通过」[inspect_device]\n- 五次标定记录漂移量分别为 0.338、0.612、0.961、0.666、0.259 px，全部通过（2026-11-01 drift_px=0.338；2026-10-15 drift_px=0.612；2026-09-25 drift_px=0.961；2026-09-10 drift_px=0.666；2026-08-19 drift_px=0.259）[inspect_device]\n- 光源累计点亮 5120 小时，额定寿命 8000 小时，剩余 2880 小时，未超寿命[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 2880 小时[inspect_device]\n- 光源亮度设定 80，亮度历史仅 2025-05-20 一条记录，无下调痕迹[inspect_device]\n- 设备档案登记产线为「3号线」、工位为「1-3号工位」[inspect_device]\n- 设备档案保养周期 90 天[inspect_device]\n- 判定置信度阈值存在文档冲突：厂商手册 6.1 与质量目标 QO-2026 为 0.85，厂内 SOP WI-QC-015 5.1 为 0.75[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n- 厂内 SOP WI-QC-015 5.1 给出的判定置信度阈值为 0.75[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n- 标定周期同样存在冲突：厂商手册 4.1 为 90 天，厂内 SOP WI-QC-015 3.2 为 30 天[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n- 厂内 SOP WI-QC-015 3.2 给出的标定周期为 30 天[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n* 先请质量/工艺确认判定置信度阈值口径：厂商手册与质量目标 QO-2026 为 0.85，厂内 SOP WI-QC-015 为 0.75，两者不一致，未确认前不要按任一值调参\n* 同时确认标定周期口径（厂商手册 90 天 vs 厂内 SOP 30 天）；若按 SOP 的 30 天执行，本机距上次标定 13 天仍在期内，但需按确认后的口径排期\n* 重点核查批次 B20261105 的来料外观：该批次误判率 48.65%，远高于其余批次的 0%~16.67%，建议调取该批次的物料检验记录与供应商批次信息\n* 针对「污渍」类缺陷（误判率 40.91%）单独复核样本图像，确认是物料表面真实差异还是模型对污渍特征过敏感；手册 6.1 明确阈值下调至 0.75 以下会显著增加过杀率，调参前先核查光源与镜头\n* 光源与标定两侧数据均正常（未超寿命、标定全部通过），本轮不建议更换光源或重做标定，避免无效处置\n* 以上为根因判断与处置建议，处置结果需现场回报确认；如需派工请明确告知，我再建单",
+    "final_text": "误判集中在单一物料批次 B20261105 与「污渍」缺陷类型上，三个工位均有分布、按天无突变拐点，标定与光源两侧数据均不支持硬件故障，判断为批次物料外观漂移叠加判定阈值口径不清导致的算法侧过杀，需先确认阈值口径再调参\n- 最近 7 天（2026-11-07 至 2026-11-14）总误判率 21.28%[inspect_device]\n- 窗口内共 94 条判定，其中误判 20 条[inspect_device]\n- 批次 B20261105 误判率 48.65%（18/37），为各批次最高[inspect_device{group_by=station,batch,defect_type,day}]\n- 其余批次误判率均低于批次 B20261105，逐批次数见 inspect_device 批次分组[无出处]\n- 缺陷类型「污渍」误判率 40.91%，为四类中最高[inspect_device{group_by=station,batch,defect_type,day}]\n- 2号工位误判率 31.03%[inspect_device{group_by=station,batch,defect_type,day}]\n- 3号工位误判率 18.42%[inspect_device{group_by=station,batch,defect_type,day}]\n- 1号工位误判率 14.81%[inspect_device{group_by=station,batch,defect_type,day}]\n- 按天看 11-08 至 11-14 无阶跃拐点，逐日值见 inspect_device 日分组[无出处]\n- 最近一次标定 2026-11-01，距数据截止 13 天[inspect_device]\n- 最近一次标定漂移 0.338px，结果「通过」[inspect_device]\n- 五次标定记录漂移量分别为 0.338、0.612、0.961、0.666、0.259 px，全部通过（2026-11-01 drift_px=0.338；2026-10-15 drift_px=0.612；2026-09-25 drift_px=0.961；2026-09-10 drift_px=0.666；2026-08-19 drift_px=0.259）[inspect_device]\n- 光源累计点亮 5120 小时，额定寿命 8000 小时，剩余 2880 小时，未超寿命[inspect_device]\n- 光源额定寿命 8000 小时[inspect_device]\n- 光源剩余寿命 2880 小时[inspect_device]\n- 光源亮度设定 80，亮度历史仅 2025-05-20 一条记录，无下调痕迹[inspect_device]\n- 设备档案登记产线为「3号线」、工位为「1-3号工位」[inspect_device]\n- 设备档案保养周期 90 天[inspect_device]\n- 判定置信度阈值存在文档冲突：厂商手册 6.1 与质量目标 QO-2026 为 0.85，厂内 SOP WI-QC-015 5.1 为 0.75[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n- 厂内 SOP WI-QC-015 5.1 给出的判定置信度阈值为 0.75[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n- 标定周期同样存在冲突：厂商手册 4.1 为 90 天，厂内 SOP WI-QC-015 3.2 为 30 天[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n- 厂内 SOP WI-QC-015 3.2 给出的标定周期为 30 天[check_doc_conflict{param_name=判定置信度阈值,标定周期(天)}]\n* 先请质量/工艺确认判定置信度阈值口径：厂商手册与质量目标 QO-2026 为 0.85，厂内 SOP WI-QC-015 为 0.75，两者不一致，未确认前不要按任一值调参\n* 同时确认标定周期口径（厂商手册 90 天 vs 厂内 SOP 30 天）；若按 SOP 的 30 天执行，本机距上次标定 13 天仍在期内，但需按确认后的口径排期\n* 重点核查批次 B20261105 的来料外观：该批次误判率 48.65%，远高于其余批次的 0%~16.67%，建议调取该批次的物料检验记录与供应商批次信息\n* 针对「污渍」类缺陷（误判率 40.91%）单独复核样本图像，确认是物料表面真实差异还是模型对污渍特征过敏感；手册 6.1 明确阈值下调至 0.75 以下会显著增加过杀率，调参前先核查光源与镜头\n* 光源与标定两侧数据均正常（未超寿命、标定全部通过），本轮不建议更换光源或重做标定，避免无效处置\n* 以上为根因判断与处置建议，处置结果需现场回报确认；如需派工请明确告知，我再建单",
     "steps": 4,
     "blocked": [
       "其余批次误判率在 0%~16.67% 之间",
@@ -213,18 +207,22 @@
     ],
     "misquoted": [],
     "cite_stats": {
-      "qty": 21,
-      "pct": 8,
+      "qty": 19,
+      "pct": 6,
       "cited_ok": 19,
       "cited_path": 19,
       "cite_oob": 0,
       "path_ok": 20,
       "path_bad": 0,
       "path_miss": 0,
+      "path_exact": 18,
+      "path_near": 0,
+      "path_other": 2,
       "json_bad": 0,
-      "unsourced": 2,
+      "unsourced": 0,
       "ref_bad": 0,
       "cite_cut": 0,
+      "ref_absent": 0,
       "json_fixed": 0,
       "json_parse_fail": 0,
       "derived_ok": 0,
@@ -232,11 +230,14 @@
       "range_ok": 0,
       "range_bad": 0,
       "ref_ambiguous": 0,
+      "shape_off": 0,
+      "index_ref": 10,
+      "ref_dup_key": 0,
       "multi_ok": 1,
       "multi_bad": 0,
       "qual_ok": 1,
       "qual_bad": 0,
-      "qual_unsourced": 0,
+      "qual_unsourced": 2,
       "quote_ok": 0,
       "quote_bad": 0,
       "bare_conclusion": 0,

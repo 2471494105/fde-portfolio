@@ -71,6 +71,13 @@ DR_REF_RE = re.compile(
 # 加条目的门槛：这段文字本身在讲历史（"当时是 405 行"），改了就失真；否则应当改正文。
 DR_ALLOW: dict[tuple[str, str], str] = {}
 
+# 「活文档」：它们声明的是**现在**的状态，不是某天的快照。指针一旦落到空白处，
+# 就是状态副本过期了，要当场红。历史文档（带日期的复盘/盘点）本来就是快照，
+# 指针指的是「当时那行」，行号随代码漂走是它的属性，只计数不判红。
+# 依据 SRE Book ch.6「Every page should be actionable」的反面：一条指向空白的指针
+# 既不指向代码、也不指向结论，读的人只会白跑一趟。
+DR_LIVE = ("README.md", "00_文档索引.md", "20261125_03_待做总表.md")
+
 
 def dr_strip_fences(lines: list[str]) -> list[str]:
     """把 ``` 围栏内的行替换成空串，保留行号对齐。"""
@@ -158,7 +165,8 @@ def dr_audit(root: Path) -> dict:
                 body_cache[p] = f.read().splitlines()
         return body_cache[p]
 
-    def check_lines(ref: str, target: Path, nums: list[int], kind: str, where: str) -> bool:
+    def check_lines(ref: str, target: Path, nums: list[int], kind: str, where: str,
+                    live: bool) -> bool:
         """行号三项判据，命中就记一条红并返回 True。"""
         body = body_of(target)
         n = len(body)
@@ -177,9 +185,15 @@ def dr_audit(root: Path) -> dict:
                             f"文件共 {n} 行）")
                 return True
         body = target.read_text(encoding="utf-8", errors="replace").splitlines()
-        blank = [x for x in nums if not body[x - 1].strip()]
-        if blank:
-            soft_blank.append(f"{where} 指向空行：{ref}")
+        span = range(nums[0], nums[-1] + 1)
+        blanks = [x for x in span if not body[x - 1].strip()]
+        if not blanks:
+            return False
+        if live and len(blanks) == len(span):
+            # 活文档指向一整段空白：不是「漂了一行」，是这条指针已经没有落点了。
+            hard.append(f"{where} 整段空行：{ref}（活文档的指针必须落到内容上）")
+            return True
+        soft_blank.append(f"{where} 指向空行：{ref}")
         return False
 
     for doc in docs + readmes:
@@ -190,6 +204,7 @@ def dr_audit(root: Path) -> dict:
                 if (str(rel_doc), ref) in DR_ALLOW:
                     continue
                 where = f"{rel_doc}:{line_no}"
+                live = doc.name in DR_LIVE
                 name = ref.split(":")[0]
                 rel = name.replace("\\", "/")
                 for prefix in (root.name + "/", "./"):
@@ -207,12 +222,12 @@ def dr_audit(root: Path) -> dict:
                     elif len(cands) > 1:
                         soft_ambiguous.append(f"{where} 路径多义（{len(cands)} 份）：{ref}")
                     else:
-                        check_lines(ref, cands[0], nums, kind, where)
+                        check_lines(ref, cands[0], nums, kind, where, live)
                 elif bare and kind != "none":
                     stats["bare_line"] += 1
                     cands = index.get(rel, [])
                     if len(cands) == 1:
-                        check_lines(ref, cands[0], nums, kind, where)
+                        check_lines(ref, cands[0], nums, kind, where, live)
                     elif not cands:
                         soft_bare_missing.append(f"{where} 裸文件名找不到（可能是外部文件）：{ref}")
                     else:
@@ -333,14 +348,31 @@ def ls_audit(text, commits):
 
 
 def ls_read_commits(root=LS_ROOT):
-    """取最近的提交标题。返回 ([(sha, subject)], 读不出的原因)。
+    """取「改过代码」的提交标题。返回 ([(sha, subject)], 读不出的原因)。
 
     读不出时返回空列表 + 原因，**不抛错**：由调用方把「判据 3 未看守」说清楚，
     而不是让整条闸崩掉、被读成「有违反」。
+
+    为什么要排除 `docs/`（2026-12-12 补，起因见 DOC-168）：
+        判据 3 的语义是「状态说没做，但**代码里**已经有痕迹」。可「登记一条待做」
+        本身就是一次提交，提交标题里必然写着这个编号——于是闸把登记读成了实现，
+        新登记一条就立刻自证违反（D-87 在 cd50eff 上就是这样红起来的）。
+        排除文档目录后，只有动了 `app/`、`scripts/`、`tests/`、`AGENTS.md` 之类
+        东西的提交才算证据。
+
+    失效条件（宁可写在注释里也不留给下一个人猜）：
+        一条缺陷若**只靠改文档**就修完了（例如改 `AGENTS.md` 的规矩），它不会
+        被算作证据，状态写「未做」时不会再红。判断标准从「有没有痕迹」变成了
+        「有没有代码痕迹」，纯文档类条目要人自己看。
+        另有一条同族的漏判没修：判据 3 匹配**整条标题**，任何在标题里提到编号的
+        提交（哪怕只是「顺手提一句」）都算证据。今天靠「别在标题里写未做的编号」
+        这个习惯挡着；下次真被咬到，再按「编号打头才算」收一次（与 LS_ENTRY_RE
+        同一条直觉）。
     """
     try:
         out = subprocess.run(
-            ["git", "-C", str(root), "log", "--format=%h\t%s", "-n", "500"],
+            ["git", "-C", str(root), "log", "--format=%h\t%s", "-n", "500",
+             "--", ".", ":!docs"],
             capture_output=True, text=True, encoding="utf-8", timeout=20)
     except (OSError, subprocess.SubprocessError) as exc:       # 无 git / 超时
         return [], "调用 git 失败（%s）" % type(exc).__name__
@@ -373,16 +405,25 @@ def section_docs_index() -> int:
             continue
         doc_id, fname = hit.group(1), hit.group(2).strip()
         rows.append((doc_id, fname, line))
-        if any(k in line for k in TOMBSTONE):
+        # 墓碑只认**状态单元格**，并且那个文件必须真的不在。
+        # 为什么要两个条件：正文里引到「不可引用」四个字的行并不少（`DOC-187` 自己那条就在讲
+        # 这条规则），按整行扫会把健康行也算成墓碑——一个词就能给缺失文件开后门。
+        status = line.strip().strip("|").split("|")[-1].strip()
+        if any(k in status for k in TOMBSTONE) and not (DOCS / fname).exists():
             tombs.append(doc_id)
 
     files = sorted(p.name for p in DOCS.glob("*.md") if p.name != INDEX.name)
     problems = []
 
-    if declared != len(rows):
-        problems.append(f"标题写 {declared} 篇，表格实际 {len(rows)} 行")
+    # 篇数只与 docs/ 的真实 md 数比；表格行数降为打印项。
+    # 为什么不再要求「篇数 == 行数」：有墓碑时行数必然等于「文件数 + 墓碑数」，
+    # 一个数不可能同时等于两者——那就是一条永远红、只能靠人手工凑的判据
+    # （`DOC-187` 六.19 记的死规则：补了 `不可引用` 仍红）。改后仍然咬人：
+    # 真墓碑要被数进来（第二查），缺文件不带墓碑照样红（下面的存在性检查）。
     if declared != len(files):
         problems.append(f"标题写 {declared} 篇，docs/ 实际 {len(files)} 个 md（不含索引）")
+    if len(rows) != len(files) + len(tombs):
+        problems.append(f"表格 {len(rows)} 行 ≠ docs {len(files)} 个 md + 墓碑 {len(tombs)} 行")
 
     ids = [r[0] for r in rows]
     dup = {i for i in ids if ids.count(i) > 1}
@@ -403,8 +444,8 @@ def section_docs_index() -> int:
         elif n > 1:
             problems.append(f"{fname} 在索引里出现 {n} 次")
 
-    print(f"标题 {declared} 篇 / 表格 {len(rows)} 行 / docs {len(files)} 个 md"
-          f"（墓碑 {len(tombs)} 行：{', '.join(tombs) or '无'}）")
+    print(f"标题 {declared} 篇 / docs {len(files)} 个 md / 表格 {len(rows)} 行"
+          f" / 墓碑 {len(tombs)} 行：{', '.join(tombs) or '无'}")
     if problems:
         print(f"!! {len(problems)} 处不一致：")
         for p in problems:
@@ -525,3 +566,24 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# budget_s=60 是 Bazel 的 small→short 档（tests 的 size 决定 timeout），实测本机 1.2 s，
+# 留约 50 倍余量。失效条件：这道闸以后若开始读全量日志或连远端库，
+# 60 s 就会变成假保证——那时该换环，不是把数字调大。
+GATE = {
+    "label": "文档规范",
+    "judges": [
+        "doc:docs_index",
+        "doc:doc_refs",
+        "doc:ledger_status",
+    ],
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "docs/",
+    "promotion": "blocking",
+    "budget_s": 60,
+    "prove": "tests.test_doc_refs.AuditTest.test_out_of_range_is_red",
+}

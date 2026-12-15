@@ -21,6 +21,12 @@ D3 域的四个入口收成一个，四节各带 `--only` 单独跑：
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import csv
 import hashlib
 import json
@@ -41,13 +47,13 @@ for _p in (str(ROOT / "scripts"), str(ROOT)):
         sys.path.insert(0, _p)
 
 import check_data_contract as cdc  # noqa: E402
-from app.ds import get_row_source, get_source  # noqa: E402
+from app.ds import get_row_source, get_source, set_source  # noqa: E402
 from app.ds.delete_sync import ABSENT_CONFIRM, MIN_SNAPSHOT_RATIO, plan_deletes  # noqa: E402
 from app.ds.incremental import plan  # noqa: E402
 from app.ds.mapping import Mapping  # noqa: E402
 from app.ds.status_policy import closed_states, policy_summary  # noqa: E402
 from app.ds.time_axis import TIME_AXIS, axis_issues  # noqa: E402
-from app.ds.pg import DSN as PG_DSN  # noqa: E402
+from app.ds.pg import CONNECT_TIMEOUT, DSN as PG_DSN, PgSource  # noqa: E402
 from app.ds.runlog import CLIENT_DSN as MES_DSN  # noqa: E402
 from app.tools.inspect import inspect_device  # noqa: E402
 
@@ -66,7 +72,7 @@ from app.tools.inspect import inspect_device  # noqa: E402
 #
 # 用法：python scripts/check_ds_delete.py
 
-DEL_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+DEL_DSN = admin(db="fde_sandbox")
 SQL = ROOT / "data" / "sandbox" / "delete_sync.sql"
 
 # 「未闭环」的口径必须和 mock_qms/reset.py 逐字一致：那边用它算「谁还占着幂等键」，
@@ -147,11 +153,18 @@ HASH_EXCLUDE = {"_src", "_loaded_at", "_ingested_at", "created_at", "updated_at"
 
 
 def del_table_columns(conn, table="stg_devices"):
-    """表里现有列名（按定义顺序）。"""
+    """表里现有列名（按定义顺序）。
+
+    schema 取 `current_schema()`（= search_path 里的第一个），不写死 `'public'`：
+    写死之后，同一节被指到别的 schema 上跑（测试夹具就是这么跑的）就查不到任何列，
+    `hash_columns_check` 拿到空清单会报「表内业务列 0 个、未纳入 0 个」——
+    **指纹漏列的判据当场变成装饰，而且没有任何症状**。默认 search_path 下
+    `current_schema()` 就是 `public`，行为不变。
+    """
     with conn.cursor(row_factory=tuple_row) as cur:
         cur.execute(
             "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = 'public' AND table_name = %s "
+            "WHERE table_schema = current_schema() AND table_name = %s "
             "ORDER BY ordinal_position", (table,))
         return [r[0] for r in cur.fetchall()]
 
@@ -421,16 +434,21 @@ def step_problems(log, audit_rows, hash_missing, protected_source, base_n):
 def del_main(argv=None) -> int:
     json_out = ""
     min_ratio = None
+    # 不在调用点写死 `DEL_DSN`：这一节会 TRUNCATE 三张表，测试必须能把它指到自己的
+    # 临时 schema 上（`tests/test_ds_delete_section.py`）。不传就还是老行为。
+    dsn = DEL_DSN
     for arg in (argv if argv is not None else sys.argv[1:]):
         if arg.startswith("--json="):
             json_out = arg.split("=", 1)[1]
+        if arg.startswith("--dsn="):
+            dsn = arg.split("=", 1)[1]
         if arg.startswith("--min-ratio="):
             # 探针开关：调低阈值再跑一次，[7] 会真的把设备删掉，
             # 用来证明那道护栏不是摆设（日常不要用）
             min_ratio = float(arg.split("=", 1)[1])
 
     log = []
-    with psycopg.connect(DEL_DSN, row_factory=dict_row, autocommit=True) as conn:
+    with psycopg.connect(dsn, row_factory=dict_row, autocommit=True) as conn:
         ensure_schema(conn)
         ensure_order_fixtures(conn)
         del_reset(conn)
@@ -567,7 +585,7 @@ def del_main(argv=None) -> int:
     if json_out:
         payload = {
             "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "db": DEL_DSN.rsplit("/", 1)[-1],
+            "db": dsn.rsplit("/", 1)[-1],
             # 指纹口径随产物走：读报告的人能看出「这次判内容变，是拿哪几列比的」
             "content_hash_cols": hash_cols,
             "steps": [{"name": lab, "aborted": res["aborted"], "added": res.get("added", 0),
@@ -635,7 +653,7 @@ def del_main(argv=None) -> int:
 #
 # 用法：python scripts/check_ds_incremental.py
 
-INC_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+INC_DSN = admin(db="fde_sandbox")
 STG = "stg_defect_logs"
 COLS = [
     "id", "ts", "device_id", "station", "defect_type",
@@ -812,11 +830,16 @@ TIME_AXIS_PROBE = {
 
 
 def inc_table_columns(conn, table):
-    """真实列名。PostgreSQL 里未加引号的标识符一律小写，所以这里不用再归一。"""
+    """真实列名。PostgreSQL 里未加引号的标识符一律小写，所以这里不用再归一。
+
+    schema 用 `current_schema()`，理由同 `del_table_columns`：写死 `'public'` 之后，
+    这一节被指到别的 schema 上跑就查不到列，时间轴登记核对会变成「登记的字段在表里
+    不存在（实际列：空）」——不是判据红，是判据问了个空问题。
+    """
     with conn.cursor() as cur:
         cur.execute(
             """SELECT column_name FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = %s""",
+               WHERE table_schema = current_schema() AND table_name = %s""",
             (table,),
         )
         return [r["column_name"] for r in cur.fetchall()]
@@ -933,11 +956,93 @@ def load(conn, rows, fail_after_insert=False, overlap=None):
     return len(fresh), new_mark, len(bad)
 
 
+def inc_problems(log, base_n, extra_a_n, extra_b_n, same_ts_n, late_n,
+                 q_probe_ok, axis_ok, ax_probe_ok, total, uniq):
+    """十三步各自在证明什么，逐条判；返回问题清单（空 = 全过）。
+
+    为什么要有这一层（2026-12-13 补）：这一节的出口原来只看四件事——
+    重复 id、隔离区探针、时间轴登记、时间轴探针。可它自己打印的十三个数
+    （[2] 该 0 条、[5] 该补 1 条、[8] 该漏 1 条、[9] 该补回 1 条……）**没有一条参与判定**：
+    把 overlap 窗口改成 0，[9] 补不回那条，屏幕上照样是绿的。
+    这和 `step_problems` 当初要解决的是同一件事——判定写死、打印另算。
+
+    期望值一律由夹具长度推出来（batch 有几条、未来时间有几条），不写字面量；
+    加一条夹具不会假红。
+
+    口径两条：
+    ① 「漏」记在 `added` 上：该漏的行 added 必须是 0（它压根没被装进来）；
+    ② 水位只比时间戳不倒退，不比主键——主键只为「同一秒多条」排序，它变小不算倒退。
+    """
+    tags = [name.split("]")[0] + "]" for name, *_ in log]
+    need = [f"[{i}]" for i in range(1, 14)]
+    gone = [t for t in need if t not in tags]
+    if gone:
+        return [f"步骤缺了 {'/'.join(gone)}：这几步在证明什么，没跑就等于没验"]
+    by = {tags[i]: log[i] for i in range(len(log))}
+
+    def added(tag):
+        return by[tag][1]
+
+    def quar(tag):
+        return by[tag][2]
+
+    def rows(tag):
+        return by[tag][3]
+
+    out = []
+    # [1] 把「输入条数 = 装进主表 + 进了隔离区」当不变量：比写死 9 条更稳，
+    #     也顺手证明隔离区那条未来时间的行确实没被算进主表。
+    if added("[1]") + quar("[1]") != base_n:
+        out.append(f"[1] 首次装载 {added('[1]')} 条 + 隔离 {quar('[1]')} 条 ≠ 输入 {base_n} 条"
+                   "（有行既没进主表也没进隔离区：静默丢了）")
+    if added("[2]") != 0 or rows("[2]") != rows("[1]"):
+        out.append(f"[2] 原样重跑又装了 {added('[2]')} 条（幂等防线失效：客户重传整批就会翻倍）")
+    if added("[3]") != extra_a_n:
+        out.append(f"[3] 追加 {extra_a_n} 条应装 {extra_a_n} 条，实际 {added('[3]')}")
+    if rows("[4]") != rows("[3]"):
+        out.append(f"[4] 装载中途崩溃后主表从 {rows('[3]')} 变成 {rows('[4]')}："
+                   "插入与水位不在同一事务（崩了就留半批）")
+    if added("[5]") != extra_b_n:
+        out.append(f"[5] 崩溃后重跑该补 {extra_b_n} 条，实际 {added('[5]')}"
+                   "（回滚没回干净，或水位推过头把该补的判成已灌过）")
+    if added("[6]") != same_ts_n:
+        out.append(f"[6] 同时间戳 + 更大主键该补 {same_ts_n} 条，实际 {added('[6]')}"
+                   "（水位没做成 (时间戳, 主键) 复合：同一秒的多条会被整体漏掉）")
+    if added("[7]") != 0 or rows("[7]") != rows("[6]"):
+        out.append(f"[7] 整批重传又装了 {added('[7]')} 条（主键过滤失效：重复灌）")
+    if added("[8]") != 0:
+        out.append(f"[8] 不带窗口时那条更小主键的补录单被装进来了 {added('[8]')} 条："
+                   "这步本来要证明「残留边界真的会漏」，现在它没漏，说明水位判得比预期宽"
+                   "（读起来像好事，其实是边界没被真正测出来）")
+    if added("[9]") != late_n:
+        out.append(f"[9] 开重叠窗口该补回 {late_n} 条，实际 {added('[9]')}"
+                   f"（窗口没生效：这一节的核心承诺——补录单能补回来——不成立）")
+    mark9, mark10 = by["[9]"][4], by["[10]"][4]
+    if mark9 and mark10 and mark10[0] < mark9[0]:
+        out.append(f"[10] 水位倒退了（{fmt_mark(mark9)} → {fmt_mark(mark10)}）："
+                   "重叠区全是旧行时 max 更早，照抄会让下一轮把这段全部重读一遍")
+    if added("[10]") != 0:
+        out.append(f"[10] 重叠区全是旧行却又装了 {added('[10]')} 条（按主键去重失效）")
+    if not q_probe_ok:
+        out.append("[11] 隔离区上涨探针不成立：data_health 那条「涨了就红」没有活的输入")
+    if not axis_ok:
+        out.append("[12] 时间轴三字段的登记与表结构对不上（缺列或口径互相矛盾）")
+    if not ax_probe_ok:
+        out.append("[13] 时间轴探针不成立：业务时间早于水位的行被灌进来了，代码读错了钟")
+    if total != uniq:
+        out.append(f"主表 {total} 行、不同 id {uniq} 个：有重复（幂等失效）")
+    return out
+
+
 def inc_main(argv=None) -> int:
     json_out = ""
+    # 同 del_main：这一节会 TRUNCATE 主表、水位、隔离区三张表，测试必须能换库。
+    dsn = INC_DSN
     for arg in (argv if argv is not None else sys.argv[1:]):
         if arg.startswith("--json="):
             json_out = arg.split("=", 1)[1]
+        if arg.startswith("--dsn="):
+            dsn = arg.split("=", 1)[1]
     extra_a = [
         {"id": 9010, "ts": "2026-11-05 08:00:00", "device_id": "CX-101", "station": "2号工位", "defect_type": "划伤", "confidence": 0.87, "batch": "B20261105", "verdict": "NG", "is_actually_ok": False},
         {"id": 9011, "ts": "2026-11-05 09:00:00", "device_id": "CX-103", "station": "2号工位", "defect_type": "异物", "confidence": 0.66, "batch": "B20261105", "verdict": "NG", "is_actually_ok": False},
@@ -956,7 +1061,7 @@ def inc_main(argv=None) -> int:
     ]
 
     log = []
-    with psycopg.connect(INC_DSN, row_factory=dict_row) as conn:
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
         inc_reset(conn)
 
         n, m, f = load(conn, INC_BASE)
@@ -1051,15 +1156,26 @@ def inc_main(argv=None) -> int:
     # 这一轮的判定只写一份：落盘用它、退出码也用它。
     # 原来 status 只在给了 --json 时才存在，`return 0` 恒成立——这条闸单独跑
     # 永远退 0，「跑完没红」被当成「验过了」。判据本身没问题，是出口跟它脱钩了。
-    verdict_ok = (r["total"] == r["uniq"] and probe_ok
-                  and axis["ok"] and ax_probe["ok"])
+    # 2026-12-13 起十三个数也进判定（inc_problems）：只判四件事时，[9] 补不回来照样绿。
+    problems = inc_problems(log, len(INC_BASE), len(extra_a), len(extra_b),
+                            len(same_ts), len(late_small),
+                            probe_ok, axis["ok"], ax_probe["ok"], r["total"], r["uniq"])
+    verdict_ok = not problems
+    if problems:
+        print()
+        print(f"[FAIL] {len(problems)} 项：")
+        for x in problems:
+            print(f"  - {x}")
+    else:
+        print("[PASS] 十三步的不变量全过（幂等 / 同事务 / 复合水位 / 边界的漏与补 / 水位不倒退 / "
+              "隔离区与时间轴两个探针）")
 
     # 结构化落盘（G6）。known_gap 一起写：报告里不能只有「增量跑通了」，
     # 还得带上「它在什么情况下会漏」——否则这份证据比没有更容易被误读。
     if json_out:
         payload = {
             "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "db": INC_DSN.rsplit("/", 1)[-1],
+            "db": dsn.rsplit("/", 1)[-1],
             "steps": [
                 {"name": name, "added": n, "quarantine": f, "total": total,
                  "mark": fmt_mark(mark)}
@@ -1099,14 +1215,14 @@ def inc_main(argv=None) -> int:
             },
             "known_gap": "不给 overlap 时，同时间戳 + 更小主键后到仍会漏（[8] 验证）；"
                          "给 overlap=1 天可补齐（[9] 验证）；重叠区全是旧行时水位不倒退（[10] 验证）",
+            # 哪几条不变量没过，随产物走：读报告的人不用翻屏幕就知道红在哪
+            "problems": problems,
             "status": "ok" if verdict_ok else "fail",
         }
         Path(json_out).write_text(
             json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8"
         )
         print(f"JSON 已写入 {json_out}")
-    if not verdict_ok:
-        print("\n[FAIL] 本轮判 fail（重复 id / 隔离区探针 / 时间轴任一项没成立）")
     return 0 if verdict_ok else 1
 
 
@@ -1134,9 +1250,13 @@ def inc_main(argv=None) -> int:
 # 所以 B 类（业务规则）应当在四种形态上完全一致，而 A 类（结构约束）只在换源后红。
 # 这正是「DB 是 pg 形态的额外保护，换源就没有了」的实测。
 #
-# 用法：python scripts/check_ds_matrix.py
+# 用法：python scripts/check_sync.py --only=ds_matrix [--dsn=…] [--json=out.json]
+#
+# 退出码：0 四种形态一致且基线不红 / 1 不一致或基线自己红 / 2 库不可用（没测成）。
+# `--dsn=` 是给夹具用的：默认值一个没动，但这一节原来 DSN 写死在 `MTX_DSN` 里，
+# 于是「跑一遍看看」只能落在 `fde_sandbox`——单测没法钉它，普查里 71 行等于没人跑过。
 
-MTX_DSN = "postgresql://postgres:postgres@localhost:5432/fde_sandbox"
+MTX_DSN = admin(db="fde_sandbox")
 # 历史位置：`load_csv` 原本把 CSV 写在这里（仓库内），跑一次矩阵就留 1000 行 diff。
 # 现在它落临时目录。这个常量只为兼容 `check_ds_matrix.py` 薄壳的 import 而保留——
 # 本文件不写它，仓里也没有任何读点（DOC-125 记录了这条「被五份文档当成输入、实际无人读」的目录）。
@@ -1353,7 +1473,7 @@ def compare_roundtrip(data, back, mapping) -> dict:
     return out
 
 
-def probe_client_dirty(conn) -> dict:
+def probe_client_dirty(conn, dsn: str) -> dict:
     """客户真实样本（from_client/）：刻意脏，只问「断言层接不接得住」。
 
     它不进 B 类一致性比较——那份样本装的是另一批值，不是这份数据的客户格式版本。
@@ -1375,7 +1495,7 @@ def probe_client_dirty(conn) -> dict:
         n_dev = cur.fetchone()["n"]
         cur.execute("SELECT count(*) AS n FROM stg_defect_logs")
         n_logs = cur.fetchone()["n"]
-    fails, a_fails, _ = cdc.run(MTX_DSN, STG_TABLES, STG_NONEMPTY, verbose=False,
+    fails, a_fails, _ = cdc.run(dsn, STG_TABLES, STG_NONEMPTY, verbose=False,
                                 allow_missing=("*",))
     truncate_stg(conn)
     conn.commit()
@@ -1406,12 +1526,14 @@ def probe_nomap(conn) -> str:
 
 
 # ---------------------------------------------------------------- main
-def mtx_main(argv=None) -> int:
-    json_out = ""
-    for arg in (argv if argv is not None else sys.argv[1:]):
-        if arg.startswith("--json="):
-            json_out = arg.split("=", 1)[1]
-    with psycopg.connect(MTX_DSN, row_factory=dict_row) as conn:
+def _mtx_collect(dsn: str):
+    """跑四种形态，返回 (summary, nomap_msg, dirty, roundtrip)。只碰库，不打印。
+
+    单独拆出来只为一件事：**「连不上库」必须是退 2，不是抛异常**。
+    抛异常时整条入口靠 `main()` 的兜底才变成 2；直接调 `mtx_main`（薄壳与单测）
+    拿到的是一个 traceback，读的人分不清「没测成」和「被测对象坏了」。
+    """
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
         data = read_source(conn)
         # 注入一条「设备号写错」的日志：pg 真表装不进去，外部源装得进去。
         # ts 用 datetime 而不是字符串：四种形态比的必须是同一份数据，类型也对齐
@@ -1450,15 +1572,40 @@ def mtx_main(argv=None) -> int:
                 cur.execute("SELECT count(*) AS n FROM stg_devices")
                 n_dev = cur.fetchone()["n"]
 
-            fails, a_fails, _ = cdc.run(MTX_DSN, STG_TABLES, STG_NONEMPTY, verbose=False,
+            # dsn 必须跟着走：`cdc.run` 自己开连接，读的是它拿到的串。
+            # 原来这里写死 MTX_DSN，于是「夹具库」和「判据库」会是两个库——
+            # 屏幕上看不出来，只是断言读的那两张表一直不是刚灌好的那两张。
+            fails, a_fails, _ = cdc.run(dsn, STG_TABLES, STG_NONEMPTY, verbose=False,
                                 allow_missing=("*",))
             b_fails = sorted(set(fails) - set(a_fails))
             summary.append((name, n_dev, n_logs, b_fails, sorted(set(a_fails))))
 
         nomap_msg = probe_nomap(conn)
-        dirty = probe_client_dirty(conn)
+        dirty = probe_client_dirty(conn, dsn)
         truncate_stg(conn)
         conn.commit()
+    return summary, nomap_msg, dirty, roundtrip
+
+
+def mtx_main(argv=None) -> int:
+    """退出码：0 四种形态一致且基线不红 / 1 不一致或基线红 / 2 库不可用（没测成）。"""
+    json_out = ""
+    dsn = MTX_DSN
+    for arg in (argv if argv is not None else sys.argv[1:]):
+        if arg.startswith("--json="):
+            json_out = arg.split("=", 1)[1]
+        if arg.startswith("--dsn="):
+            dsn = arg.split("=", 1)[1]
+
+    try:
+        summary, nomap_msg, dirty, roundtrip = _mtx_collect(dsn)
+    except psycopg.OperationalError as exc:
+        # 「连不上」既不是红也不是绿：不这么写，单跑这一节拿到的是 traceback，
+        # 汇总里还得靠外面那层兜底才变成 2。
+        # 顺带一条纪律：别用不可达的地址去试——Windows 上 connect 没有默认超时，会挂住。
+        print(f"[!] 库不可用：{type(exc).__name__}: {str(exc).splitlines()[0]}")
+        print("   这一节没跑出结论（退 2）：既不是通过，也不是有违反。")
+        return 2
 
     print()
     print(f"{'形态':<6} {'设备':>4} {'日志':>4}  {'B 类红':<22} {'A 类红'}")
@@ -1505,7 +1652,7 @@ def mtx_main(argv=None) -> int:
     if json_out:
         payload = {
             "checked_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "db": MTX_DSN.rsplit("/", 1)[-1],
+            "db": dsn.rsplit("/", 1)[-1],
             "forms": [
                 {"name": n, "devices": nd, "logs": nl, "b_fail": b, "a_fail": a}
                 for n, nd, nl, b, a in summary
@@ -1558,6 +1705,11 @@ def mtx_main(argv=None) -> int:
 #   打印理由。硬比会把「源没有这张表」记成「数据不一致」，那是假缺陷。
 #
 # 退出码：0 全一致 / 1 有差异 / 2 源不可用。
+#
+# 用法：`python scripts/check_sync.py --only=ds_parity [--pg-dsn=…] [--mes-dsn=…]`
+# 两个 DSN 分别给游标源与行源。给 `--pg-dsn` 时同时把 app/ds 的游标源指到同一个库，
+# 因为逐字段读的是 `inspect_device`，它不认这个字符串——只改枚举处，比对就会去读
+# 另一个库，而两边恰好都有同名设备时屏幕上看不出接线错了（同 `ds_matrix` 的教训）。
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -1634,24 +1786,28 @@ def norm_date(value) -> str:
     return text
 
 
-def pg_device_keys() -> list[str]:
+def pg_device_keys(dsn: str) -> list[str]:
     """以我们自己的库为准枚举键。
 
     MES 有 48 台，我们只收进来 5 台；拿 MES 的 48 台当键，会把「还没接的设备」
     全记成「游标源查无」，那不是数据错，是我们只做了其中一段。键必须来自
     「我们已经声明负责的那部分」。
     """
-    with psycopg.connect(PG_DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+    # connect_timeout：这一节的失败形态是「源不可用 → 退 2」，没有超时就会先挂住
+    # 再谈退几。依据见 `app/ds/pg.py` 的 CONNECT_TIMEOUT 注释（黑洞地址实测 130 s+）。
+    with psycopg.connect(dsn, row_factory=dict_row,
+                         connect_timeout=CONNECT_TIMEOUT) as conn, conn.cursor() as cur:
         cur.execute(f"SELECT {KEY_COLUMN} FROM {TABLE} ORDER BY {KEY_COLUMN}")
         return [r[KEY_COLUMN] for r in cur.fetchall()]
 
 
-def load_mes_profiles(keys: list[str]) -> dict[str, dict]:
+def load_mes_profiles(keys: list[str], dsn: str) -> dict[str, dict]:
     """一次取全，别在循环里开连接。缺的键就是缺的，交给调用方判存在性。"""
     if not keys:
         return {}
     cols = ", ".join(f"{src} AS {dst}" for src, dst in MES_COLUMN_MAP.items())
-    with psycopg.connect(MES_DSN, row_factory=dict_row) as conn, conn.cursor() as cur:
+    with psycopg.connect(dsn, row_factory=dict_row,
+                         connect_timeout=CONNECT_TIMEOUT) as conn, conn.cursor() as cur:
         cur.execute(
             f"SELECT {cols} FROM {MES_TABLE} WHERE equip_no = ANY(%s)",
             (list(keys),),
@@ -1659,22 +1815,51 @@ def load_mes_profiles(keys: list[str]) -> dict[str, dict]:
         return {r[KEY_COLUMN]: dict(r) for r in cur.fetchall()}
 
 
-def par_main() -> int:
+def par_main(argv=None) -> int:
+    """用法：`--only=ds_parity [--pg-dsn=…] [--mes-dsn=…]`。
+
+    两个 DSN 而不是一个：这一节的整个故事就是「同一台设备在两个库」，只给一个
+    等于让一半断言落在没被指定的那个库上——屏幕上看不出来（真实库恰好也有这些
+    设备时它会绿），换台机器就变成「源的错」。
+    """
+    pg_dsn, mes_dsn = PG_DSN, MES_DSN
+    for arg in (argv if argv is not None else sys.argv[1:]):
+        if arg.startswith("--pg-dsn="):
+            pg_dsn = arg.split("=", 1)[1]
+        if arg.startswith("--mes-dsn="):
+            mes_dsn = arg.split("=", 1)[1]
+
+    # 逐字段读的是 `inspect_device`，它走 app/ds 的游标源，不认上面那两个字符串。
+    # 两处必须指到同一个库，否则枚举用一个库、比对读另一个库，而两边都有同名设备时
+    # 屏幕上完全看不出接线错了（`ds_matrix` 就是这么错过一次）。
+    # 接管区间覆盖**整个比对**，不只是枚举——还原早了，比对读的还是旧源。
+    # 只在显式给了 --pg-dsn 时接管：不给就保持调用前的源，单跑行为与合并前一致。
+    if pg_dsn == PG_DSN:
+        return _par_report(pg_dsn, mes_dsn)
+    prev_source = get_source()
+    set_source(PgSource(pg_dsn))
     try:
-        keys = pg_device_keys()
+        return _par_report(pg_dsn, mes_dsn)
+    finally:
+        set_source(prev_source)
+
+
+def _par_report(pg_dsn: str, mes_dsn: str) -> int:
+    try:
+        keys = pg_device_keys(pg_dsn)
     except Exception as exc:
-        print(f"[FAIL] 游标源枚举失败（{PG_DSN.rsplit('/', 1)[-1]}.{TABLE}）："
+        print(f"[FAIL] 游标源枚举失败（{pg_dsn.rsplit('/', 1)[-1]}.{TABLE}）："
               f"{type(exc).__name__}: {exc}")
         return 2
-    print(f"游标源 {'pg':<4} 库={PG_DSN.rsplit('/', 1)[-1]} 表={TABLE}，{len(keys)} 台")
+    print(f"游标源 {'pg':<4} 库={pg_dsn.rsplit('/', 1)[-1]} 表={TABLE}，{len(keys)} 台")
 
     try:
-        mes = load_mes_profiles(keys)
+        mes = load_mes_profiles(keys, mes_dsn)
     except Exception as exc:
-        print(f"[FAIL] 行源取数失败（{MES_DSN.rsplit('/', 1)[-1]}.{MES_TABLE}）："
+        print(f"[FAIL] 行源取数失败（{mes_dsn.rsplit('/', 1)[-1]}.{MES_TABLE}）："
               f"{type(exc).__name__}: {exc}")
         return 2
-    print(f"行源   {'mes':<4} 库={MES_DSN.rsplit('/', 1)[-1]} 表={MES_TABLE}，{len(mes)} 台")
+    print(f"行源   {'mes':<4} 库={mes_dsn.rsplit('/', 1)[-1]} 表={MES_TABLE}，{len(mes)} 台")
 
     bad = []
     checked = 0
@@ -1747,7 +1932,7 @@ def section_ds_matrix(argv=None) -> int:
 
 def section_ds_parity(argv=None) -> int:
     """两源逐字段比。0 全一致 / 1 有差异 / 2 源不可用。"""
-    return par_main()
+    return par_main(argv)
 
 
 RUNNERS = {
@@ -1807,3 +1992,23 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+# 四节（矩阵/删除/增量/对账）全部要真库，任一连不上就退 2——按未观测记，不是绿。
+GATE = {
+    "label": "数据同步四节",
+    "judges": [
+        "sync:ds_matrix",
+        "sync:ds_delete",
+        "sync:ds_incremental",
+        "sync:ds_parity",
+    ],
+    "ring": 2,
+    "deps": "db",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+    "prove": "tests.test_check_sync_entry.EntryAggregation.test_any_red_wins",
+}

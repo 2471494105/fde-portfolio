@@ -30,3 +30,16 @@ from check_schema import (      # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "库底子（转发）",
+    "judges": "delegate:check_schema#db_floor",
+    "ring": 2,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 300,
+}

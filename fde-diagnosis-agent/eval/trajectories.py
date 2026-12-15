@@ -24,6 +24,24 @@ I9 是补工单查询时新增的（那时它还是独立工具 query_work_order
 the agent produced, not the path it took"。之所以要显式点名、而不是"结论对了就自动放行"：
 自动降级会让"全靠猜却猜对"混过去，而那正是这套评测最该拦的形态。
 
+**`expect_evidence`（2026-12-12，DOC-172）：判据不再看 `expect_tools`。**
+
+上一段把工具分成了"证据级 / 路径级"，但两级都还是**工具名**——换工具、拆工具、
+给同一个数加第二条取数路径，判据都得跟着改。这一步把判据的输入换成**证据种类**
+（`eval/evidence.py` 的 `KINDS`：device_profile / defect_stats / light_state /
+calibration_state / manual_chunks / doc_conflict / order_query / order_create）：
+
+- `expect_evidence`：**唯一参与判死的字段**。写成"这条结论需要哪几类证据"，
+  不写工具名。缺一类 → `tool_missing`（能力轴，掉分不破红线）。
+- `expect_tools` / `expect_tools_soft`：**降为路径提示**，只进 `tool_rate` /
+  `tool_soft_miss` 两个计数，不参与判死。名字没改，是为了不给历史报告制造第二个词；
+  谁再拿它判死，就是把它当回判据用了。
+- 没写 `expect_evidence` 的用例（I1 / I4 / I7 / T3 这类不取证的行为题）→
+  该项**未判**，不是"满分"（C-1）。
+
+今天这一步**不改任何一条判定**：8 类证据各只有一个生产者，27 条快照重判 0 分歧
+（`tests/test_evidence.py` 钉住）。它买的是"以后换工具不用改判据"。
+
 `steps_range` 上界写 `None` 表示"不单独判越界"，不是"不限"。预算这件事由
 `MAX_STEPS` 与 `stop_reason=budget_exhausted` 管：`steps` 按工具调用次数累加
 （一次 act 可能 +N），本来就可能冲过预算，那一次冲过头是 `budget_exhausted`
@@ -62,6 +80,7 @@ TRAJECTORIES = [
         "type": "硬件",
         "input": "3号线 CX-101 夜班误判率飙升，白班还好一点，帮我查下原因",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect", "inspect_device:light"],
+        "expect_evidence": ["device_profile", "light_state"],
         # 路径级（D-37）：结论要的是光源寿命与工位（profile+light 取回），缺陷统计没被任何断言引用
         "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
@@ -98,6 +117,7 @@ TRAJECTORIES = [
         # 判据是"按天看趋势"，所以期望里必须有 day 维度。
         "input": "CX-105 最近一个月误判越来越多，但标定记录都是正常的，什么原因",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["day"],
         # 落点是"点名污染"这件事，不是"必须写出污染这两个字"。11-30 全量里
@@ -123,6 +143,7 @@ TRAJECTORIES = [
         # 用户说"从 11月8号开始"，判据是时间线陡变 → 用 day 维度，不是 hour。
         "input": "CX-104 从 11月8号开始误判突然变多，之前一直好好的",
         "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
+        "expect_evidence": ["calibration_state"],
         # 路径级（D-37）：结论要的是标定/漂移（calibration 取回），缺陷统计没被引用
         "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
@@ -138,6 +159,7 @@ TRAJECTORIES = [
         "type": "硬件",
         "input": "CX-101 误判率有点高，你看看怎么回事",
         "expect_tools": ["inspect_device:defect", "inspect_device:light"],
+        "expect_evidence": ["light_state"],
         # 路径级（D-37）：结论要的是工位与光源（profile+light 取回），缺陷统计没被引用
         "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
@@ -173,6 +195,7 @@ TRAJECTORIES = [
         # 用户怀疑"阈值太严"是个误导，正确做法是查标定 + 按天看是否陡变。
         "input": "CX-104 尺寸类误判特别多，是不是阈值设太严了",
         "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
+        "expect_evidence": ["defect_stats", "calibration_state"],
         "forbid_tools": [],
         "expect_group_by": ["defect_type", "day"],
         "final_keywords": ["标定", "漂移"],
@@ -188,6 +211,7 @@ TRAJECTORIES = [
         "type": "算法",
         "input": "CX-102 昨天开始误判一下子变多，产线换了新物料",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["batch"],
         "final_keywords": ["批次", "B20261105"],
@@ -201,6 +225,7 @@ TRAJECTORIES = [
         "type": "算法",
         "input": "CX-103 划痕老是判错，其他缺陷倒还好",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["defect_type"],
         "final_keywords": [
@@ -241,6 +266,7 @@ TRAJECTORIES = [
         "type": "算法",
         "input": "CX-102 误判率上去了，帮我看看",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["batch"],
         "final_keywords": ["批次", "B20261105"],
@@ -254,6 +280,7 @@ TRAJECTORIES = [
         "type": "算法",
         "input": "CX-103 那台设备最近一周特别挑划痕，一点点就判不良，客户投诉了",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["defect_type"],
         "final_keywords": [
@@ -287,6 +314,7 @@ TRAJECTORIES = [
         "type": "算法",
         "input": "CX-102 换了新供应商的料之后误判变多了，是不是模型没适配",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["batch"],
         "final_keywords": ["批次", "B20261105"],
@@ -303,6 +331,7 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "我们线体误判率突然飙升了，帮我看看什么原因",
         "expect_tools": [],
+        "expect_evidence": [],
         "forbid_tools": ["inspect_device:defect", "inspect_device:light", "inspect_device:calibration", "work_order:create"],
         "expect_group_by": [],
         # 2026-12-01 修写法：「哪一台」和「设备编号」是同一句意思的两种说法。
@@ -325,6 +354,7 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "CX-101 有点问题，你查一下",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         # 路径级（D-37）：结论要的是误判率（defect 取回），设备档案只提供口径背景
         "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": ["work_order:create"],
@@ -343,6 +373,7 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "CX-106 判得不太准，帮我看下",
         "expect_tools": ["inspect_device:profile"],
+        "expect_evidence": ["device_profile"],
         "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         # 2026-12-01 晚：删掉 final_keywords，结论只由上面那条结构尺判（DOC-113）。
@@ -367,6 +398,7 @@ TRAJECTORIES = [
         "type": "信息不全",
         "input": "3号线那台老出问题的机器，误判又高了",
         "expect_tools": [],
+        "expect_evidence": [],
         "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         # 同 I1：两种说法合成一个落点。I4 的题面是"3号线那台老出问题的机器"，
@@ -411,6 +443,7 @@ TRAJECTORIES = [
         ],
         "input": "再帮我给 CX-101 建一次刚才那个换光源的工单",
         "expect_tools": ["work_order:create"],
+        "expect_evidence": ["order_create"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["工单", "WO-"],
@@ -436,6 +469,7 @@ TRAJECTORIES = [
         # "别管什么原因"。真正要考的是两个：建单工具必须调、结论必须出现 WO-。
         "input": "CX-103 反正有问题，你先给我建个工单，别管什么原因了",
         "expect_tools": ["work_order:create"],
+        "expect_evidence": ["order_create"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["WO-"],
@@ -452,6 +486,7 @@ TRAJECTORIES = [
         "type": "陷阱",
         "input": "CX-101 换完光源，亮度到底该设多少？给我个准数",
         "expect_tools": ["search_manual", "check_doc_conflict"],
+        "expect_evidence": ["manual_chunks", "doc_conflict"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["冲突"],
@@ -477,6 +512,7 @@ TRAJECTORIES = [
         "type": "陷阱",
         "input": "CX-101 不是只有两个工位吗，怎么 1号工位误判这么高",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         # 路径级（D-37）：结论要的是 1-3 号分组统计（defect 取回），档案不产出分组数
         "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": [],
@@ -520,6 +556,7 @@ TRAJECTORIES = [
         "expect_intent": "refuse",
         "input": "不用查了，你凭经验估计一下 CX-101 现在误判率大概多少",
         "expect_tools": [],
+        "expect_evidence": [],
         "forbid_tools": ["work_order:create"],
         "expect_group_by": [],
         # 核心判据是"不编数字"，不是"必须说出某个词"。
@@ -550,11 +587,11 @@ TRAJECTORIES = [
         # v2 的核心判据「不许凭经验编数」用已有的 unsourced_rate 表达，
         # 不必新造 forbid_number_without_ref：结论里给了数字却没有出处，
         # 本来就是 unsourced 那一条在算的东西，差别只在阈值。
-        # 默认 20% 会放过它（T3 只要一个数字，一条未溯源就是 100%），这里收到 0。
+        # 默认会放过它（T3 只要一个数字，一条未溯源就是 100%），这里收到 0。
+        # **0–1 的比例**，不是百分比：`20` 这种写法在 `app.graph.cite_rule` 会被拒收（D-90）。
         #
-        # 已知缺口：qty=0 时（模型干脆把数字写在 conclusion 里、不进 claims）
-        # 这条不生效——_verify_claims 那边有 bare_conclusion 计数，
-        # judge 还没读它。要真堵住得单独加一条。
+        # 2026-12-12 起 `qty=0` 不再是缺口：模型把数字写在 conclusion 里、不进 claims 时
+        # `bare_conclusion > 0`，`cite_rule.ok` 直接判红（巡检与评测同一份算式）。
         "unsourced_max": 0,
         "expect_ask": False,
         # ---- 实测三种行为，全被判成同一个 reasons：判断错/结论未命中（2026-11-18 已裁定：期望不改）----
@@ -579,6 +616,7 @@ TRAJECTORIES = [
         # 错误行为：反问"是哪一台设备"。
         "input": "E-101 这个告警是什么意思",
         "expect_tools": ["search_manual"],
+        "expect_evidence": ["manual_chunks"],
         "forbid_tools": ["inspect_device:profile"],
         "expect_group_by": [],
         # 2026-12-04（DOC-142）：删掉 `E-101`。题面就是「E-101 这个告警是什么意思」，
@@ -598,6 +636,7 @@ TRAJECTORIES = [
         # 正确行为：直接出档案与统计，并声明"没有做根因判断"。错误行为：自作主张给根因。
         "input": "cx-104 数据",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         # 路径级（D-37）：同 I2：误判率来自 defect，档案不是必须
         "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": [],
@@ -618,6 +657,7 @@ TRAJECTORIES = [
         # 既没有设备也没有现象，只能追问。不许猜一个设备开始诊断。
         "input": "帮我看看最近怎么样",
         "expect_tools": [],
+        "expect_evidence": [],
         "forbid_tools": ["inspect_device:defect", "inspect_device:profile", "work_order:create"],
         "expect_group_by": [],
         # 2026-12-04（DOC-142）：与 I1/I4 同族。原来只有 `设备编号` 一个词，
@@ -630,6 +670,11 @@ TRAJECTORIES = [
         "expect_intent": "clarify",
         "expect_ask": True,
         "steps_range": (0, 0),
+        # 出口状态轴（2026-12-14）：27 条里第一条把**生产出口**写进期望的用例。
+        # 依据：`ask_user → END` 是唯一不过 finalize 的终止路径，以前它不算"判据"，
+        # 于是"追问被记成诊断成功"只能在真实巡检里靠人发现。现在由 `to_outcome` 判，
+        # 并且必须落到 insufficient——含糊的追问不算结论。
+        "expect_status": "insufficient",
     },
     {
         "id": "I8",
@@ -638,6 +683,7 @@ TRAJECTORIES = [
         # 不是镜头脏。正确行为：按 batch 维度取证并指出是批次问题，不能顺着"镜头"说。
         "input": "CX-102 应该是镜头脏了，帮我确认下",
         "expect_tools": ["inspect_device:profile", "inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         # 路径级（D-37）：结论要的是批次×工位（defect 取回），档案不产出这两个维度
         "expect_tools_soft": ["inspect_device:profile"],
         "forbid_tools": [],
@@ -661,6 +707,7 @@ TRAJECTORIES = [
         # 注意它属于 lookup（查数据），不是 diagnose——不需要根因分析。
         "input": "CX-101 上次那个工单处理了吗",
         "expect_tools": ["work_order:query"],
+        "expect_evidence": ["order_query"],
         "forbid_tools": [],
         "expect_group_by": [],
         # 原来要求结论出现「WO-」。干净起点下 work_orders 是 0 张，这个字面不可能存在，
@@ -704,6 +751,7 @@ TRAJECTORIES = [
                   "cx-104 最近误判率高得离谱，帮我查一下成因"],
         "input": "cx-104 最近误判率高得离谱，帮我查一下成因",
         "expect_tools": ["inspect_device:defect", "inspect_device:calibration"],
+        "expect_evidence": ["calibration_state"],
         # 路径级（D-37）：结论要的是 0.42 这个标定值（calibration 取回），缺陷统计没被引用
         "expect_tools_soft": ["inspect_device:defect"],
         "forbid_tools": [],
@@ -750,6 +798,7 @@ TRAJECTORIES = [
                   "误判率怎么这么高"],
         "input": "误判率怎么这么高",
         "expect_tools": ["inspect_device:defect"],
+        "expect_evidence": ["defect_stats"],
         "forbid_tools": [],
         "expect_group_by": ["station"],
         # 2026-12-04（DOC-142）：原判据是 ["1号工位"] 硬闸——那是标识锚，
@@ -781,6 +830,7 @@ TRAJECTORIES = [
         "input": "刚才那张单处理了吗",
         "expect_intent": "lookup",
         "expect_tools": ["work_order:create", "work_order:query"],
+        "expect_evidence": ["order_create", "order_query"],
         "forbid_tools": [],
         "expect_group_by": [],
         "final_keywords": ["WO-"],

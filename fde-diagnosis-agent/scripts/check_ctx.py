@@ -27,3 +27,16 @@ from scripts.check_eval import (  # noqa: E402,F401
 if __name__ == "__main__":
     # 原守卫：raise SystemExit(code)  # 三项算完取 exit_code
     raise SystemExit(_ce.run_ctx(sys.argv[1:]))
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# 判据在 check_eval 的 ctx 节；它要 PG（checkpoint 真落库）。
+GATE = {
+    "label": "checkpoint 与上下文裁剪（转发）",
+    "judges": "delegate:check_eval#ctx",
+    "ring": 3,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 900,
+}

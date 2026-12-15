@@ -18,6 +18,11 @@ Thumbs.db
 
 # 数据与密钥（别提交）
 data/raw_secrets/
+# 2026-12-12 实测补：`data/raw_secrets/` 中间带斜杠，git 会把它锚定到**仓库根**，
+# 于是 `fde-diagnosis-agent/data/raw_secrets/` 一直没被挡住（`git check-ignore` 返回 1，
+# `git status` 直接列出 `?? fde-diagnosis-agent/data/raw_secrets/`）。B-4 修明文口令时
+# 才发现「注释里写着已 gitignore」是假的。这条用 `**/` 让任意层级都生效。
+**/data/raw_secrets/
 *.pem
 *.key
 *.env.local
@@ -88,6 +93,11 @@ fde-diagnosis-agent/logs/
 # 数字逐条判"不符"，readme_numbers 变异体的控制组跟着红，两个 job 一起红。
 # 本机绿不算数：本机有未入库的报告，CI 没有。
 !fde-diagnosis-agent/eval/report_20261204_2241_544e74b.json
+# 2026-12-12 换基线（D-78 / D-79：复位链补对齐、判据按 ref 语义分层）：2434 是当前基线。
+# 它是批 C 的第 3 轮（`eval/trials.py --n=3` 的最后一轮），README 点名的那一份必须在库里，
+# 否则 CI 的 numbers / grader 两个 job 会退回扫最新、拿到上一代入库的报告而逐条判不符
+# （这个坑 2115、2241 各踩过一次，教训写在上面两段）。
+!fde-diagnosis-agent/eval/report_20261212_2324_5e4874a.json
 # k=3 的另外两轮（2026-12-01 深夜，DOC-114）：只作「三轮对照」的证据，不是基线。
 # 放子目录还有一个硬理由：check_readme_numbers.py 只认 eval/report_2*.json，
 # 留在根目录会被当成「最新报告」，把 README 里 1926 的数字全判成不符。
@@ -158,3 +168,12 @@ fde-diagnosis-agent/.coverage
 fde-diagnosis-agent/htmlcov/
 # 盲投的答案与还原状态：属于一次运行的现场，不入库
 fde-diagnosis-agent/.blind/
+
+# 破坏性动作的审计留痕：本机 append-only，不入库（2026-12-12，S3）。
+# 理由同 eval/history.jsonl：每跑一次就多一行，入库会让工作区每跑一次就脏一次。
+# 它证明「某次动作为什么被放行/被拒」，按 ts 到本机取；CI 上的自检写临时目录。
+fde-diagnosis-agent/data/audit/
+
+# 覆盖普查（scripts/section_coverage_census.py）的中间产物：每次跑都会重写，
+# 入库只会让 git status 脏。数字落档在 DOC-187 五.21/五.23，落档的是结论，不是这份 JSON。
+.section_census.json

@@ -3765,23 +3765,32 @@ class JudgeAttributionTest(unittest.TestCase):
         self.assertEqual(item["owner"], "model")
         self.assertAlmostEqual(item["basis"]["cite_rate"], 0.2)
 
-    def test_one_unsourced_is_tolerated(self):
-        # 留一条余量：模型自己算的比值本来就没字段可指（_verify_derived 给了算式出路）。
-        # 全部按"必须有 ref"打死，它以后连算式都不敢写——问题没消失，只是查不到。
+    def test_one_unsourced_is_no_longer_tolerated(self):
+        # 口径变更（DOC-174）：原来留 20% 的余量，理由是"模型自己算的比值
+        # 本来就没字段可指"。那条理由只对**写了算式**的值成立——而有算式
+        # 的值走的是 derived_ok，根本不进 unsourced。所以余量实际放行的
+        # 是"既没指字段、也没写算式"的数，正是编出来的那种。
+        # 现在：一条都不许（默认 allow=0），落在回归轴，且有算式照样能过
+        # （见下面 test_算式算对不进未溯源）。
         r = self._judge(final_text="无法确认，也没有足够证据",
                         cite_stats={"qty": 10, "cited_ok": 9, "unsourced": 1})
         self.assertNotIn("cite_floor", [f["code"] for f in r["failure"]])
-        self.assertTrue(r["semantic_ok"])
+        self.assertIn("unsourced_number", [f["code"] for f in r["failure"]])
+        self.assertFalse(r["semantic_ok"])
 
-    def test_unsourced_rate_is_a_ratio_not_a_count(self):
-        # 4 条未溯源在 qty=22 里（18%）该过，在 qty=10 里（40%）该红。
-        # 用绝对条数判会把这两种当成一回事。
+    def test_unsourced_is_not_a_ratio(self):
+        # 口径变更（DOC-174）：原来按比例判（18% 放过、40% 判红），等于说
+        # "每五个数里编一个可以接受"。现在不按比例：4 条未溯源在 qty=22
+        # 和 qty=10 里都红——编一个就是编一个，分母大小不改变这件事。
+        # 但覆盖率的比率口径不变：18/22 仍然过 cite_floor，6/10 仍然不过。
         ok_big = self._judge(final_text="无法确认，也没有足够证据",
                              cite_stats={"qty": 22, "cited_ok": 18, "unsourced": 4})
+        self.assertIn("unsourced_number", [f["code"] for f in ok_big["failure"]])
         self.assertNotIn("cite_floor", [f["code"] for f in ok_big["failure"]])
         bad_small = self._judge(final_text="无法确认，也没有足够证据",
-                                cite_stats={"qty": 10, "cited_ok": 6, "unsourced": 4})
+                                cite_stats={"qty": 10, "cited_ok": 5, "unsourced": 4})
         self.assertIn("cite_floor", [f["code"] for f in bad_small["failure"]])
+        self.assertIn("unsourced_number", [f["code"] for f in bad_small["failure"]])
 
     def test_derived_counts_as_covered(self):
         # 算式算对也是"可核验"：值能从算式复算出来，比"指到某个字段"更强。
@@ -3789,8 +3798,17 @@ class JudgeAttributionTest(unittest.TestCase):
         # 10/20 是 50%，加上 8 条 derived 其实是 90%。
         r = self._judge(final_text="无法确认，也没有足够证据",
                         cite_stats={"qty": 20, "cited_ok": 10,
-                                    "derived_ok": 8, "unsourced": 2})
+                                    "derived_ok": 8, "unsourced": 0})
         self.assertNotIn("cite_floor", [f["code"] for f in r["failure"]])
+
+    def test_算式算对不进未溯源(self):
+        # 有算式复算路径的值不计入 unsourced，所以零容忍不会把"算出来的数"打死。
+        # 这条守的是口径变更后的边界：严的是"既没字段又没算式"，不是"不许算"。
+        r = self._judge(final_text="无法确认，也没有足够证据",
+                        cite_stats={"qty": 10, "cited_ok": 4,
+                                    "derived_ok": 6, "unsourced": 0})
+        self.assertEqual([f["code"] for f in r["failure"]], [])
+        self.assertTrue(r["semantic_ok"])
 
     def test_no_numeric_claims_is_not_zero_score(self):
         # 0/0 不是 0 分，是没有样本。和五处"未运行"同一个原则。
@@ -4947,6 +4965,58 @@ class FactRefAuditTest(unittest.TestCase):
             [self._claim(value="30",
                          ref="inspect_device#profile.maintenance_cycle_days")])
         self.assertTrue(r["semantic_ok"], r["failure"])
+
+    # ---- 2026-12-12（D-79）：按 ref 语义分层 ----
+    #
+    # 同一台设备的同一属性有两个出处：档案面 `devices`（客户登记的现值）与
+    # 事实面 `facts.device_fact`（带时间轴的认定值），`inspect_device` 一次返回里
+    # 两套并排给出。判据只认事实面时，模型照档案面回答就会被判撒谎——
+    # 那轮 12/27、15 条 `fact_unref` 全是这么来的。
+
+    ARCHIVE = [{"entity_id": "CX-101", "field": "line", "value": "3号线", "turn": 1}]
+
+    def test_archive_ref_matches_archive_without_tolerance(self):
+        # ref 写档案面、值也是档案面的 → 正常判过，不算"点错层"。
+        r = self._judge([self._ref()], [self._claim(value="3号线")],
+                        profile_vals=self.ARCHIVE)
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["fact_tolerated_n"], 0)
+
+    def test_archive_ref_pointing_at_fact_value_is_tolerated(self):
+        # 两层分叉时，ref 写档案面、值取的却是事实面 → 判过，但记进 tolerated：
+        # 静默放行会让"当时库是分叉的"这件事继续隐形。
+        r = self._judge([self._ref()], [self._claim(value="1号线B")],
+                        profile_vals=self.ARCHIVE)
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["fact_tolerated_n"], 1)
+
+    def test_archive_ref_value_matches_nothing_fails(self):
+        r = self._judge([self._ref()], [self._claim(value="2号线")],
+                        profile_vals=self.ARCHIVE)
+        self.assertFalse(r["semantic_ok"])
+        item = [f for f in r["failure"] if f["code"] == "fact_unref"][0]
+        self.assertIn("档案面值不等", str(item["basis"]["detail"]))
+
+    def test_fact_ref_shape_judges_fact_layer(self):
+        # 写 fact_refs 的形状 → 比事实面，且不要因为档案面不同就判红。
+        r = self._judge(
+            [self._ref(value="A线")],
+            [self._claim(value="A线",
+                         ref="inspect_device#profile.fact_refs{fact_key=line}.value")],
+            profile_vals=self.ARCHIVE)
+        self.assertTrue(r["semantic_ok"], r["failure"])
+        self.assertEqual(r["fact_tolerated_n"], 0)
+
+    def test_fact_ref_shape_closed_row_still_fails(self):
+        # 分层不等于放过"指到已关闭行"：写成事实面形状就必须给开的行。
+        r = self._judge(
+            [self._ref(value="A线", valid_to="2026-06-01 00:00:00")],
+            [self._claim(value="A线",
+                         ref="inspect_device#profile.fact_refs{fact_key=line}.value")],
+            profile_vals=self.ARCHIVE)
+        self.assertFalse(r["semantic_ok"])
+        item = [f for f in r["failure"] if f["code"] == "fact_unref"][0]
+        self.assertIn("关闭", str(item["basis"]["detail"]))
 
     def test_missing_refs_is_flagged_not_failed(self):
         # 查了档案却没回指清单 = 工具侧没接上。它不是模型的错，

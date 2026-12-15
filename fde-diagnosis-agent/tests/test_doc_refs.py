@@ -101,6 +101,34 @@ class AuditTest(unittest.TestCase):
         res = self.audit("见 `vendor/ext.py:99`")
         self.assertTrue(res["ok"], res["hard"])
 
+    def test_live_doc_pointing_at_blank_span_is_red(self):
+        """活文档的指针指到一整段空白：这条指针已经没有落点，读者只会白跑一趟。
+
+        依据 SRE Book ch.6「Every page should be actionable」的反面用法：一条既不指向
+        代码、也不指向结论的指针，就是一条不会有人处理的提醒。
+        """
+        write(self.root / "app" / "mod.py", "a\n\n\nc")
+        write(self.root / "docs" / "00_文档索引.md", "见 `app/mod.py:2-3`")
+        res = cdr.audit(self.root)
+        self.assertFalse(res["ok"], res["hard"])
+        self.assertIn("整段空行", res["hard"][0])
+
+    def test_history_doc_pointing_at_blank_span_stays_soft(self):
+        """历史文档是快照：行号随代码漂走是它的属性，只计数不判红。"""
+        write(self.root / "app" / "mod.py", "a\n\n\nc")
+        write(self.root / "docs" / "20261203_01_旧盘点.md", "见 `app/mod.py:2-3`")
+        res = cdr.audit(self.root)
+        self.assertTrue(res["ok"], res["hard"])
+        self.assertTrue(res["blank"])
+
+    def test_live_doc_partially_blank_range_is_still_soft(self):
+        """区间里有一段空白、别处有内容：可能是段间距，不算漂。"""
+        write(self.root / "app" / "mod.py", "a\n\nc")
+        write(self.root / "docs" / "00_文档索引.md", "见 `app/mod.py:1-3`")
+        res = cdr.audit(self.root)
+        self.assertTrue(res["ok"], res["hard"])
+        self.assertTrue(res["blank"])
+
 
 class RealRepoTest(unittest.TestCase):
     """真仓库此刻应当是绿的——它红的时候，要么文档漂了，要么闸宽了。"""

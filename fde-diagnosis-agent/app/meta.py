@@ -162,6 +162,41 @@ GRADER_FILES = (
     # 改 `aggregate` 之后，历史 `trials_*.json` 里的 pass^k 与新的不是同一把尺子
     # 量出来的，但四轴上原本毫无痕迹——和"数据接入层不在任何轴里"是同一类空洞。
     "eval/trials.py",
+    # 覆盖分档（2026-12-12 补登记）。它也不判单条过不过，但它决定
+    # "工具轴/维度轴/关键词轴判了几条"怎么数：`None` 落"未判"还是"满分"、
+    # 0 与 None 合不合并、满分率的分母是总数还是判过的数。
+    # 与 trials.py 同一个理由：改它之后，两份报告的"覆盖率 1.0"含义不同，
+    # 而 code_hash 与旧 grader_hash 都不会变——那就等于口径变了却没有轴记录。
+    "eval/coverage3.py",
+    # 两条轴（2026-12-12 补登记）。它决定"一条红算不算过"的**语义**：
+    # 哪些 code 进回归轴（破一条即不绿）、哪些进能力轴（按项给部分分）、
+    # 哪些只记不判。改这张表 = 同一份轨迹算出两个不同的过/不过，
+    # 而 code_hash 不会变——不登记就是尺子换了却没痕迹。
+    "eval/graders.py",
+    # 证据种类（2026-12-12 补登记）。它决定"哪类证据算拿到了"：返回体哪些键算
+    # 证据、否定回答（查无此设备）算不算拿到、调了报错算不算没拿到、加了第二个
+    # 生产者算不算同一类。改它 = 同一条轨迹算出不同的 tool_grasp 与 tool_missing，
+    # 而 code_hash 不变——同上面几条理由，不登记就是尺子换了却没痕迹。
+    "eval/evidence.py",
+    # 未溯源口径的唯一实现（2026-12-12 补登记，D-90）。它决定"结论里有几个数没出处"
+    # 怎么折算成过/不过：比例量纲、按条数取整、`bare_conclusion` 判红。
+    # `run_eval.judge` 里 `unsourced_number` 直接调它 → 改它，同一份轨迹算出的
+    # verdict 会变，而 code_hash 一个字不动。按本元组开头那句分界线（参与 judge()
+    # 的决策吗）归尺子。同一个文件也被 `app/autodiag/runner` 用来判巡检，
+    # 那一侧不进 code_hash：巡检读的是已有 trace，不改模型看到的东西。
+    # 失效条件：若将来把"绝对条数上限"另立字段并挪进判据层，这行不变；
+    # 若把这段算式拆回 run_eval，必须同步从这删并补登记新的落点。
+    "app/graph/cite_rule.py",
+    # 出口判定（2026-12-14 补登记）。`eval/run_eval.judge` 现在把 state 交给
+    # `app.autodiag.judge.to_outcome` 算出口状态，用例可用 `expect_status` 判红。
+    # 按本节分界线（参与 judge() 的决策吗），这两份都参与：
+    #   - `judge.py`  决定五态与 kind_source，改它同一份轨迹可能从 insufficient 变 ok；
+    #   - `contract.py` 定义 DiagStatus 这套状态集合本身（还决定 usable/severity）。
+    # 代价：这两个文件也被 autodiag 巡检链使用，那一侧的改动会一并动 grader_hash——
+    # 宁可误报「尺子变了」，也不要漏报。失效条件：若出口状态轴不再参与任何 verdict，
+    # 从这删两行，并把 eval 里那处 to_outcome 接线一起摘掉。
+    "app/autodiag/judge.py",
+    "app/autodiag/contract.py",
 )
 
 # 夹具（判据的"考卷"）：2026-12-01 从 GRADER_FILES 里搬出来，单独一根诊断轴。

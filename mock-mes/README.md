@@ -2,19 +2,105 @@
 
 > 模拟"客户现场那台质量管理后端"。不是又一个 demo 服务，是给数据治理判据换一个真实的靶子。
 
+**最后核对：2026-12-12** · 依据 `dsn.py`（`ROLES` / `SECRET_FILE`）与 `scripts/bootstrap.ps1`（取口令顺序）的现状。
+改动这两处时请顺手改这一节，否则它就会变成「看着权威、其实已经不对」的那种文档。
+
 ## 为什么单独一个库
 
 `fde_sandbox` 里我们自己说了算，权限松、能随便改。客户现场不是：只读账号、结构在对方手里、
 改字段不通知。这些差异只有换一台库才演得出来。
 
-## 四个账号的分工
+## 准备环境与从零跑通（按这个顺序）
+
+三件事有硬次序：**先有口令 → 再建角色 → 再灌数据**。`bootstrap.ps1` 取不到口令就直接停，
+不拿默认口令顶上——默认口令顶上去的那一刻，「我配好了」和「我在用演示口令」长得一模一样。
+（那三个角色的口令原来就写在 `sql/001_roles.sql` 里、也就是写在公开仓的源码里，12-12 起全部外置。）
+
+### ① 起库，确认 5432 通
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 5432     # True 再往下，False 先去看服务
+```
+
+### ② 写 `mock-mes/data/raw_secrets/dsn.json`（已 gitignore）
+
+四个键，键名与 `dsn.py` 的 `ROLES` 一一对应；值是一条**带口令的完整连接串**：
+
+| 键 | 账号 | 给谁用 |
+|---|---|---|
+| `qms` | `qms_app` | 客户业务系统（只 DML） |
+| `ro` | `ro_reader` | 开给我们的只读账号 |
+| `aud` | `auditor` | 审计员（只看 `aud` schema） |
+| `gate` | `gate_caller` | 敲 `gov.read_guarded` 的门口账号 |
+
+形状（口令按 `sql/001_roles.sql` 那三个角色的实际取值填，别抄示例）：
+
+```json
+{
+  "qms": "postgresql://qms_app:<口令>@localhost:5432/fde_client",
+  "ro": "postgresql://ro_reader:<口令>@localhost:5432/fde_client",
+  "aud": "postgresql://auditor:<口令>@localhost:5432/fde_client",
+  "gate": "postgresql://gate_caller:<口令>@localhost:5432/fde_client"
+}
+```
+
+**环境变量优先，缺的键才回落到这个文件**：`FDE_CLIENT_QMS_DSN` / `FDE_CLIENT_RO_DSN` /
+`FDE_CLIENT_AUD_DSN` / `FDE_CLIENT_GATE_DSN`（完整串），另有 `FDE_PG_SUPER_DSN` /
+`FDE_PG_SUPER_PASSWORD` 给 `bootstrap.ps1` 建角色用。
+
+两条失效条件先写在前面，免得下次当 bug 查：换机器没带这个文件、也没设环境变量 →
+`password authentication failed`，这是**没配**不是代码坏了；`dsn.py` 的第三条兜底
+（不带口令的 `postgresql://<角色>@localhost:5432/fde_client`）只对 localhost 成立。
+
+### ③ 建角色、建库、建 schema
+
+```powershell
+powershell -File scripts\bootstrap.ps1        # 001 → 002 → 003，幂等，重复跑不报错
+```
+
+### ④ 灌数据（这个顺序不能换）
+
+`bootstrap` → `004/005`（主数据六表 + 种子）→ `006/007`（业务五表 + 种子）→ `008`（治理四表 + 灌登记册）
+→ `011`（工位稳定键；存量库是升级，新装是空操作）→ `012`（整改单表）→ `013`（判据运行台账）
+→ `014`（中控台事件表）→ `015`（常见问题目录）→ `016`（目录补 scope / targets 两列，必须在 015 之后）
+→ `009`（两条空值补丁，必须在 `007` 之后 —— `007` 清空业务表重灌，跑完不补 009，那两条 NULL 行就没了）
+→ `010`（审计触发器 + 越权安全阀，放最后）
+
+跑故障注入或变更模拟前先 `pg_dump` 一份；改坏了按这个顺序重灌，40 秒左右。
+
+### ⑤ 验三条取数路
+
+见下一节。至少跑通 `python scripts\query_readonly.py`（应看到 `[ok]` 行数 + 越权被拒），
+它同时证明口令配对了、只读账号确实读不了 `gov`。
+
+### ⑥ 起服务、跑演示验收
+
+```powershell
+powershell -File api\run.ps1                       # 8021，别用双击 index.html
+python -X utf8 scripts\verify_demo.py              # 14 项：能开 / 白名单 / 互斥 / 只本机 / 真跑 / 读面未变
+```
+
+`verify_demo.py` 会真调一次巡检再调一次处置清单，要求 8021 在跑、库里有数据。
+它断的是「不崩 + 幂等」，不断 `exit==0`：巡检第一次跑到新事件时按设计退 1（`patrol.py` 末行），
+紧接着同一份数据再跑一次必须退 0。
+
+## 五个账号的分工
 
 | 角色 | 能做什么 | 演谁 |
 |---|---|---|
 | `postgres` | DDL + DML | 客户 DBA |
 | `qms_app` | 只 DML；`CREATE` 必须被拒；只能写审计、读不了审计 | 客户业务系统 |
-| `ro_reader` | 只 `SELECT`，只在 `public` | 开给我们的只读账号 |
+| `ro_reader` | 只 `SELECT`，只在 `public`；连接带 `default_transaction_read_only=on` | 开给我们的只读账号 |
 | `auditor` | 只看 `aud` schema | 审计员 |
+| `gate_caller` | 只被授予 `gov.read_guarded` 的 `EXECUTE` | 敲阀门的门口账号（演「拒绝也留痕」） |
+
+**口令不在代码里**：每个角色一条 DSN，按「环境变量 → `data/raw_secrets/dsn.json`
+（已 gitignore）→ 不带口令的兜底」取，见 `dsn.py`。少了就停，不会拿默认口令顶上。
+
+**为什么阀门不给 `ro_reader` 敲**：这条函数在拒绝时要往 `aud.audit_log` 写一条，
+而 `ro_reader` 的连接是只读事务——事务只读挡的是事务，`SECURITY DEFINER` 换的是权限、
+换不掉这个属性，所以「只读账号」和「拒绝留痕」在同一个事务里不可能同时成立。
+拆一个只拿 `EXECUTE` 的账号，两种保证各自保住。详见 `sql/010_audit.sql` 第 6 节。
 
 ## 三条取数路（同一份数据，三种信号强度）
 
@@ -145,7 +231,8 @@ scripts/verify_obs.py      可观测性六段验收（O1–O6）
 scripts/verify_logs.py     运行日志八段验收（L1–L8：轮数/判据条数/轨迹份数/账平/穿越/不污染指标/页面锚点/每日统计复算）
 ```
 
-**执行顺序**：`bootstrap.ps1` → `004/005`（主数据）→ `006/007`（业务）→ `008`（治理）→ `011`（工位稳定键，存量库升级；新装由 004/005/006 直接建，跑到这里也是空操作）→ `012`（整改单表）→ `009`（空值补丁）→ `010`（审计触发器）。跑故障注入或变更模拟前先 `pg_dump` 一份；改坏了按这个顺序重灌，40 秒左右。
+**执行顺序**：见上面「准备环境与从零跑通」第 ④ 步——**只写那一处**。这里原来自己写了一份（停在 `012`），
+`013`–`016` 加进来之后没跟上，于是「按 README 装」会缺四张表；两份都写就是两份都会过期。
 `007` 会清空业务表重灌，跑完必须再跑 `009`，否则那两条 NULL 行没了。
 
 连接串在 `.env`（不入库）。

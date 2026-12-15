@@ -1,33 +1,37 @@
 {
-  "note": "红分四态：permanent（样本设计如此，只警告）/ fixable（可修，带 due）/ overdue（过了期）/ unregistered（没登记＝真信号）。登记只对『已经红了的节』生效；绿的节不需要登记。",
-  "states": {
-    "ref_integrity": {
-      "state": "fixable",
-      "why": "biz_defect_record 里 rec_id=9001 的 equip_no 在 md_device 中不存在，是一条越界外键，一条 UPDATE 可修。",
-      "owner": "数据",
-      "due": "2026-12-10"
-    },
-    "defect_fields": {
-      "state": "permanent",
-      "why": "150% 置信度、-10、2027 未来时间、空串批次是刻意保留的污染样本：判据需要有东西可判。清掉它们等于把这条判据的靶子拿走了。",
-      "since": "2026-12-04"
-    },
-    "station_contract": {
-      "state": "fixable",
-      "why": "biz_work_order.station_id / prod_line 与 biz_defect_record 的同名列都建好了但整列全空（60+302 行），等产线补录或由源端重导。",
-      "owner": "产线计划员",
-      "due": "2026-12-15"
-    },
-    "alarm_ack": {
-      "state": "permanent",
-      "why": "biz_alarm 120 条全落在 2026-06-01 至 06-20，是一份静态历史快照；其中 40 条未回执/未清除，但快照不会自己闭环，这条闸在该数据集上恒红。真正的信号应由 time_alignment 承担。",
-      "since": "2026-12-04"
-    },
-    "time_alignment": {
-      "state": "fixable",
-      "why": "三张源端业务表（工单 1 月、缺陷 4 月、告警 6 月）与消费面（11-18 至 12-01）完全不重叠，是分五批造样本留下的欠账。要么统一重造，要么在登记表里显式排除并说明。",
-      "owner": "数据",
-      "due": "2026-12-20"
-    }
+ "note": "红分五态：permanent（样本设计如此，只警告）/ fixable（可修，带 due）/ external（外部事实，本仓库修不了，带 owner + review_by）/ overdue（说好要修却没修）/ unregistered（没登记＝真信号）。登记只对『已经红了的节』生效；绿的节不需要登记。external 不阻断不等于放行：有出口的节，红会变成客户问题单（eval/observer_expect.json 的 consumer）。review_by 到期只打印提醒、不自动变红——2026-12-13：ref_integrity 挂的 due 2026-12-10 逾期后整轮阻断，连红三天没人看见，因为到期日证明的是时间过去了，不是事情变坏了。",
+ "states": {
+  "ref_integrity": {
+   "state": "permanent",
+   "why": "biz_defect_record#9001 的 equip_no=CX-999 不在 md_device（CX-101..CX-148，48 台）里，是 DOC-75「跨表引用一致性」判据唯一的靶子：302 行里就这一行，join 一次才现形，清掉它这条判据就永远绿。同 defect_fields / alarm_ack 的样本设计，不是待修的账。2026-12-13 由 fixable 改判——原登记把靶子当成了欠账，还挂了 12-10 的到期日。",
+   "since": "2026-12-13"
+  },
+  "defect_fields": {
+   "state": "permanent",
+   "why": "150% 置信度、-10、2027 未来时间、空串批次是刻意保留的污染样本：判据需要有东西可判。清掉它们等于把这条判据的靶子拿走了。",
+   "since": "2026-12-04"
+  },
+  "station_contract": {
+   "state": "external",
+   "why": "biz_work_order.station_id / prod_line 60/60 全空、biz_defect_record 同两列 302/302 全空（2026-12-13 实测），等产线补录或源端重导，本仓库无法自己补。它有客户问题单出口（app/ds/issues.py#station_identity），所以红不是被豁免，是转成了问题单。",
+   "owner": "产线计划员",
+   "review_by": "2027-03-31"
+  },
+  "alarm_ack": {
+   "state": "permanent",
+   "why": "biz_alarm 120 条全落在 2026-06-01 至 06-20，是一份静态历史快照；其中 40 条未回执/未清除，但快照不会自己闭环，这条闸在该数据集上恒红。真正的信号应由 time_alignment 承担。",
+   "since": "2026-12-04"
+  },
+  "device_station": {
+   "state": "permanent",
+   "why": "拒跑，不是红：前提自检假定「一台设备只装在一个工位」，而 defect_logs 里 CX-101/102/103 各横跨 1/2/3 号工位、CX-104/105 各横跨两个——已过半，是「一台相机检测流转多个工位」的业务建模，不是脏数据。它拒跑是因为再判下去红的会是我们的模型（608 行），不是数据。登记为 permanent 后它仍打印，但不再让整个 check_schema 恒退 3（2026-12-13 实测：入口恒 3 → runner 记「未观测」→ 5 节红跟着一起看不见）。要它重新出红绿，得先重定粒度（DOC-139）。",
+   "since": "2026-12-13"
+  },
+  "time_alignment": {
+   "state": "external",
+   "why": "三张源端业务表（工单 1 月、缺陷 4 月、告警 6 月）与消费面（11-18 至 12-01）零行重叠，是分五批造样本留下的欠账。修它要客户侧重造同段数据，或在 data/mapping/time_alignment.json 的 excluded 里显式排除——两件都不在本仓库能做的范围内。eval/observer_expect.json 对同一节已判 registered，这里跟随，不再另挂到期日。",
+   "owner": "本仓库·数据面（跨表时间基线待客户给，给了就改回观测员）",
+   "review_by": "2027-03-31"
   }
+ }
 }

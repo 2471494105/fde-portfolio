@@ -21,6 +21,7 @@ registry，会让 E 判据拿工单行去喂它们（字段根本不存在），
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, tzinfo
 
 from . import status_policy as sp
@@ -65,6 +66,16 @@ def conf_pct_range(rows: list[dict], spec: dict, key: str, now: str | None = Non
         except (TypeError, ValueError):
             rid = _rid(r, key, i)
             problems.append(f"{rid}：conf_pct 不是数字（{v!r}）")
+            ids.append(rid)
+            continue
+        # `float("nan")` 不抛异常，而 nan 与任何数比较都是 False——于是
+        # `nan < lo` 和 `nan > hi` 同时为 False，这一行会**静默通过**（F-17）。
+        # `float("inf")` 则是另一边：`inf > hi` 为真，报成"越界"，
+        # 而真实问题是"这个值根本不是可用的度量"。两种都归到"不是数字"，
+        # 不归"越界"——分类错了，看板会把数据源的问题记成量纲问题。
+        if not math.isfinite(num):
+            rid = _rid(r, key, i)
+            problems.append(f"{rid}：conf_pct 不是有限数（{v!r}）")
             ids.append(rid)
             continue
         if num < float(lo) or num > float(hi):

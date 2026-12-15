@@ -19,6 +19,12 @@
 """
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import os
 import subprocess
@@ -27,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 SCHEMA = "probe"
 TABLE = "wo_b"
 PY = sys.executable
@@ -146,8 +152,10 @@ def main(argv: list) -> int:
          f"SELECT 'B-REWORK-1', station_no, equip_no, opened_at, 'rework', stage_id, "
          f"priority, maintenance_team_id FROM public.biz_work_order LIMIT 1")
     env = dict(os.environ, FDE_STATUS_CLIENT="client_b_odoo", PYTHONIOENCODING="utf-8")
+    # `--no-record`：这是夹具，判的是 exit 与关键串。不脱账的话，临时 schema 上的
+    # 一次 fail 会顶替 `status_policy` 在台账里的最近一行，读侧就把夹具当客户现场。
     r = subprocess.run([PY, "-X", "utf8", "scripts/check_status_policy.py",
-                        f"--dsn={DSN}", f"--table={SCHEMA}.{TABLE}"],
+                        f"--dsn={DSN}", f"--table={SCHEMA}.{TABLE}", "--no-record"],
                        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", env=env)
     chk("K5-5 未折词 → B 判据 exit 1", r.returncode, 1)
     chk("K5-5 报出 rework", "rework" in (r.stdout + r.stderr), True)
@@ -155,7 +163,7 @@ def main(argv: list) -> int:
 
     psql(f"DELETE FROM {SCHEMA}.{TABLE} WHERE state = 'rework'")
     r2 = subprocess.run([PY, "-X", "utf8", "scripts/check_status_policy.py",
-                         f"--dsn={DSN}", f"--table={SCHEMA}.{TABLE}"],
+                         f"--dsn={DSN}", f"--table={SCHEMA}.{TABLE}", "--no-record"],
                         cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", env=env)
     chk("K5-5 删掉 rework → B 判据 exit 0", r2.returncode, 0)
 

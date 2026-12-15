@@ -22,6 +22,12 @@ T15 再补一个漏洞：E 判据只看得见走入口的调用。有人绕过�
 """
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import os
 import sys
 from pathlib import Path
@@ -29,7 +35,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 CHECK = "work_order_state_stage_conflict"
 COVER = "status_vocabulary_coverage"
 
@@ -156,7 +162,9 @@ def main() -> int:
     print("== T14-6 端到端：五条判据（B 客户）")
     env = dict(os.environ, FDE_STATUS_CLIENT="client_b_odoo", PYTHONIOENCODING="utf-8")
     import subprocess
-    r = subprocess.run([sys.executable, "-X", "utf8", "scripts/check_status_policy.py", "--skip-db"],
+    # `--no-record`：夹具跑出来的 ok/fail 不属于客户现场，见 K-13 文档第三节。
+    r = subprocess.run([sys.executable, "-X", "utf8", "scripts/check_status_policy.py",
+                        "--skip-db", "--no-record"],
                        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", env=env)
     print("  " + "\n  ".join(l for l in (r.stdout or "").strip().splitlines()))
     chk("T14-6 E ok 且 exit 0", r.returncode == 0 and "E_unsupported_checks" in r.stdout

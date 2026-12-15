@@ -38,6 +38,12 @@
 退出码：0 = 跑完且聚合成功；1 = 某一轮跑挂；3 = 复位失败（起点不确定，不许继续）。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import json
 import re
@@ -53,7 +59,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN = admin(db="fde_rag")
 SEED_SQL = ROOT / "data" / "seed" / "002_data.sql"
 REPORT_DIR = ROOT / "eval"
 
@@ -124,6 +130,67 @@ def seed_mismatch(counts):
     """行数与种子态不符的地方，返回人话列表（空 = 已复位）。"""
     return [f"{k}={counts.get(k)}，种子态应为 {want}"
             for k, want in SEED_COUNTS.items() if counts.get(k) != want]
+
+
+# ---- 复位之后的对齐链（D-78） ----------------------------------------------
+#
+# 种子只重放 `data/seed/002_data.sql`，而这份种子**一个字都不写 `facts.*`**
+# （2026-12-12 grep 实测 0 命中）。事实层是 SCD，它的当前值来自
+# `md_device → stg.devices →（投影）→ facts` 这条链，复位不会回滚它。
+# 于是每复一次位，档案面回到种子（`3号线 / 1-3号工位 / 90`）、事实面留在上次
+# 对齐后的值（`A线 / 1号工位 / 30`），两层必然分叉——`inspect_device` 一次返回里
+# 就同时带着两套值，模型照档案面答、`_fact_audit` 只认事实面，
+# 每条涉设备的结论都被判「值不等」。
+#
+# 2026-12-04 22:54 那次 k=3 的 40.7%（11/27）与 2026-12-12 22:43 的 12/27 是同一件事，
+# 两次都不是模型退步。当时用的是**库外三步**（reset → align → sync → 断言），
+# 这里把那条临时链固化进复位：链在，起点就在。
+#
+# 为什么不改种子（D-78 的 A 方案）：把 32 个对齐后的单元格写进 `002_data.sql`
+# 等于让种子手抄一份 MES，`md_device` 再变一次就又要手抄一次，
+# 而"种子 = 台账的派生"这件事没有任何机器检查守着。链式复位反过来：
+# 种子保持自包含，对齐由脚本现算，谁变了都从源头重新推。
+#
+# 失效条件：
+# ① `stg.devices` 空了或被别的租户污染 → 第二步的断言会红，本链报 ResetError，不静默继续；
+# ② 将来事实层改成"从 devices 派生"→ 本链退化成同义反复，应改判派生链是否断；
+# ③ 某个字段只在档案面、从不进事实层（例如纯运维字段）→ 会一直报"事实层缺这个键"，
+#   处置是把它从 `eval/layers.FIELDS` 里删掉并登记，不是在这里加白名单。
+ALIGN_STEPS = (
+    ("档案面←台账", ROOT / "scripts" / "align_client_mes.py"),
+    ("事实层←中间层", ROOT / "scripts" / "sync_facts_from_stg.py"),
+)
+
+
+def run_align_chain():
+    """复位之后把两层对齐到同一条链上，返回 (每步摘要, 剩余差异)。
+
+    每步都用 `--apply` 真写，并 rely on 脚本自己的回读断言（两个脚本都带了；
+    见 `align_client_mes.verify` 与 `sync_facts_from_stg` 顶部"两条回读断言"）。
+    非 0 退出即抛 ResetError——"链断了一半"比"没跑"更危险，因为它看起来像复位过了。
+    """
+    seen = []
+    for label, script in ALIGN_STEPS:
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", str(script), "--apply"],
+            cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8")
+        tail = [ln.strip() for ln in (proc.stdout or "").strip().splitlines() if ln.strip()]
+        if proc.returncode != 0:
+            raise ResetError(
+                f"对齐链第「{label}」步退出码 {proc.returncode}："
+                + (" / ".join(tail[-3:]) or "无输出"))
+        seen.append(f"{label}: {tail[-1] if tail else 'ok'}")
+    return seen, layer_gap()
+
+
+def layer_gap(dsn=DSN, tenant="client_a"):
+    """两层当前的逐键差异（空 = 一致）。只读。"""
+    import psycopg
+    from psycopg.rows import dict_row
+    from eval.layers import load_devices, load_facts, layer_diff
+    with psycopg.connect(dsn, row_factory=dict_row, autocommit=True) as conn:
+        return layer_diff(load_devices(conn), load_facts(conn, tenant))
 
 
 # ---- 聚合（纯函数：用现成报告就能验，不必真跑） ----------------------------
@@ -470,6 +537,18 @@ def run_trials(n, pass_args, reset=True, label=""):
             if bad:
                 raise ResetError("复位后库不是种子态：" + "；".join(bad))
             print("库已复位：" + " ".join(f"{k}={v}" for k, v in counts.items()))
+
+            # 复位只回滚了档案面；事实层那条 SCD 链要现推一次（见 ALIGN_STEPS 上面的注释）。
+            steps, gap = run_align_chain()
+            for line in steps:
+                print("  对齐 " + line)
+            if gap:
+                shown = "；".join(gap[:4]) + ("…" if len(gap) > 4 else "")
+                raise ResetError(
+                    f"复位后两层仍不一致（{len(gap)} 处）：{shown}。"
+                    "这时候跑出来的每条涉设备结论都会被判「设备事实无法回指」，"
+                    "而那是起点错，不是模型错——先修链，别拿这批数字做基线。")
+            print("  两层一致：devices × 7 键 == facts 当前行（client_a）")
 
         log_path = REPORT_DIR / f"trials_{label}_{i}.log"
         prev_mtime = max([p.stat().st_mtime for p in REPORT_DIR.glob("report_*.json")]

@@ -58,7 +58,20 @@ STATE_KEYS = (
     # 2026-11-30 实测漏了它：27 份快照重判时 20 份被"设备事实无法回指"判红，
     # 每一份都报"在事实层找不到对应行"——判据没坏，是快照里根本没有事实层。
     "fact_refs",
+    # 档案面（D-79）。`_fact_audit` 按 ref 语义分层比：`profile.line` 比这一层，
+    # `profile.fact_refs{fact_key=line}.value` 比上一行那一层。
+    # 缺了它，判据就只剩事实面，"模型照档案面答、判据按事实面判红"会原样复现。
+    "profile_vals",
 )
+
+# 允许缺席的键：缺席时的语义是"这份快照录于加这个键之前"，判法退化成旧口径，
+# 不是形状不符。
+#
+# 为什么必须有这张表：`STATE_KEYS` 一加键，41 份已录快照全部变 `stale`，
+# 而重录要真跑模型——那会让"加一个判据输入"变成"作废全部参考解"，
+# 于是下次没人愿意加输入。代价要写在明处：旧快照验证的是旧口径，
+# 新口径只在**新录**的快照上被验证（2026-12-12 起录的都带 profile_vals）。
+LEGACY_OPTIONAL = ("profile_vals",)
 
 
 def snapshot(state) -> dict:
@@ -162,7 +175,9 @@ def verify(trajs, ref_dir=REF_DIR) -> dict:
         # 是这份快照不再能代表"好答案"（缺字段会走默认值，凭空红或凭空绿）。
         # 2026-11-30 加 fact_refs 时就是这么露出来的：I8 那轮没跑过、快照还是旧的，
         # verify 报"设备事实无法回指"，读起来像判据坏了。
-        missing_keys = [k for k in STATE_KEYS if k not in (ref.get("state") or {})]
+        missing_keys = [k for k in STATE_KEYS
+                        if k not in (ref.get("state") or {})
+                        and k not in LEGACY_OPTIONAL]
         if missing_keys:
             result["stale"].append(cid)
             shapes.setdefault(cid, missing_keys)

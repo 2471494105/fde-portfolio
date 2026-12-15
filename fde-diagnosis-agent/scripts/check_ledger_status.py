@@ -71,3 +71,16 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "待做总表对账（转发）",
+    "judges": "delegate:check_docs#ledger_status",
+    "ring": 0,
+    "deps": "none",
+    "severity": "block",
+    "owner": "docs/",
+    "promotion": "blocking",
+    "budget_s": 60,
+}

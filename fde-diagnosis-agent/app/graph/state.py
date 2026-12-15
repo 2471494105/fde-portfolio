@@ -85,6 +85,17 @@ class State(TypedDict, total=False):
 
     # understand 的输出
     intent: str            # diagnose / lookup / knowledge / action / clarify
+    # 本轮**终点**自己声明的语义，不是意图理解的结果（2026-12-14）。
+    #
+    # 为什么另开一个字段：`ask_user → END` 是六条终止路径里唯一不经过 finalize 的，
+    # 它的返回值没有 intent。而 understand 那一轮的 intent 可能是 diagnose
+    # （"用户想诊断，但缺设备号才转去追问"），于是下游拿不到"这轮是追问"这个事实，
+    # 只能对正文猜词——模板追问「要排查原因：回一句查原因」就这么被判成了结论。
+    #
+    # 取值目前只有 "clarify"；空串表示"本轮没走到会声明终点的出口"。
+    # 由 intake 每轮清零：不清的话上一轮的追问标记会跟到下一轮，
+    # 让一条真结论被误降级。
+    terminal: str
     device_ids: list       # 模型从原话里抽到的设备号，可能 0 个或多个
     # 现象没有顶层字段：它只活在 slots["phenomenon"]。这里曾存过一份同值副本，
     # understand 每轮写两处——写漏一处，clarify 与 plan 就会看到两个版本。
@@ -158,6 +169,21 @@ class State(TypedDict, total=False):
     # value 双重比对；每项带 turn，判据取**最近一轮**那条，因此旧轮的值被新版本
     # 取代后会判「指到已关闭行」——结论用了过期事实，本来就该红。
     fact_refs: Annotated[list, _add_list]
+
+    # 档案面的结构化值（D-79）：每项 {"entity_id", "field", "value", "turn"}，
+    # 来自 `inspect_device` 返回里 `profile` 的**顶层**字段（`devices` 那一侧）。
+    #
+    # 为什么和 `fact_refs` 并列而不是合并：同一台设备的同一个属性有两个出处，
+    # 档案面（`devices`，客户登记的现值）和事实面（`facts.device_fact`，带时间轴的
+    # 认定值）。判据按 ref 的语义分层比——`profile.line` 比这一层，
+    # `profile.fact_refs{fact_key=line}.value` 比那一层。
+    # 合并成一个字段，就只剩"一套值"，判据只能猜模型引用的是哪一侧；
+    # 2026-12-12 那轮 12/27（15 条 `fact_unref`）就是判据只有事实面、
+    # 模型只能看见档案面造成的——工具一次返回里带着两套值，而判据只认一套。
+    #
+    # 同样累积（`_add_list`）的理由见 `fact_refs`：多轮里第 2 轮引第 1 轮查到的档案，
+    # 每轮清空就会把合法跨轮引用判成没写出处。取用时按 `turn` 取最近一条。
+    profile_vals: Annotated[list, _add_list]
 
     # 本轮字段（每轮重写）
     tool_names: list
@@ -241,6 +267,9 @@ RESET_EACH_TURN = {
     # understand 每轮重新判定路由来源。不清的话第 1 轮被规则命中的用例，
     # 第 2 轮明明走的是模型，报告上还写着 rule:xxx——误伤率统计会凭空多出一条。
     "route_by": "",
+    # 终点语义每轮清零（2026-12-14）。不清的话：第 1 轮追问写了 clarify，
+    # 第 2 轮明明正常下结论，却会被 to_outcome 按"这轮是追问"降级成 insufficient。
+    "terminal": "",
     # 同 route_by：每轮重判。不清会把上一轮模型判的结果带到下一轮，
     # 而这一轮如果被规则覆盖，模型其实也给了新判断，旧值就成了噪音。
     "model_intent": "",

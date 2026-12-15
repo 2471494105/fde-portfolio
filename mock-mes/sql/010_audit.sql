@@ -120,7 +120,12 @@ BEGIN
     RETURN '[]'::jsonb;
   END IF;
 
-  SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t ->> 'registry_id'), '[]'::jsonb)
+  -- ORDER BY 用 `t.registry_id` 而不是 `t ->> 'registry_id'`（2026-12-12 修）：
+  -- `->>` 是 jsonb/text/array 的操作符，record 上没有。写成 `t ->> '...'` 时，
+  -- 「拒绝」那半边照跑（那段不碰 t），只有「放行」那半边会报
+  -- `操作符不存在: record ->> unknown`——所以只有真有权限的调用者才会撞上，
+  -- 而演示里从来没人用有权限的账号调过它，这个 bug 一直没人踩到。
+  SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.registry_id), '[]'::jsonb)
     INTO out_rows
     FROM (SELECT * FROM gov.field_registry ORDER BY registry_id LIMIT p_limit) t;
   RETURN out_rows;
@@ -129,3 +134,15 @@ COMMENT ON FUNCTION gov.read_guarded(integer) IS '越权返回空集而非报错
 
 GRANT USAGE ON SCHEMA gov TO ro_reader;   -- 只为让它能调用这个函数；表权限仍然没有
 GRANT EXECUTE ON FUNCTION gov.read_guarded(integer) TO ro_reader, qms_app;
+
+-- ---------- 6. 敲阀门的第四个账号 ----------
+-- 为什么不是让 ro_reader 自己敲（2026-12-12）：
+--   拒绝时这条函数要往 aud.audit_log INSERT，而 ro_reader 带
+--   `default_transaction_read_only=on`（DOC-85 的第二道闸）。事务只读是**事务级**属性，
+--   SECURITY DEFINER 换的是权限、不是事务读写属性，所以「只读账号」与「拒绝时留痕」
+--   在同一个事务里不可能同时成立——PostgreSQL 没有自治事务（除 dblink 那种外挂连接）。
+--   取舍：不撤第二道闸（它挡的是「有人给角色补 GRANT」这种失效），另开一个只被授予
+--   「调这一个函数」的账号让门有留痕。它没有业务表权限，写不了别的；事务可写，
+--   所以审计落得下去。两种保证各自都保住，代价是多一个角色。
+GRANT USAGE ON SCHEMA gov TO gate_caller;
+GRANT EXECUTE ON FUNCTION gov.read_guarded(integer) TO gate_caller;

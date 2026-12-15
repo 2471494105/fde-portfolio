@@ -179,6 +179,48 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rep["gaps"][0]["state"], "red")
         self.assertTrue(any("过期" in p for p in rep["problems"]))
 
+    def test_external_gap_past_due_is_warn_not_red(self):
+        """外部缺口：`due` 过期只证明时间过去了，不是事情变坏了（2026-12-13）。
+
+        这条是 ⑤ 的反例：改之前，两条 gap 的 `due` 是 2026-12-03，过期后 `station_contract`
+        天天因「台账过期」而红——红的是日历，不是数据。改成 external 后，同一场景必须是
+        `warn`，且 problems 里不许再出现「过期」。
+        """
+        reg = registry()
+        gap = reg["field_gaps"][0]
+        gap["state"] = "external"
+        gap["review_by"] = "2027-03-31"
+        gap["external_why"] = "产线补录"
+        rows = [{"wo_no": "WO-1", "station_id": None, "prod_line": None, "station_no": "1号工位"}]
+        rep = sc.audit(reg, {"wo": rows}, master(), today=date(2026, 12, 10))
+        self.assertEqual(rep["gaps"][0]["state"], "warn")
+        self.assertFalse(any("过期" in p for p in rep["problems"]), rep["problems"])
+        self.assertIn("外部事实", rep["gaps"][0]["note"])
+
+    def test_external_gap_without_review_by_is_red(self):
+        """豁免也要够格：没写复查日的 external 不能借「外部」溜过去。"""
+        reg = registry()
+        gap = reg["field_gaps"][0]
+        gap["state"] = "external"
+        gap.pop("due", None)
+        rows = [{"wo_no": "WO-1", "station_id": None, "prod_line": None, "station_no": "1号工位"}]
+        rep = sc.audit(reg, {"wo": rows}, master(), today=TODAY)
+        self.assertEqual(rep["gaps"][0]["state"], "red")
+        self.assertTrue(any("review_by" in p for p in rep["problems"]))
+
+    def test_real_gaps_are_external_with_review_date(self):
+        """钉住真登记表：两条历史缺口现在是 external 且有复查日。
+
+        没有这条，`data_contract.json` 里把 `state` 删掉时，只会看到 `station_contract`
+        某天突然变红，而不知道是登记被改坏了。
+        """
+        reg = sc.load()
+        self.assertTrue(reg["field_gaps"])
+        for g in reg["field_gaps"]:
+            self.assertEqual(g.get("state"), "external", g.get("id"))
+            self.assertTrue(g.get("review_by"), f"{g.get('id')} 缺 review_by")
+            self.assertTrue(g.get("owner"), f"{g.get('id')} 缺 owner")
+
     def test_gap_to_unknown_contract_raises(self):
         reg = registry()
         reg["field_gaps"][0]["contract"] = "nope"

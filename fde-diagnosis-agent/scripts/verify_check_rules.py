@@ -15,6 +15,12 @@ R7 页面文案：console.html 用「确定违约行」且提到「待确认」�
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import sys
 import urllib.error
@@ -26,7 +32,7 @@ REPO = ROOT.parent
 RULES_JSON = ROOT / "data" / "mapping" / "check_rules.json"
 SPA = REPO / "mock-mes" / "api" / "static"
 BASE = "http://127.0.0.1:8021"
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_client"
+DSN = admin(db="fde_client")
 
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(REPO / "mock-mes" / "api"))

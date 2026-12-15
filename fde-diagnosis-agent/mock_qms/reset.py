@@ -35,6 +35,12 @@ reset / reseed / DELETE 端点，所以每跑一次建单用例，库里就多�
 只读种子数据，任何行为都不会写它们，清掉反而让评测失去输入。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import json
 import sys
 import traceback
@@ -44,7 +50,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DSN = admin(db="fde_rag")
 BACKUP_DIR = Path(__file__).resolve().parent / "backups"
 
 ROOT = Path(__file__).resolve().parents[1]

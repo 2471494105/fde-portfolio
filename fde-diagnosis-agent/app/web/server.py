@@ -1,9 +1,15 @@
 """Web 界面：FastAPI + 单页 HTML，无前端框架、无外部 CDN，断网也能演示。
 
-三个接口：
+四个接口：
 - POST /api/diagnose  跑一轮，返回结论 + 轨迹摘要 + thread_id
 - GET  /api/runs      列出历史轨迹
 - GET  /api/runs/{id} 取某次运行的完整事件序列（回放用）
+- GET  /api/data-health 数据面判据的最近一轮（K-19，2026-12-12 加）
+
+为什么第四个必须存在：这一页原先只显示「诊断跑了几轮」，`gov_check_run` 一行都没上过页面。
+K-14 的第五态 `skipped`、K-16 的红黄分列、K-18 的 `reason` 正交、K-13 的语料身份，
+全都只写不读——`runlog.STATUSES` 的注释里那句失效条件（「下游一处都不显示 skipped，
+它就是只进不出的死状态」）指的就是这里。
 
 多轮怎么走：前端在 localStorage 里存一个 session_id，每次请求带上，
 后端原样当 thread_id 传给图。没有它就开一次性会话——所以刷新页面不丢会话，
@@ -161,6 +167,24 @@ def diagnose_stream(req: DiagnoseIn, ident: Identity = Depends(require(*auth.RUN
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/api/data-health")
+def data_health(ident: Identity = Depends(require(*auth.READ_ROLES))):
+    """数据面判据：每个 check_id 的最近一轮 + 「未跑过」的行（K-19）。
+
+    只读，且只读取侧（`app/ds/board.py`）：这一层不改任何写侧，也不在这里算新口径——
+    档位、件数、没判、静默四件事的定义都在 `board` 里写死了，页面只负责显示。
+
+    读不到库时返回 503 而不是空列表：空列表在页面上长得跟「一条判据都没问题」一样，
+    那正是这一批改动要消灭的那类假绿。
+    """
+    from app.ds import board as _board
+
+    try:
+        return _board.board()
+    except Exception as exc:
+        raise HTTPException(503, f"台账读不到：{type(exc).__name__}: {exc}")
 
 
 @app.get("/api/runs")

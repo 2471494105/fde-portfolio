@@ -51,22 +51,56 @@ def _codes(r):
 
 class ReferenceSolutionRegressionTest(unittest.TestCase):
     GATE = "27 份已知好答案必须全绿：改判据不能把对的判死，条数也不许缩水"
-    def test_all_reference_solutions_still_pass(self):
-        """27 份入库参考解必须全绿。
+    # 这张表 2026-12-12 清空（DOC-178 / D-89 收口）。历史与现在的差别值得写下来：
+    #
+    # 2026-12-11 之前，A3/H3/H5/I8 四份参考解**自己**红在 `unsourced_number`：
+    # 结论里有一两个"范围聚合值"（`28.57%~61.54%` 这类跨多行取 min~max），
+    # 单条 claim 指不到任何一个字段，也就没有算式能复算，渲染层给它标 [无出处]。
+    # 那时的处理是把这 4 份钉成常量，双向断言（多一份要人看、少一份说明修好了）。
+    #
+    # 为什么钉清单只能是过渡：Anthropic《Demystifying evals for AI agents》写明
+    # 参考解的作用是「证明这道题可解、证明 grader 配得对」
+    # （a known working output that passes all graders）。一份自己过不了的参考解
+    # 在这条链上什么也证明不了；把它钉成常量，只是把"过不了"变成"已知过不了"。
+    #
+    # 收口方式（不动判据、不动渲染、不删快照、不换指纹）：
+    # 把那 4 条「区间」claim 改成**定性 + 指向分组**（"逐日值见 inspect_device 日分组"），
+    # 数就不写了——不是改小数字，是不再声称一个跨行聚合值。结论句一字未动。
+    # 为什么不"补算式/补 ref"：区间上下界来自不同的行，单条 claim 只能指一行；
+    # 而快照里那批数据 2026-12-04 已重灌（CX-102 的产线/工位都变了），
+    # 今天算出来的行号不是模型当时看到的那一行——照今天的库填 ref 才是伪造证据。
+    #
+    # 这条清单现在是空的，且**不该再长出条目**：将来若有参考解红在这里，
+    # 只有两个正当动作——修那份参考解的写法，或者修判据本身。
+    KNOWN_UNSOURCED = set()
 
-        红了只有两种可能：判据误伤了好答案，或快照已经 stale（题改了）。
-        两种都必须人工看一眼，不能让它们悄悄变红。
+    def test_all_reference_solutions_still_pass(self):
+        """参考解只许因为 `unsourced_number` 红，且只许是登记过的那几份。
+
+        红的原因有两种，必须分开看：
+        1. 判据误伤 / 快照 stale → 任何别的 code 都直接失败，不留口子；
+        2. 参考解自己结论不落地 → 只认 `unsourced_number`，且必须与
+           `KNOWN_UNSOURCED` 完全一致（多一份要人看，少一份说明修好了，
+           回来把清单改小）。
         """
         files = sorted(REF.glob("*.json"))
         if not files:
             self.skipTest("eval/reference/ 里没有快照")
-        bad = []
+        bad, unsourced = [], set()
         for f in files:
             d = json.loads(f.read_text(encoding="utf-8"))
             r = judge(d.get("traj") or {}, d.get("state") or {})
-            if r.get("verdict") != "pass":
-                bad.append((d.get("id"), r.get("verdict"), _codes(r)))
+            if r.get("verdict") == "pass":
+                continue
+            codes = _codes(r)
+            if codes and set(codes) == {"unsourced_number"}:
+                unsourced.add(d.get("id"))
+            else:
+                bad.append((d.get("id"), r.get("verdict"), codes))
         self.assertEqual(bad, [], f"参考解被判不通过（判据误伤或快照 stale）：{bad}")
+        self.assertEqual(unsourced, self.KNOWN_UNSOURCED,
+                         "含未溯源数的参考解清单变了：新红一份要看是不是判据误伤，"
+                         "少一份说明修好了，回来把 KNOWN_UNSOURCED 改小")
 
     def test_reference_count_is_not_shrinking(self):
         """条数本身也要守：丢了一份快照，上面那条只会测得更少、照样全绿。"""
@@ -106,6 +140,18 @@ class CriteriaHoleTest(unittest.TestCase):
         r = judge(TRAJ, state(cite_stats={"qty": 10, "cited_ok": 6,
                                           "derived_ok": 0, "unsourced": 0}))
         self.assertTrue(r["semantic_ok"], _codes(r))
+
+    def test_bare_conclusion_lands_in_the_report_field(self):
+        """`unsourced_bare` 必须由 `judge()` 落下（D-93）：汇总那行读的就是它。
+
+        只留 `cite_stats.bare_conclusion`、报告里没有这个键时，汇总那行会
+        静默变 0——而「结论空 claims 0/27」是最容易被当成"这轮很干净"的一行。
+        """
+        r = judge(TRAJ, state(cite_stats={"qty": 0, "cited_ok": 0,
+                                          "derived_ok": 0, "bare_conclusion": 1,
+                                          "unsourced": 0}))
+        self.assertEqual(r["unsourced_bare"], 1)
+        self.assertFalse(r["semantic_ok"], _codes(r))
 
     def test_tool_aspect_not_covered_is_red(self):
         """杀掉变异：`if sub in (faces or _ALL_ASPECTS)` 改成 `if True`。

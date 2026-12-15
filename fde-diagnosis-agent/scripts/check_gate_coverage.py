@@ -62,6 +62,12 @@ runner 上只有 `fde_rag`，`restore_db.py` 又明确拒绝把 dump 还原到
 
 from __future__ import annotations
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import argparse
 import datetime as dt
 import json
@@ -81,7 +87,7 @@ REGISTRY = ROOT / "eval" / "env_parity_registered.json"
 # 「老脏行还在」和「又多了几条新脏行」——两者都记 observed，等于给新脏行发执照。
 EXPECT = ROOT / "eval" / "observer_expect.json"
 
-DEFAULT_DSN = "postgresql://postgres:postgres@localhost:5432/fde_rag"
+DEFAULT_DSN = admin(db="fde_rag")
 # 单节上限：最慢的是 criteria_mutants（13 个变异体在副本上跑）与 schema 的
 # station_contract（362 行违约要逐行取样）。180 s 是这两者实测上界的 3 倍左右；
 # 超过它说明这一节卡在连库重试或死循环上，继续等只会把整轮拖死。
@@ -97,10 +103,44 @@ VERDICT = {0: "ok", 1: "red", 2: "unrun", 3: "refused"}
 # 或删登记**，而不是放宽判据。
 OBSERVER_EXPECT = ("red",)
 
-# 八桶。前四桶是守门员的，后两桶是观测员的，最后两桶是"没跑"的。
+# 十一桶。守门员三桶，观测员六桶（含"无主红"与两档登记型），"没跑"两桶。
 # 分桶的理由只有一条：把不同的东西放一个桶里，就会把坏消息读成好消息。
-BUCKETS = ("ok", "observed", "observed_empty", "red",
-           "unrun", "refused", "skipped", "by_design")
+#
+# `orphan`（无主红，2026-12-12）是从 `observed` 里拆出来的：观测员红了、
+# 红条目与登记完全对得上，但登记里的 `consumer` 是 null——**这条红有人出错、
+# 没人接单**。原来它和"有出口的红"同记 `observed`，于是页面上「观察 5」看不出
+# 有 3 条其实没人管（ref_integrity / device_station / time_alignment）。
+#
+# 一手依据：pytest 的 xfail 要求「预期失败」必须带 reason，且 `strict=True`
+# 时意外通过要判红（`docs.pytest.org/en/stable/how-to/skipping.html`）；
+# Prometheus Alertmanager 的顶层 route 必须匹配全部告警并把它 dispatch 到
+# receiver（`prometheus.io/docs/alerting/latest/configuration/`）——告警可以有
+# 分级，不能没有落点。两句话合起来就是这里的规矩：**预期红必须写清谁接、到哪天**。
+#
+# 失效条件：① 若将来出现「客户侧确实没人接、但业务上也不需要接」的红，
+# 正确动作是把它从 observer 降级成登记型（写清为什么不判），而不是给它开 orphan；
+# ② orphan 不计入退出码，所以「无主」必须靠这行计数被看见——若哪天 CI 只看
+# exit code 不看输出，这一档就白拆了。
+BUCKETS = ("ok", "observed", "orphan", "registered", "registered_stale",
+           "observed_empty", "red", "unrun", "refused", "skipped", "by_design")
+
+# 登记型（2026-12-12）。它是上一条注释①的执行体：**红是已知外部事实、本仓库没有
+# 任何动作能让它变绿**的那一类，从观测员降级下来，写清"为什么不判"，不进退出码。
+# 与 orphan 的区别只有一条，但很硬：orphan 是"有人出错、没人接单"的欠债，
+# 到期必须重新签字；登记型是"这条红本来就不是我们的活"，它要的是**复查日**而不是认领人。
+#
+# 一手依据：pytest「You can specify the motive of an expected failure with the `reason`
+# parameter」与「The simplest way to skip a test function is to mark it with the `skip`
+# decorator which may be passed an optional `reason`」（`docs.pytest.org/en/stable/how-to/skipping.html`）
+# ——"不判"必须写理由，且理由要随结论一起出现，不能只存在配置里；dbt 的
+# `severity: warn` 是"降档不等于消失"：「By default, a test with `severity: warn` will only ever
+# return a warning, and not cause errors. However, you can promote warnings to errors using:
+# `--warn-error`」（`docs.getdbt.com/reference/resource-configs/severity`）。
+#
+# 失效条件：① 一旦登记型也能让退出码变绿而没人复查，它就退化成"静默的执照"——
+# 所以 `review_by` 过期必须按 observer-invalid 判红，不许续命；② 登记型与
+# `consumer`/`due` 并存说明两份说法在打架，同样判红，不许"两套都留着"。
+REGISTERED_FIELDS = ("why", "owner", "review_by")
 
 # 分桶不是「有人逐节跑过」：这几节默认每跑一次就往 `gov_check_run` 写一行，
 # 于是跑一轮分桶等于在台账里留 8 条像真跑过的记录（2026-12-04 实测 2803 → 2811）。
@@ -273,7 +313,8 @@ def id_diff(registered, actual) -> tuple[list[str], list[str]]:
 
 
 def observe_verdict(v: str | None, spec: dict, entry: dict | None = None,
-                    ids: list[str] | None = None) -> tuple[str, str]:
+                    ids: list[str] | None = None,
+                    today: dt.date | None = None) -> tuple[str, str]:
     """守门员口径的结论 → 观测员口径的结论。返回 (verdict, why)。纯函数，好测。
 
     只有 red / ok 两种结论对观测员另算：
@@ -297,6 +338,13 @@ def observe_verdict(v: str | None, spec: dict, entry: dict | None = None,
     if v not in ("red", "ok"):
         return v, ""
     if v == "ok":
+        if is_registered(entry):
+            # 登记型当初的判词是"这条红本来就不是我们的活"。它变绿了，说明这个前提
+            # 可能已经不成立（客户把数据修好了，或者判据换了）。这不是好事也不是坏事，
+            # 是**一份过期的登记**：必须有人去撤登记或改回观测员，所以单列一档、不进退出码。
+            return ("registered_stale",
+                    "登记型却在绿：外部事实可能已经变了（数据修好了，或判据换了）；"
+                    "去 eval/observer_expect.json 撤掉登记，或把它改回观测员再判")
         return ("observed_empty",
                 "预期要看到的问题一个都没看到：数据被改了，还是观测器瞎了？")
     if entry is None:
@@ -313,7 +361,98 @@ def observe_verdict(v: str | None, spec: dict, entry: dict | None = None,
         if missing:
             bits.append(f"少掉 {len(missing)} 条（{', '.join(missing[:5])}{'…' if len(missing) > 5 else ''}）")
         return ("observer-invalid", "红条目与登记不一致：" + "；".join(bits))
-    return "observed", ""
+    return _consumer_verdict(entry, today)
+
+
+def is_registered(entry: dict | None) -> bool:
+    """这一条红是不是已经降级成登记型（"不判，但要复查"）。"""
+    return bool(isinstance(entry, dict) and entry.get("registered"))
+
+
+def registered_problems(entry: dict, today: dt.date | None = None) -> list[str]:
+    """登记型自身写坏了哪几处。返回空列表才算一份合格的登记。
+
+    只在"已经决定登记型"时调用：`consumer`/`due` 与登记型并存说明这条红同时被
+    两套说法管着（一套说有人接、一套说没人接），必须先删掉一套再谈降级。
+    """
+    reg = entry.get("registered") or {}
+    problems = []
+    if entry.get("consumer"):
+        problems.append("既写了 consumer 又写登记型：一条红只能有一套说法")
+    if entry.get("due"):
+        problems.append("既写了 due 又写登记型：登记型要的是 review_by，两个期限等于两个尺子")
+    for field in REGISTERED_FIELDS:
+        if not str(reg.get(field) or "").strip():
+            problems.append(f"登记型缺 {field}")
+    raw = str(reg.get("review_by") or "").strip()
+    if raw:
+        try:
+            due = dt.date.fromisoformat(raw)
+        except ValueError:
+            problems.append(f"review_by 不是 ISO 日期（{raw!r}）：读不懂的复查日等于没有复查日")
+        else:
+            ref = today or dt.date.today()
+            if due < ref:
+                problems.append(f"登记型已到复查日（review_by {due.isoformat()}，"
+                                f"今天 {ref.isoformat()}）：重看一遍，撤登记或改判据，不许续命")
+    return problems
+
+
+def registered_verdict(entry: dict, today: dt.date | None = None) -> tuple[str, str]:
+    """登记型的红怎么记。返回 (verdict, why)；红条目本身已由调用方对齐过。
+
+    它记 `registered`：**看到了、也记下来了，但这条红不是待办**。为什么必须单列一桶
+    而不是直接 `observed`：`observed` 的含义是"有人接的红"，把登记型混进去，
+    页面上就再也分不出"三条有人接"和"三条永远没人接也不需要接"——那正是
+    orphan 当初被拆出来的同一个理由。
+    """
+    reg = entry.get("registered") or {}
+    problems = registered_problems(entry, today)
+    if problems:
+        return ("observer-invalid", "；".join(problems))
+    return ("registered",
+            f"登记型（不判，红是已知外部事实）：{reg['why'].strip()}；"
+            f"认这条的是 {reg['owner'].strip()}；"
+            f"复查 by {str(reg['review_by']).strip()}")
+
+
+def _consumer_verdict(entry: dict, today: dt.date | None = None) -> tuple[str, str]:
+    """红对了、条目也对上了，接下来只问一件事：**这条红谁接、接到哪天**。
+
+    四种结局，缺一样都不许当"观察到了"：
+      有 consumer           → observed（有人接的红）
+      没 consumer、有登记型  → registered（不是待办，是已知事实；要复查日）
+      没 consumer、有 due    → orphan（无主红：红是产出，但没人接单）
+      没 consumer、没 due    → observer-invalid（没人接又不写到期日 = 永久挂账）
+      没 consumer、due 已过  → observer-invalid（认领到期，必须重新认领或改登记）
+
+    `due` 到期判红而不是判 orphan：到期是"这条豁免必须重新签字"的闹钟，
+    与 `env_parity_registered.json` 的 expires 同一条规矩（同一族词汇，不新造）。
+    """
+    # 登记型先受检：consumer 与 registered 并存时若先判 consumer，等于让"有人接"
+    # 静默盖过"已降级"，两份说法从此只有一份在生效——必须判异，不许挑一个信。
+    if is_registered(entry):
+        return registered_verdict(entry, today)
+    if entry.get("consumer"):
+        return "observed", ""
+    due_raw = entry.get("due")
+    if not due_raw:
+        return ("observer-invalid",
+                "无主红没有到期日：consumer 是 null，就必须写 due——"
+                "否则这条红会永久挂在页面上，没人知道该找谁")
+    try:
+        due = dt.date.fromisoformat(str(due_raw))
+    except ValueError:
+        return ("observer-invalid",
+                f"无主红的 due 不是 ISO 日期（{due_raw!r}）：读不懂的到期日等于没有到期日")
+    ref = today or dt.date.today()
+    if due < ref:
+        return ("observer-invalid",
+                f"无主红已到期（due {due.isoformat()}，今天 {ref.isoformat()}）："
+                f"重新认领、改登记，或者把它降级成登记型——不许续命")
+    return ("orphan",
+            f"红是对的（条目与登记一致），但没人接单：consumer 是 null，"
+            f"认领到期 {due.isoformat()}")
 
 
 def summarize(report: dict) -> dict:
@@ -428,16 +567,31 @@ def render(report: dict) -> str:
     s = summarize(report)
     lines = [f"环境：{report['env']['label']}（库 {report['env']['db']}，py {report['env']['python']}）",
              f"{len(report['sections'])} 节：绿 {len(s['ok'])} / 观察 {len(s['observed'])} / "
-             f"红 {len(s['red'])} / 空观测 {len(s['observed_empty'])} / "
+             f"登记 {len(s['registered'])} / 无主 {len(s['orphan'])} / 红 {len(s['red'])} / "
+             f"空观测 {len(s['observed_empty'])} / "
              f"未测成 {len(s['unrun'])} / 拒判 {len(s['refused'])} / "
              f"跑不了 {len(s['skipped'])} / 按设计不跑 {len(s['by_design'])}"]
-    marks = {"ok": "  ok  ", "observed": " 观察 ", "observed_empty": " 空观测",
+    marks = {"ok": "  ok  ", "observed": " 观察 ", "orphan": " 无主 ",
+             "registered": " 登记 ", "registered_stale": " 登记空",
+             "observed_empty": " 空观测",
              "red": " RED  ", "unrun": "  ??  ", "refused": " 拒跑 ",
              "skipped": " 跑不了", "by_design": " 设计内", "observer-invalid": " 登记异"}
+    if s.get("orphan"):
+        # 与「登记异」分开一行：那条是登记写坏了，这条是登记写得对、但没人接。
+        lines.insert(1, f"无主 {len(s['orphan'])} 节（红是它的产出，但 consumer 是 null，"
+                        f"到期日见 eval/observer_expect.json）")
     if s.get("observer-invalid"):
         # 单列一档：它是"登记与事实对不上"，不是"判据红了"，混进 RED 会误导人去查判据。
         lines.insert(1, f"登记异 {len(s['observer-invalid'])} 节（红条目与 "
                         f"eval/observer_expect.json 对不上，逐条见下）")
+    if s.get("registered"):
+        # 单列一行，和「无主」分开：无主是欠债（到期要有人接），登记型是已知事实
+        # （到期只要重看一眼）。混成一行，页面上又会分不出「三条欠债」和「三条不欠」。
+        lines.insert(1, f"登记 {len(s['registered'])} 节（红是已知外部事实、本仓库修不了，"
+                        f"所以不判；为什么不判与复查日见 eval/observer_expect.json）")
+    if s.get("registered_stale"):
+        lines.insert(1, f"登记空 {len(s['registered_stale'])} 节（登记型却绿了：外部事实可能已变，"
+                        f"去撤登记或改回观测员）")
     for key, item in report["sections"].items():
         mark = marks.get(item["verdict"], " ???  ")
         extra = f"  {item['why']}" if item.get("why") else ""
@@ -453,9 +607,11 @@ def render_summary(report: dict) -> str:
         rows.append(f"| `{key}` | {item['verdict']} | {item.get('why') or ''} |")
     head = (f"**闸覆盖（{report['env']['label']} / 库 {report['env']['db']}）**："
             f"{len(report['sections'])} 节 = 绿 {len(s['ok'])} + 观察 {len(s['observed'])} + "
-            f"红 {len(s['red'])} + 空观测 {len(s['observed_empty'])} + "
+            f"登记 {len(s['registered'])} + 无主 {len(s['orphan'])} + 红 {len(s['red'])} + "
+            f"空观测 {len(s['observed_empty'])} + "
             f"未测成 {len(s['unrun'])} + 拒判 {len(s['refused'])} + "
-            f"本环境跑不了 {len(s['skipped'])} + 按设计不跑 {len(s['by_design'])}")
+            f"本环境跑不了 {len(s['skipped'])} + 按设计不跑 {len(s['by_design'])}"
+            + (f" + 登记空 {len(s['registered_stale'])}" if s.get("registered_stale") else ""))
     return head + "\n\n" + "\n".join(rows) + "\n"
 
 
@@ -521,3 +677,20 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（说明见 `DOC-187`）─────────────
+# budget_s=300 是 Bazel 的 medium→moderate 档。实测 67.3 s，已经超过 small 的 60 s，
+# 所以它进 R1 合并门，不进提交前的快批。失效条件：库变大后逐节覆盖会线性变慢，
+# 超过 300 s 就该挪到 R2（真库契约），而不是调上限。
+GATE = {
+    "label": "逐节覆盖",
+    "judges": "gate:section_coverage",
+    "ring": 1,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "data/mapping/",
+    "promotion": "blocking",
+    "budget_s": 300,
+    "prove": "tests.test_gate_coverage.ParityTest.test_unregistered_diff_is_red",
+}

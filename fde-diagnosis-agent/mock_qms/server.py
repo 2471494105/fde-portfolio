@@ -8,6 +8,12 @@
 后端抛业务异常时由过滤器兜住并返回 200 + 业务码。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+from pgdsn import admin  # noqa: E402
+
 import hashlib
 import os
 from datetime import datetime
@@ -38,7 +44,7 @@ except Exception as _exc:  # pragma: no cover - 只在脱离仓库运行时走�
 # 默认值必须与 unit 里的 Environment= 保持一致 —— 两处漂了不会报错，
 # 表现是「客户在 .env 里改了地址，服务照旧连老库」。
 DSN = os.environ.get(
-    "FDE_QMS_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag"
+    "FDE_QMS_DSN", admin(db="fde_rag")
 )
 
 SEVERITY_GROUP = {

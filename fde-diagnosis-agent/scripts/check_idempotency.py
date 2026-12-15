@@ -25,3 +25,16 @@ from scripts import check_eval as _ce  # noqa: E402
 if __name__ == "__main__":
     # 原守卫：raise SystemExit(main(sys.argv[1:]))
     raise SystemExit(_ce.main_idempotency(sys.argv[1:]))
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "判重实测（转发）",
+    "judges": "delegate:check_eval#idempotency",
+    "ring": 3,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 900,
+}

@@ -28,3 +28,16 @@ from scripts.check_eval import (  # noqa: E402,F401
 if __name__ == "__main__":
     # 原守卫：raise SystemExit(main(sys.argv[1:]))
     raise SystemExit(_ce.main_graph_topology(sys.argv[1:]))
+
+
+# ── 门籍：`scripts/gate_manifest.py` 扫这个字典（八字段说明见 `DOC-187`）─────
+GATE = {
+    "label": "图拓扑（转发）",
+    "judges": "delegate:check_eval#graph_topology",
+    "ring": 3,
+    "deps": "db-optional",
+    "severity": "block",
+    "owner": "scripts/",
+    "promotion": "blocking",
+    "budget_s": 900,
+}

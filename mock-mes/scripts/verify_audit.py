@@ -9,22 +9,28 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
 
 BASE = os.environ.get("FDE_CLIENT_DSN_BASE", "localhost:5432/fde_client")
-DSN = {
-    "qms": "postgresql://qms_app:qmsapp2026pw@%s" % BASE,
-    "ro": "postgresql://ro_reader:roreader2026pw@%s" % BASE,
-    "aud": "postgresql://auditor:auditor2026pw@%s" % BASE,
-}
+# 口令不在代码里（B-4 后续）：四个角色各取一条，路径见 mock-mes/dsn.py。
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dsn as _dsn  # noqa: E402
+_host, _rest = (BASE.split(":", 1) + ["5432/fde_client"])[:2]
+_port, _, _db = _rest.partition("/")
+DSN = {r: _dsn.dsn(r, host=_host, port=int(_port or 5432), db=_db or "fde_client")
+       for r in ("qms", "ro", "aud", "gate")}
 PROBE = "WO-T7-PROBE"
 REC = 310            # 缺陷记录里没用过的号
 fails = []
+ran = []             # 跑过的断言名，用来报数（条数不要再手写，改一条忘改数字就撒谎了）
 
 
 def check(name, cond, detail=""):
+    ran.append(name)
     print(("PASS " if cond else "FAIL ") + name + (("  " + detail) if detail else ""))
     if not cond:
         fails.append(name)
@@ -84,6 +90,11 @@ def main() -> int:
         check("A3 探针工单已删干净", gone >= 1, "delete 审计 %d 条" % gone)
 
     # ---- A4：越权返空集，但留痕 ----
+    # 2026-12-12 改：敲阀门的账号从 ro_reader 换成 gate_caller。
+    #   ro_reader 带 default_transaction_read_only=on（DOC-85 第 2 道闸），而这条函数
+    #   拒绝时要往 aud.audit_log 写一条——事务只读挡的是事务，SECURITY DEFINER 挡不住，
+    #   所以「只读账号」和「拒绝留痕」在同一个事务里互斥。不再让 ro_reader 敲。
+    #   A4d 把这条互斥固化成断言：谁哪天把 gate 挪回 ro_reader，这条会红。
     with psycopg.connect(DSN["ro"], row_factory=dict_row) as c:
         try:
             c.execute("select count(*) from gov.field_registry").fetchone()
@@ -92,16 +103,36 @@ def main() -> int:
             check("A4a 直查登记册被拒", True, str(e).splitlines()[0])
             c.rollback()
 
+        try:
+            c.execute("select gov.read_guarded() as r").fetchone()
+            check("A4d 只读事务下安全阀写不了审计（互斥，见 010_audit.sql 第 6 节）", False,
+                  "居然写进去了，说明 ro_reader 的只读事务闸没了")
+        except psycopg.errors.ReadOnlySqlTransaction as e:
+            check("A4d 只读事务下安全阀写不了审计（互斥，见 010_audit.sql 第 6 节）", True,
+                  str(e).splitlines()[0])
+            c.rollback()
+
+    with psycopg.connect(DSN["gate"], row_factory=dict_row) as c:
         got = c.execute("select gov.read_guarded() as r").fetchone()["r"]
         check("A4b 安全阀返空集而非报错", got == [], "返回 %r" % (got,))
 
+    # ---- A4e：放行那半边（2026-12-12 补） ----
+    # 原来只有"拒绝"被验过，函数体里 `t ->> 'registry_id'` 对 record 不合法这处
+    # 一直没人踩到：拒绝分支不碰 t，只有真有权限的调用者才会撞。
+    # qms_app 在 gov schema 上有 SELECT（003 的默认权限），正好当有权限的调用者。
+    with psycopg.connect(DSN["qms"], row_factory=dict_row) as c:
+        rows = c.execute("select gov.read_guarded(2) as r").fetchone()["r"]
+        check("A4e 有权限的调用者拿到数据（放行分支）",
+              isinstance(rows, list) and len(rows) == 2 and all("registry_id" in r for r in rows),
+              "registry_id=%r" % ([r.get("registry_id") for r in rows] if isinstance(rows, list) else rows))
+
     with psycopg.connect(DSN["aud"], row_factory=dict_row) as c:
         d = c.execute("select actor, after_value from aud.audit_log where op='denied' order by audit_id desc limit 1").fetchone()
-        check("A4c 拒绝留了痕", d is not None and d["actor"] == "ro_reader",
+        check("A4c 拒绝留了痕", d is not None and d["actor"] == "gate_caller",
               "actor=%s detail=%s" % (d["actor"], d["after_value"]) if d else "没有 denied 记录")
 
     print()
-    print("结果：%d 条断言，%d 条失败" % (9, len(fails)))
+    print("结果：%d 条断言，%d 条失败" % (len(ran), len(fails)))
     return 0 if not fails else 1
 
 

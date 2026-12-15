@@ -67,6 +67,7 @@ pre 没落到文件上同样当场 raise。
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import shutil
@@ -102,6 +103,63 @@ def _mutate_text(path: Path, pattern: str, repl, what: str) -> None:
 # 全部用正则/结构改，不写死当前数字：写死 114 篇的话，文档加到 115 篇这天
 # 变异就静默失效——那时红的是表，而不是被证明的闸。
 
+def _under_proof(root: Path, rel: str, name: str):
+    """从**副本**里加载一个口径模块，返回它。
+
+    用 `importlib` 按文件路径加载，而不是 `sys.path` + `import`：后者会命中真仓里
+    已经导入的同名模块，常量 `ROOT` 指向真仓，变异就会落到工作区上。
+    常量由模块自己的 `__file__` 推出，因此这里拿到的路径天然指向副本。
+    """
+    spec = importlib.util.spec_from_file_location(name, root / "fde-diagnosis-agent" / rel)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _declared_baseline(root: Path) -> Path:
+    """README 点名的那份基线报告（口径在 `check_readme_numbers`，这里不抄正则）。"""
+    mod = _under_proof(root, "scripts/check_readme_numbers.py",
+                       "check_readme_numbers_under_proof")
+    p = mod.declared_baseline()
+    if p is None:
+        raise RuntimeError("README 没点名任何基线报告，这条变异没有落点")
+    return p
+
+
+def _living_doc(root: Path, suffix: str) -> Path:
+    """活文档里以 `suffix` 结尾的那一份（口径在 `check_docs.DR_LIVE`，这里不抄文件名）。"""
+    mod = _under_proof(root, "scripts/check_docs.py", "check_docs_under_proof")
+    sub = root / "fde-diagnosis-agent"
+    for name in mod.DR_LIVE:
+        if not name.endswith(suffix):
+            continue
+        for cand in (sub / name, sub / "docs" / name):
+            if cand.is_file():
+                return cand
+    raise RuntimeError(f"DR_LIVE 里没有以 {suffix} 结尾的活文档，这条变异没有落点")
+
+
+def mut_series_partition_back(root: Path) -> list[str]:
+    """把中控台的 SQL 退回单列分区：身份闸必须当场红。
+
+    S5 的第一条「文件级」变异体：不改闸、不改测试，只改**被判的那份源码**。
+    它验的是「闸真的盯着源码」，而不是「闸的判据自己会不会红」——后者由 prove 字段管。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "ds" / "board.py"
+    text = p.read_text(encoding="utf-8")
+    # 拼出这两个词而不是写整句：`check_series_identity` 会扫 `scripts/**/*.py`，
+    # 变异函数里若出现完整的坏写法，它会被自己的台架判红（第一次跑就是这么红的）。
+    two_col = "PARTITION BY " + "check_id, coalesce(dataset, '')"
+    one_col = "PARTITION BY " + "check_id"
+    new, n = re.subn(re.escape(two_col), one_col, text, count=1)
+    if n != 1 or new == text:
+        raise RuntimeError(f"变异没落到文件上（单列分区）：{p.name} 里找不到两列分区")
+    p.write_text(new, encoding="utf-8", newline="\n")
+    # 台架靠这个清单判「变异真的落地了」，并且 finally 会拿它按「相对仓根」还原副本；
+    # 返回绝对路径的话还原那一步会去找 root/绝对路径，直接 PermissionError。
+    return [str(p.relative_to(root))]
+
+
 def mut_docs_index_drop_one(root: Path) -> list[str]:
     """索引标题的篇数减 1：表格行数与 docs 文件数都对不上，必须红。"""
     p = root / "fde-diagnosis-agent" / "docs" / "00_文档索引.md"
@@ -118,6 +176,87 @@ def mut_readme_unit_tests(root: Path) -> list[str]:
                  lambda m: f"{m.group(1)}{int(m.group(2)) - 1}{m.group(3)}",
                  "README 单测条数 -1")
     return ["README.md"]
+
+
+def mut_coverage_short_reason(root: Path) -> list[str]:
+    """把「无班次」的理由缩成「暂不接」：进这张表等于关掉一条监测，必须红。
+
+    挑 `time_alignment` 而不是 `data_health`：它是真实事故那只（`#15` 挂了 171 小时），
+    改它的理由最像「有人想快点把告警压掉」——这正是这道闸要拦的动作。
+    """
+    p = root / "fde-diagnosis-agent" / "app" / "ds" / "coverage.py"
+    _mutate_text(p, r'("time_alignment":\s*)(?:"[^"]*"\s*)+,',
+                 lambda m: f'{m.group(1)}"暂不接",',
+                 "无班次理由缩成两个字")
+    return ["fde-diagnosis-agent/app/ds/coverage.py"]
+
+
+def mut_lock_out_of_range(root: Path) -> list[str]:
+    """锁里的 openai 推到声明上界之外（`>=3.51.0,<4` → 锁写 4.1.0）。
+
+    挑 openai 不挑别的：它的版本是三段纯数字，改成 `4.1.0` 只触发"区间外"那一条，
+    不会撞上 `check_lock.py` 里"非数字段退 3"的分支。变异要落在**判据**上，
+    落在解析器上就只能证明解析器会报错，证明不了闸认得这个错。
+    """
+    p = root / "fde-diagnosis-agent" / "requirements.lock.txt"
+    _mutate_text(p, r"(?m)^openai==\S+$", lambda m: "openai==4.1.0", "锁里 openai 推过上界")
+    return ["fde-diagnosis-agent/requirements.lock.txt"]
+
+
+def mut_egress_unregistered_meta(root: Path) -> list[str]:
+    """往入库报告的 meta 里塞一个 `operator_phone`——F-16 的坏法本身。
+
+    为什么不改白名单而去改报告：改白名单只能证明"表少了会红"，那是判据 5（死名单）
+    的地盘；F-16 要防的是**产物多长了一个字段**。所以变异必须长在产物那一侧。
+
+    为什么挑这份：原先写死 `report_20261204_2241_544e74b.json`（"入库报告里最新的一份"）。
+    2026-12-13 全表复跑证明这个理由会过期：跑批一旦换点名，这份旧报告就成了"没人看的
+    文件"，变异落上去控制组绿、变异后也绿。现在按 `declared_baseline()` 取——口径只一处。
+
+    值故意写成真手机号：这样它会同时撞上判据 3。锚仍取 `operator_phone`，
+    因为键名是这道闸独有的信号，命中"手机号"三个字的路径太多，锚不稳定。
+    """
+    p = _declared_baseline(root)
+    _mutate_text(
+        p,
+        r'("meta"\s*:\s*\{)',
+        lambda m: m.group(1) + '\n  "operator_phone": "13812345678",',
+        "meta 里加未登记键 operator_phone",
+    )
+    return [str(p.relative_to(root))]
+
+
+def mut_baseline_partial(root: Path) -> list[str]:
+    """把基线报告的 `evaluated` 从 27 改成 5——**拿子集冒充全量**。
+
+    这是 F-18 在本项目里的具体坏法，不是假想：`--only=H1` 跑完写出的报告，
+    文件名与手工全量一模一样，只差 `meta.evaluated` 这一个数（`check_readme_numbers`
+    的注释里记着 2026-12-02 两次被它顶掉首页数字）。
+
+    为什么改 `evaluated` 而不是改 `scope`：`scope` 是"声明"，`evaluated` 是"事实"。
+    声明与事实打架时，闸要能自己发现；只改声明（subset）证明的是闸认得那个字符串，
+    改事实证明的是闸真去数了条数。
+
+    为什么不再写死文件名（2026-12-13 全表跑出来的 rot）：这条证原先钉在
+    `report_20261204_2241_544e74b.json` 上，而闸读的是 README **点名**的那份；
+    点名文件换了之后，变异改的是一份没人看的旧报告，闸照样绿——证还在，被测对象
+    已经飘走了。现在按 `check_readme_numbers.declared_baseline()` 同一口径取，
+    口径仍然只有一处（不许在这里再抄一遍正则）。
+    失效条件：README 不再点名任何 `report_2*.json` 时，这里会 raise，台架记 FAIL，
+    那是对的——没有点名基线，这道闸本来就无从证明。
+    """
+    scripts = root / "fde-diagnosis-agent" / "scripts"
+    spec = importlib.util.spec_from_file_location(
+        "check_readme_numbers_under_proof", scripts / "check_readme_numbers.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)          # 常量由 __file__ 推出，因此指向副本而不是真仓
+    p = mod.declared_baseline()
+    if p is None:
+        raise RuntimeError("README 没点名任何基线报告，这条变异没有落点")
+    _mutate_text(p, r'("evaluated":\s*)(\d+)',
+                 lambda m: m.group(1) + str(min(5, int(m.group(2)) - 1)),
+                 "基线只跑 5 条")
+    return [str(p.relative_to(root))]
 
 
 def mut_topology_dead_key(root: Path) -> list[str]:
@@ -352,11 +491,13 @@ def mut_ledger_status_flip(root: Path) -> list[str]:
 
     副本里没有 `.git`（`_SKIP` 里排除了它），所以判据 3 是「未看守」的——
     这条变异只许走判据 1。走成判据 3 就等于没验到「标题与状态行自相矛盾」这件事。
+
+    落点按 `DR_LIVE` 取（活文档换了名字，闸和变异一起跟着换），不再写死文件名。
     """
-    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    p = _living_doc(root, "待做总表.md")
     _mutate_text(p, r"\| 状态 \| \*\*已修（2026-12-02，`cd79bc9`）\*\*",
                  "| 状态 | **未做**", "已修条目的状态行翻回未做")
-    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+    return [str(p.relative_to(root))]
 
 
 def mut_summary_drops_injection(root: Path) -> list[str]:
@@ -373,9 +514,77 @@ def mut_summary_drops_injection(root: Path) -> list[str]:
     return ["fde-diagnosis-agent/app/graph/compose.py"]
 
 
+def mut_ids_contract_blind(root: Path) -> list[str]:
+    """把夹具里第一条的 `locate` 拼成 `locat`：闸必须当场叫「该有 locate 却没有」。
+
+    为什么不再改 `sample.locate_candidates`：那样要连库，而 CI 机器的 `fde_client`
+    里没有 `gov_check_run`（表只在本地建过），控制组会红成「副本没有前提」。
+    夹具里每行**只给 `locate`、不给旧的 `table` / `ids`**，所以这条变异同时
+    证明一件事：闸认的是 `locate` 本身，不是「旧字段碰巧还在」。
+    """
+    p = root / "fde-diagnosis-agent" / "eval" / "ids_contract_fixture.json"
+    _mutate_text(
+        p,
+        r'"locate": \[\s*\{\s*"table": "public\.biz_defect_record"',
+        '"locat": [{"table": "public.biz_defect_record"',
+        "夹具里 ref_integrity 的 locate 拼成 locat",
+    )
+    return ["fde-diagnosis-agent/eval/ids_contract_fixture.json"]
+
+
 def _mutate_broken(root: Path) -> list[str]:
     """反证用：故意什么都不改，验证「没落到文件上」会被抓出来。"""
     return []
+
+
+# ---- 2026-12-12 S2：权限读数（check_permissions.py）三道变异 --------------
+# 三道的共同形状是「静默失效」：控制还在的时候一切照绿，一旦被移走/读错/写回常量，
+# 没有任何东西会叫。这道闸的全部价值就是在这三种情况下叫出来。
+
+def mut_permissions_drop_deny(root: Path) -> list[str]:
+    """把 `fs.delete` 从 deny 名单里挪走：关键控制被静默移除，必须红。"""
+    p = root / "ops" / "permissions.json"
+    data = json.loads(p.read_text(encoding="utf-8"))
+    deny = data.get("deny") or []
+    if "fs.delete" not in deny:
+        raise RuntimeError("变异没落到文件上：deny 里本来就没有 fs.delete")
+    data["deny"] = [a for a in deny if a != "fs.delete"]
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+                 encoding="utf-8", newline="\n")
+    return ["ops/permissions.json"]
+
+
+def mut_permissions_bad_mode(root: Path) -> list[str]:
+    """把 mode 改成枚举外的值：读不懂的档位必须变 unknown，不许猜成最宽的那一档。"""
+    p = root / "ops" / "permissions.json"
+    _mutate_text(p, r'("mode":\s*)"[^"]*"', lambda m: f'{m.group(1)}"bypass"',
+                 "mode 改成枚举外的值")
+    return ["ops/permissions.json"]
+
+
+def mut_permissions_self_report(root: Path) -> list[str]:
+    """往被测代码里写一行权限常量：这次事故的原始形状，闸必须扫得到。"""
+    p = root / "fde-diagnosis-agent" / "app" / "meta.py"
+    text = p.read_text(encoding="utf-8")
+    line = 'MODE = "full_access"  # 变异：把权限写成常量'
+    if line in text:
+        raise RuntimeError("变异没落到文件上：meta.py 里已经有这一行了")
+    p.write_text(text + "\n" + line + "\n", encoding="utf-8", newline="\n")
+    return ["fde-diagnosis-agent/app/meta.py"]
+
+
+def mut_act_judge_bypassed(root: Path) -> list[str]:
+    """把 act.py 的「deny/unknown 直接返回」整段短路掉：入口变成只看后面在不在 WIRED。
+
+    这是 S3 最要命的失效形状——闸还在、自检还在跑，但判完不拦。必须红在
+    `--selftest` 的「deny 既不执行也不删」那一行上。控制组要绿。
+    """
+    p = root / "fde-diagnosis-agent" / "scripts" / "act.py"
+    # 锚行首四空格：act.py 顶部的说明文字里提到过这一行，裸写法会先改中说明、
+    # 代码原样，变异静默失效（本轮第一次跑就是这样：控制组和变异组都绿）。
+    _mutate_text(p, r'\n    if d\.effect in \("deny", "unknown"\):',
+                 '\n    if False:  # 变异：拒绝分支被短路', "act.py 的拒绝分支短路")
+    return ["fde-diagnosis-agent/scripts/act.py"]
 
 
 # ---- 表 -------------------------------------------------------------------
@@ -385,6 +594,16 @@ def _mutate_broken(root: Path) -> list[str]:
 # stdout  红的时候必须出现的词（证明它是因为这件事红的）
 # why     一句话：这条变异在验什么
 TABLE = [
+    {
+        # S5 第一条文件级变异体：改的是被判的源码（board.py 的 SQL），不是闸、不是测试。
+        # 它回答的问题与前 30 条不同——不是「判据会不会红」，是「闸真的盯着源码吗」。
+        "name": "series_identity",
+        "gate": "fde-diagnosis-agent/scripts/check_series_identity.py",
+        "args": [],
+        "touch": "mut_series_partition_back",
+        "stdout": "自己拼了身份",
+        "why": "中控台 SQL 退回单列分区：身份闸必须当场红",
+    },
     {
         "name": "docs_index",
         # 2026-12-02 批 A：三道文档闸并成 check_docs.py，一节一条变异。
@@ -413,6 +632,47 @@ TABLE = [
         "touch": "mut_readme_unit_tests",
         "stdout": "不一致",
         "why": "首页单测条数 -1：数字必须从现算来，不能靠记性",
+    },
+    {
+        # 副本没有 `gov_check_run`，第 4 条（台账归属）在副本上永远「跑不了」，
+        # 拿它当控制组必然是 3 而不是 0。所以只证静态三条——`--no-db` 是必要条件，不是偷懒。
+        "name": "coverage_declared",
+        "gate": "fde-diagnosis-agent/scripts/check_coverage_declared.py",
+        "args": ["--no-db"],
+        "touch": "mut_coverage_short_reason",
+        "stdout": "下限",
+        "why": "无班次理由缩成「暂不接」：进表等于关掉一条监测，不说清为什么必须红",
+    },
+    {
+        # 2026-12-12，F-11：锁文件进了仓库三个月没人读，所以这道闸自己也得被证一次。
+        # 纯标准库、不连库，副本上直接能跑——控制组绿是"真锁真声明"，变异组把
+        # openai 推到 `<4` 之外，红必须出现在"声明和锁必须有一个改"那一句上。
+        "name": "lock_selfconsistent",
+        "gate": "fde-diagnosis-agent/scripts/check_lock.py",
+        "args": [],
+        "touch": "mut_lock_out_of_range",
+        "stdout": "声明和锁必须有一个改",
+        "why": "锁里 openai 推到声明上界之外：静默漂移必须当场被叫住",
+    },
+    {
+        # 纯标准库 + 读 json，不连库，副本上跑判据 1-3（--with-db 那条留本机）。
+        # 变异组往入库报告的 meta 塞 operator_phone，红必须出现在那个键名上。
+        "name": "egress_fields",
+        "gate": "fde-diagnosis-agent/scripts/check_egress_fields.py",
+        "args": [],
+        "touch": "mut_egress_unregistered_meta",
+        "stdout": "operator_phone",
+        "why": "出口 meta 里多一个未登记字段：客户数据进产物是这道闸唯一防的东西",
+    },
+    {
+        # 只读 README 与一份 json，不连库。变异组把基线报告的 evaluated 改成 5，
+        # 红必须落在"只跑了"那一句上。
+        "name": "baseline_full",
+        "gate": "fde-diagnosis-agent/scripts/check_baseline_full.py",
+        "args": [],
+        "touch": "mut_baseline_partial",
+        "stdout": "只跑了",
+        "why": "拿只跑 5 条的报告当基线：无部署系统里这就是没有金丝雀的意思",
     },
     {
         "name": "dual_rulers",
@@ -581,6 +841,69 @@ TABLE = [
         "stdout": "错位",
         "why": "自比表换成三个月前的工单：零行重叠必须判 disjoint，不许安静通过",
     },
+    {
+        # 2026-12-11 K-9：行级定位契约闸。
+        # 走 `--fixture` 而不是连库：CI 机器的 `fde_client` 里没有 `gov_check_run`
+        # （那张表只在本地建过），连库的控制组会红成「副本没有这个前提」，而那不是
+        # 闸坏。夹具里两条行只给 `locate`、不给旧的 `table` / `ids`，所以变异改的是
+        # 「闸能不能看见 locate 不合契约」，不是「旧字段碰巧还在不在」。
+        # stdout 认「该有 locate 却没有」而不是「红」——后者太泛，任何异常都能凑。
+        "name": "ids_contract",
+        "gate": "fde-diagnosis-agent/scripts/check_ids_contract.py",
+        "args": ["--fixture", "fde-diagnosis-agent/eval/ids_contract_fixture.json"],
+        "touch": "mut_ids_contract_blind",
+        "stdout": "该有 locate 却没有",
+        "why": "夹具里 locate 拼成 locat：闸必须叫出「该有 locate 却没有」，否则它只是照着旧字段的形状绿",
+    },
+    {
+        # 2026-12-12 S2：权限读数闸自己也要被证一次会红。
+        # 三道变异各对应一种静默失效：关键控制被移走 / 档位读不懂 / 权限被写成常量。
+        # 纯标准库 + 读 json，副本上直接能跑，控制组绿是「策略真写着 deny」。
+        "name": "permissions_deny_removed",
+        "gate": "fde-diagnosis-agent/scripts/check_permissions.py",
+        "args": [],
+        "touch": "mut_permissions_drop_deny",
+        "stdout": "关键动作不在 deny 里",
+        "why": "把 fs.delete 移出 deny：关键控制被静默移除必须当场红",
+    },
+    {
+        "name": "permissions_bad_mode",
+        "gate": "fde-diagnosis-agent/scripts/check_permissions.py",
+        "args": [],
+        "touch": "mut_permissions_bad_mode",
+        "stdout": "bad-mode",
+        "why": "mode 改成枚举外的值：读不懂的读数必须判红，不许猜成最宽的那一档",
+    },
+    {
+        "name": "permissions_self_report",
+        "gate": "fde-diagnosis-agent/scripts/check_permissions.py",
+        "args": [],
+        "touch": "mut_permissions_self_report",
+        "stdout": "自述型权限常量",
+        "why": "代码里写一行带引号的权限常量：这次事故的原始形状，闸必须扫得到",
+    },
+    {
+        "name": "act_judge_bypassed",
+        # S3 的闸：入口先问读数、再动手。这条变异把「问完就返回」短路成
+        # 「问完照样往下走」，验的是**拦**而不是**判**。
+        "gate": "fde-diagnosis-agent/scripts/act.py",
+        "args": ["--selftest"],
+        "touch": "mut_act_judge_bypassed",
+        "stdout": "[selftest] FAIL",
+        "why": "拒绝分支被短路：入口还在跑、还在打印，但已经不再拦任何东西",
+    },
+    {
+        # 2026-12-13 DOC-184：第一次有闸同时读两本登记账（红账 / 覆盖账）。
+        # 变异把 time_alignment 改回 fixable+due，而覆盖账仍是 registered——
+        # 两本单独自洽、合起来两种说法，正是这次事故的形状。
+        # 纯标准库读 JSON，副本上直接能跑；控制组绿是因为两本真的一致。
+        "name": "registry_two_ledgers",
+        "gate": "fde-diagnosis-agent/scripts/check_registry_consistency.py",
+        "args": [],
+        "touch": "mut_registry_time_alignment_fixable",
+        "stdout": "两种说法并存",
+        "why": "红账说要修、覆盖账说不判：改一本忘另一本必须当场红",
+    },
 ]
 
 def mut_doc_refs_out_of_range(root: Path) -> list[str]:
@@ -589,12 +912,14 @@ def mut_doc_refs_out_of_range(root: Path) -> list[str]:
     为什么加在末尾而不是改现有行号：改现有行号要依赖"那一行还在、内容还是那样"，
     文档一改这个变异就静默失效（而失效只表现为控制组和变异组都红/都绿，很难看出来）；
     新增一句只依赖文件还在，判据也只依赖"行号在不在范围内"这一条，永远能触发。
+
+    落点按 `DR_LIVE` 取：活文档换名字时这条证跟着换，不会悄悄落在一份没人读的旧文件上。
     """
-    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    p = _living_doc(root, "待做总表.md")
     text = p.read_text(encoding="utf-8")
     p.write_text(text.rstrip("\n") + "\n\n变异：`app/graph/nodes.py:99999` 指向不存在的一行。\n",
                  encoding="utf-8")
-    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+    return [str(p.relative_to(root))]
 
 
 def mut_hygiene_secret(root: Path) -> list[str]:
@@ -604,12 +929,12 @@ def mut_hygiene_secret(root: Path) -> list[str]:
     但万一这条变异中途失败，留下的改动会让下一条控制组红在无关的地方。文档只被
     文档类闸读，且这份文档不在任何哈希清单里。
     """
-    p = root / "fde-diagnosis-agent" / "docs" / "20261125_03_待做总表.md"
+    p = _living_doc(root, "待做总表.md")
     text = p.read_text(encoding="utf-8")
     # 字面量在运行期拼出来：直接写 `sk-xxx` 会让卫生闸把 prove_gates 自己判成泄密现场
     fake = "sk-" + "A" * 32
     p.write_text(text.rstrip("\n") + f"\n\n变异：{fake}\n", encoding="utf-8")
-    return ["fde-diagnosis-agent/docs/20261125_03_待做总表.md"]
+    return [str(p.relative_to(root))]
 
 
 def _rewrite_time_tables(root: Path, tables: list[dict], what: str) -> list[str]:
@@ -665,10 +990,38 @@ def mut_time_alignment_out_of_window(root: Path) -> list[str]:
     }], "错位表")
 
 
+def mut_registry_time_alignment_fixable(root: Path) -> list[str]:
+    """把 `time_alignment` 从 external 改回 fixable + 旧到期日：两本账从此两种说法。
+
+    这就是 2026-12-13 查到的形状——覆盖账已经判 `registered`（不判），红账还挂着
+    `due 2026-12-20`（到期即阻断）。改一本忘另一本，两本单独都自洽，合起来错。
+    """
+    rel = "fde-diagnosis-agent/data/mapping/gate_states.json"
+    p = root / rel
+    data = json.loads(p.read_text(encoding="utf-8"))
+    ent = (data.get("states") or {}).get("time_alignment")
+    if not ent:
+        raise RuntimeError("变异没落到文件上：gate_states.json 里没有 time_alignment")
+    ent.pop("review_by", None)
+    ent["state"] = "fixable"
+    ent["due"] = "2026-12-20"
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    return [rel]
+
+
 _MUTATORS = {
+    "mut_series_partition_back": mut_series_partition_back,
     "mut_docs_index_drop_one": mut_docs_index_drop_one,
+    "mut_permissions_drop_deny": mut_permissions_drop_deny,
+    "mut_permissions_bad_mode": mut_permissions_bad_mode,
+    "mut_permissions_self_report": mut_permissions_self_report,
+    "mut_act_judge_bypassed": mut_act_judge_bypassed,
     "mut_summary_drops_injection": mut_summary_drops_injection,
     "mut_readme_unit_tests": mut_readme_unit_tests,
+    "mut_coverage_short_reason": mut_coverage_short_reason,
+    "mut_lock_out_of_range": mut_lock_out_of_range,
+    "mut_egress_unregistered_meta": mut_egress_unregistered_meta,
+    "mut_baseline_partial": mut_baseline_partial,
     "mut_dual_ruler_reinstate": mut_dual_ruler_reinstate,
     "mut_verdict_expect_rate": mut_verdict_expect_rate,
     "mut_criteria_expect_stat": mut_criteria_expect_stat,
@@ -688,6 +1041,8 @@ _MUTATORS = {
     "mut_hygiene_secret": mut_hygiene_secret,
     "pre_time_alignment_self_compare": pre_time_alignment_self_compare,
     "mut_time_alignment_out_of_window": mut_time_alignment_out_of_window,
+    "mut_registry_time_alignment_fixable": mut_registry_time_alignment_fixable,
+    "mut_ids_contract_blind": mut_ids_contract_blind,
     "_mutate_broken": _mutate_broken,
 }
 

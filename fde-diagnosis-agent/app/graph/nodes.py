@@ -35,6 +35,7 @@ from app.graph.llm import CALL_TIMEOUT, MODEL, chat_kwargs, get_client
 from app.graph.state import STATE_VER, fresh_reset_values
 from app.tools import TOOL_IMPLS, TOOL_SCHEMAS
 from app.tools.inspect import inspect_device
+from app.ds.facts import FACT_KEYS
 from app.tools.manual import check_doc_conflict, search_manual
 from app.tools.workorder import work_order
 
@@ -489,7 +490,12 @@ def ask_user(state):
     # final 也走同一套结论结构（claims 为空是诚实的：追问里没有可引用的事实），
     # 但**必须同时给 final_text**：前端读的是 `d.final_text || d.final`，
     # 只给结构化 final 会让追问这一屏直接显示一段 JSON。
+    # `terminal` 是这条出口**自己**的语义（2026-12-14），不是 intent 的副本。
+    # 原因：这条路的 intent 来自 understand，可能是 diagnose——"想诊断但缺设备号"
+    # 本来就该被 understand 判成 diagnose，是**路由**把它转成了追问。
+    # 把这个事实传下去，下游就不必再用词表猜「这算不算结论」。
     return {"final": _prose_doc(final), "final_text": final, "last_question": final,
+            "terminal": "clarify",
             "session_summary": line}
 def refuse(state):
     """用户要求凭经验编数时，直接拒答，并且不调任何工具。
@@ -867,6 +873,9 @@ def act(state):
     # 节点返回的这段会被追加到已有清单。返回 `list(state.get(...))` 会让
     # 每一轮把前面所有轮的回指再复制一份，第 5 轮时清单里 4 份重复。
     fact_refs = []
+    # 档案面的结构化值（D-79），同样只装本轮新增。与 fact_refs 并列而不是合并：
+    # 同一台设备同一属性有两个出处，合并成一格之后判据只能猜模型引的是哪一侧。
+    profile_vals = []
     # 计数从"已有条数"续，不从 1 重数：evidence 在 state 里是累加的，
     # act 每次只返回本轮增量，按增量列表长度算，第二轮又会冒出证据 1、2、3。
     # 这个号现在只当 evidence 的稳定 id 用（trace / 报告里对得上哪一条），
@@ -1025,8 +1034,10 @@ def act(state):
         # inspect_device 的 fact_refs 在 profile 面里（合并前它就在顶层）
         inner = res.get("profile") if isinstance(res, dict) else None
         refs_src = inner if isinstance(inner, dict) else res
+        did_src = str(res.get("device_id") or args.get("device_id") or "") \
+            if isinstance(res, dict) else str(args.get("device_id") or "")
         if isinstance(refs_src, dict) and isinstance(refs_src.get("fact_refs"), list):
-            did = str(res.get("device_id") or args.get("device_id") or "")
+            did = did_src
             for ref in refs_src["fact_refs"]:
                 fact_refs.append({
                     "entity_id": did,
@@ -1043,6 +1054,19 @@ def act(state):
                     # 只有最后那次的值与被关闭状态能代表"现在"。
                     "turn": int(state.get("turn") or 1),
                 })
+        # 档案面（D-79）：同一份 profile 的**顶层**字段另存一份结构化值，
+        # 这样判据能按 ref 的语义分层比，而不是拿档案面的 claim 去比事实面的值。
+        # 取值源就是 refs_src（profile 面）——和 fact_refs 同一个 res，
+        # 两层的值在这一次返回里本来就是并排给出的。
+        if isinstance(refs_src, dict):
+            for fld in FACT_KEYS:
+                if fld in refs_src:
+                    profile_vals.append({
+                        "entity_id": did_src,
+                        "field": fld,
+                        "value": refs_src.get(fld),
+                        "turn": int(state.get("turn") or 1),
+                    })
 
     return {
         "messages": out_msgs,
@@ -1050,6 +1074,7 @@ def act(state):
         # 一轮里 act 可能跑多批，这里合并而不是覆盖，否则只留最后一批
         "tool_names": list(state.get("tool_names") or []) + names,
         "fact_refs": fact_refs,
+        "profile_vals": profile_vals,
         "steps": state.get("steps", 0) + len(last["tool_calls"]),
     }
 def verify(state):
@@ -1091,6 +1116,9 @@ def lookup(state):
     # 只读查询的答案和诊断结论的回指能力不一致——同一份数据，两种可信度。
     # 同样只装本轮新增（累积字段由 _add_list 合并）。
     fact_refs = []
+    # 档案面的结构化值（D-79）。lookup 与 act 都必须收：两条路径产出的 claims 用同一套
+    # ref 格式，判据也只有一把尺子——只给 act 收，等于让 lookup 的结论永远"没有档案面"。
+    profile_vals = []
     # 工单号单独收一份。用户问「上次那个工单处理了吗」时，答案就在单号与状态里，
     # 而 conclusion 原先是「按设备档案与最近 7 天的误判统计列出如下」——
     # 一句元描述，既没提工单也没提单号，读的人（和判据）都拿不到答案。
@@ -1130,6 +1158,16 @@ def lookup(state):
                     "value": ref.get("value"),
                     "turn": turn,
                 })
+        # 档案面（D-79）：profile 顶层字段另存一份，供判据按 ref 的语义分层比。
+        if isinstance(prof, dict):
+            for fld in FACT_KEYS:
+                if fld in prof:
+                    profile_vals.append({
+                        "entity_id": str(prof.get("device_id") or d),
+                        "field": fld,
+                        "value": prof.get(fld),
+                        "turn": turn,
+                    })
         if isinstance(res, dict) and "error" in res:
             known = res.get("known_devices") or []
             blocks.append(f"### {d}\n\n未查到这台设备。当前库里有：{', '.join(known)}")
@@ -1217,6 +1255,7 @@ def lookup(state):
             "final_text": body + tail,
             "evidence": evidence, "tool_names": names, "steps": steps,
             "fact_refs": fact_refs,
+            "profile_vals": profile_vals,
             "unknown": unknown}
 def knowledge(state):
     """知识查询：查手册并回答，明确标注出处。

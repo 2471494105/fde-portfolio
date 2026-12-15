@@ -4,13 +4,19 @@
 行为刻意保持逐字节等价：同样的 DSN 来源、同样的 row_factory=dict_row。
 """
 
+# 超级用户 DSN 从代码外面来（见 pgdsn.py 顶部注释）
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+from pgdsn import admin  # noqa: E402
+
 import os
 from typing import Optional
 
 import psycopg
 from psycopg.rows import dict_row
 
-DSN = os.environ.get("FDE_PG_DSN", "postgresql://postgres:postgres@localhost:5432/fde_rag")
+DSN = os.environ.get("FDE_PG_DSN", admin(db="fde_rag"))
 
 # 连接超时（秒）。不设的话 libpq 会按系统默认一直等——本机拒绝会立刻失败，
 # 所以这个洞一直没暴露；但跨网段或防火墙半开（SYN 有去无回）时会挂到默认
